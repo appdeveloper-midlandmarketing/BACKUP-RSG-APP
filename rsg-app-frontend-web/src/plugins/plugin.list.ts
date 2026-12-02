@@ -4,7 +4,6 @@ import { sosPlugin } from './sos';
 import { incidentsPlugin } from './incidents';
 import { occurrenceBookPlugin } from './occurrence-book';
 import { leavePlugin } from './leave';
-import { timesheetsPlugin } from './timesheets';
 
 /**
  * ============================================================================
@@ -21,5 +20,4 @@ export const plugins: WebPlugin[] = [
   incidentsPlugin,
   occurrenceBookPlugin,
   leavePlugin,
-  timesheetsPlugin,
 ];

@@ -20,7 +20,6 @@ import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { theme } from '../theme';
 import { resolvePhotoUri, API_URL } from '../config';
 import { FaceAuthModal } from '../plugins/faceAuth';
-import { getPluginButtons } from '../plugins';
 
 export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { isUnfolded, horizontalPadding, maxContentWidth } = useResponsiveLayout();
@@ -317,43 +316,6 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         <View style={styles.sectionBlock}>
           <Text style={styles.sectionHeaderLabel}>General</Text>
           <View style={styles.cardGroup}>
-            {getPluginButtons()
-              .filter((btn) => btn.id === 'timesheets')
-              .map((btn) => (
-                <React.Fragment key={btn.id}>
-                  <TouchableOpacity
-                    activeOpacity={0.7}
-                    onPress={() => {
-                      if (btn.onPress) btn.onPress(navigation);
-                      else if (btn.screenName) navigation.navigate(btn.screenName);
-                    }}
-                    style={styles.listRow}
-                    accessibilityRole="button"
-                    accessibilityLabel={btn.title}
-                  >
-                    <View style={styles.rowIconContainer}>
-                      <MaterialCommunityIcons
-                        name={(btn.iconName as any) || 'calendar-clock-outline'}
-                        size={20}
-                        color={theme.colors.primary}
-                      />
-                    </View>
-                    <View style={styles.rowTextCol}>
-                      <Text style={styles.rowTitle}>{btn.title}</Text>
-                      {btn.subtitle ? (
-                        <Text style={styles.rowSubtitle}>{btn.subtitle}</Text>
-                      ) : null}
-                    </View>
-                    <MaterialCommunityIcons
-                      name="chevron-right"
-                      size={22}
-                      color={theme.colors.borderLight}
-                    />
-                  </TouchableOpacity>
-                  <View style={styles.rowDivider} />
-                </React.Fragment>
-              ))}
-
             {/* Notification */}
             <TouchableOpacity
               activeOpacity={0.7}
