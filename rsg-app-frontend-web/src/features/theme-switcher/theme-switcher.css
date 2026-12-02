@@ -1,0 +1,207 @@
+/* ==========================================================================
+   RSG Light Theme Tokens & Component Styles (Removable Plugin)
+   ========================================================================== */
+
+:root[data-theme="light"],
+html[data-theme="light"],
+body[data-theme="light"],
+[data-theme="light"] {
+  /* Brand Identity & Theme Core */
+  --color-primary: #eb0505;
+  --color-primary-hover: #d00404;
+  --color-primary-active: #b00303;
+  --color-primary-muted: rgba(235, 5, 5, 0.08);
+  --color-primary-border: rgba(235, 5, 5, 0.3);
+
+  /* Backgrounds & Surfaces */
+  --color-bg: #f7f7f8;
+  --color-bg-darker: #f4f4f5;
+  --color-bg-sidebar: #f4f4f5;
+  --color-surface: #ffffff;
+  --color-surface-hover: #f4f4f5;
+  --color-surface-active: #e4e4e7;
+  --color-surface-translucent: rgba(255, 255, 255, 0.9);
+  --color-input-bg: #ffffff;
+
+  /* Borders & Dividers */
+  --color-border: #e4e4e7;
+  --color-border-light: #ececf0;
+  --color-border-focus: #eb0505;
+
+  /* Text & Typography */
+  --color-text: #1f1f1f;
+  --color-text-muted: #555555;
+  --color-text-dim: #71717a;
+  --color-text-on-primary: #ffffff;
+
+  /* Status Indicators with high contrast on white */
+  --color-success: #15803d;
+  --color-success-bg: rgba(22, 163, 74, 0.1);
+  --color-warning: #b45309;
+  --color-warning-bg: rgba(217, 119, 6, 0.1);
+  --color-danger: #eb0505;
+  --color-danger-bg: rgba(235, 5, 5, 0.08);
+  --color-info: #2563eb;
+  --color-info-bg: rgba(37, 99, 235, 0.1);
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.06), 0 2px 4px -2px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.04);
+  --shadow-glow: 0 0 15px rgba(235, 5, 5, 0.2);
+}
+
+/* Base Body Styles in Light Mode */
+:root[data-theme="light"],
+html[data-theme="light"],
+body[data-theme="light"],
+[data-theme="light"],
+[data-theme="light"] body {
+  background-color: var(--color-bg) !important;
+  color: var(--color-text) !important;
+}
+
+/* Sidebar & Header border styling in light mode */
+[data-theme="light"] .rsg-sidebar {
+  background-color: var(--color-bg-sidebar) !important;
+  border-right: 1px solid var(--color-border) !important;
+}
+
+[data-theme="light"] header {
+  background-color: var(--color-bg-sidebar) !important;
+  border-bottom: 1px solid var(--color-border) !important;
+}
+
+/* Active navigation item in light mode */
+[data-theme="light"] .rsg-sidebar nav a.active {
+  background-color: var(--color-primary-muted) !important;
+  color: var(--color-primary) !important;
+  border-left: 4px solid var(--color-primary) !important;
+  font-weight: 600;
+}
+
+/* Form Inputs & Controls in Light Mode */
+[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]),
+[data-theme="light"] select,
+[data-theme="light"] textarea {
+  background-color: #ffffff !important;
+  color: #1f1f1f !important;
+  border: 1px solid #e4e4e7 !important;
+}
+
+[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]):focus,
+[data-theme="light"] select:focus,
+[data-theme="light"] textarea:focus {
+  border-color: #eb0505 !important;
+  box-shadow: 0 0 0 2px rgba(235, 5, 5, 0.15) !important;
+  outline: none !important;
+}
+
+[data-theme="light"] input::placeholder,
+[data-theme="light"] textarea::placeholder {
+  color: #a1a1aa !important;
+}
+
+[data-theme="light"] select option {
+  background-color: #ffffff !important;
+  color: #1f1f1f !important;
+}
+
+/* Table Head in Light Mode */
+[data-theme="light"] table {
+  background-color: #ffffff !important;
+}
+
+[data-theme="light"] table thead tr {
+  background-color: #f4f4f5 !important;
+  border-bottom: 1px solid #e4e4e7 !important;
+}
+
+[data-theme="light"] table thead th {
+  color: #666666 !important;
+  background-color: #f4f4f5 !important;
+}
+
+[data-theme="light"] table tbody tr {
+  border-bottom: 1px solid #e4e4e7 !important;
+}
+
+[data-theme="light"] table tbody tr:hover {
+  background-color: #f8f8fa !important;
+}
+
+/* Cards & Modals in Light Mode */
+[data-theme="light"] .rsg-card {
+  background-color: var(--color-surface) !important;
+  color: var(--color-text) !important;
+  border: 1px solid var(--color-border) !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+[data-theme="light"] [role="dialog"] > div {
+  background-color: var(--color-surface) !important;
+  color: var(--color-text) !important;
+  border: 1px solid var(--color-border) !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+
+/* Status Badges */
+[data-theme="light"] .badge-success {
+  background: rgba(22, 163, 74, 0.1) !important;
+  color: #15803d !important;
+  border: 1px solid rgba(22, 163, 74, 0.25) !important;
+}
+
+[data-theme="light"] .badge-warning {
+  background: rgba(217, 119, 6, 0.1) !important;
+  color: #b45309 !important;
+  border: 1px solid rgba(217, 119, 6, 0.25) !important;
+}
+
+[data-theme="light"] .badge-danger {
+  background: rgba(235, 5, 5, 0.08) !important;
+  color: #dc2626 !important;
+  border: 1px solid rgba(235, 5, 5, 0.25) !important;
+}
+
+[data-theme="light"] .badge-info {
+  background: rgba(37, 99, 235, 0.1) !important;
+  color: #2563eb !important;
+  border: 1px solid rgba(37, 99, 235, 0.25) !important;
+}
+
+[data-theme="light"] .badge-neutral {
+  background: #f4f4f5 !important;
+  color: #666666 !important;
+  border: 1px solid #e4e4e7 !important;
+}
+
+/* Leaflet Maps & Popups */
+[data-theme="light"] .leaflet-container {
+  background-color: #f4f4f5 !important;
+}
+
+[data-theme="light"] .leaflet-popup-content-wrapper {
+  background-color: #ffffff !important;
+  color: #1f1f1f !important;
+  border: 1px solid #e4e4e7 !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1) !important;
+}
+
+[data-theme="light"] .leaflet-popup-tip {
+  background-color: #ffffff !important;
+}
+
+/* Scrollbars */
+[data-theme="light"] ::-webkit-scrollbar-track {
+  background: #f4f4f5;
+}
+
+[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: #d4d4d8;
+  border-radius: var(--radius-full);
+}
+
+[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: #a1a1aa;
+}

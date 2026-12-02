@@ -1,0 +1,2337 @@
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  RefreshControl,
+  Alert,
+  Pressable,
+  Image,
+  Modal,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { useFocusEffect } from '@react-navigation/native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useAuth } from '../context/AuthContext';
+import { useOffline } from '../context/OfflineContext';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { theme } from '../theme';
+import { Card } from '../components/common/Card';
+import { Button } from '../components/common/Button';
+import { SwipeButton } from '../components/common/SwipeButton';
+import { Badge } from '../components/common/Badge';
+import { ShiftGpsCard } from '../components/home/ShiftGpsCard';
+import { api } from '../services/api';
+import { offlineDb } from '../services/database';
+import { authStorage } from '../services/storage';
+import {
+  locationService,
+  LocationSnapshot,
+  GeofenceCheckResult,
+  LocationServiceError,
+  LocationErrorType,
+} from '../services/location';
+import { generateRequestId } from '../utils/uuid';
+import { notificationMonitor } from '../plugins/notifications';
+import { Shift, RotaItem, Branch } from '../types/shift';
+import { AttendanceRecord } from '../types/attendance';
+import {
+  LIVENESS_CHECKIN_PLUGIN,
+  LivenessCameraModal,
+  uploadCheckInPhoto,
+} from '../plugins/livenessCheckIn';
+import { getPluginHomeWidgets } from '../plugins';
+import { WelfareCountdownBadge, welfareCheckPlugin } from '../plugins/welfare-check';
+
+const toIsoDate = (d: Date): string => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const formatTime12 = (iso?: string | null): string => {
+  if (!iso) return '--:--';
+  const parsed = new Date(iso);
+  if (isNaN(parsed.getTime())) return '--:--';
+  return parsed.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
+export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
+  const insets = useSafeAreaInsets();
+  const { isUnfolded, horizontalPadding, paneGap, bottomTabClearance } = useResponsiveLayout();
+  const { user } = useAuth();
+  const { pendingCount, isSyncing, syncNow } = useOffline();
+
+  const todayStr = useMemo(() => toIsoDate(new Date()), []);
+  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+
+  const [rotaList, setRotaList] = useState<RotaItem[]>([]);
+  const [attendanceHistory, setAttendanceHistory] = useState<AttendanceRecord[]>([]);
+  const [activeShift, setActiveShift] = useState<Shift | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [currentAttendance, setCurrentAttendance] = useState<Partial<AttendanceRecord> | null>(null);
+  const [isClockedIn, setIsClockedIn] = useState<boolean>(false);
+  const [isAttendancePending, setIsAttendancePending] = useState<boolean>(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+  const [isActionLoading, setIsActionLoading] = useState<boolean>(false);
+  const [isSwiping, setIsSwiping] = useState<boolean>(false);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [swipeResetCounter, setSwipeResetCounter] = useState<number>(0);
+  const [lastClockOutEvent, setLastClockOutEvent] = useState<{
+    timestamp: number;
+    branchId?: string;
+    shiftId?: string | null;
+  } | null>(null);
+  const [pendingLivenessCheckIn, setPendingLivenessCheckIn] = useState<{
+    loc: LocationSnapshot;
+    targetShift: Shift | undefined;
+    targetShiftId: string;
+  } | null>(null);
+
+  // Break Time Calculator State
+  const [isOnBreak, setIsOnBreak] = useState<boolean>(false);
+  const [breakStartMs, setBreakStartMs] = useState<number | null>(null);
+  const [accumulatedBreakSeconds, setAccumulatedBreakSeconds] = useState<number>(0);
+  const [currentBreakSeconds, setCurrentBreakSeconds] = useState<number>(0);
+  const [showOutReasonModal, setShowOutReasonModal] = useState<boolean>(false);
+
+  // Live Location State
+  const [locationSnapshot, setLocationSnapshot] = useState<LocationSnapshot | null>(null);
+  const [geofenceResult, setGeofenceResult] = useState<GeofenceCheckResult | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [locationErrorType, setLocationErrorType] = useState<LocationErrorType | null>(null);
+  const [isRefreshingGps, setIsRefreshingGps] = useState<boolean>(false);
+
+  const activeShiftRef = useRef<Shift | null>(activeShift);
+  useEffect(() => {
+    activeShiftRef.current = activeShift;
+  }, [activeShift]);
+
+  const isRefreshingGpsRef = useRef<boolean>(false);
+
+  const timerRef = useRef<any>(null);
+  const breakTimerRef = useRef<any>(null);
+  const hasPromptedOutOfRangeRef = useRef<boolean>(false);
+
+  const [nowMinutes, setNowMinutes] = useState<number>(() => {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  });
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      const d = new Date();
+      setNowMinutes(d.getHours() * 60 + d.getMinutes());
+    }, 15000);
+    return () => clearInterval(id);
+  }, []);
+
+  const isBeforeShiftStart = useMemo(() => {
+    if (!activeShift?.start_time || user?.restrict_early_start === false) return false;
+    const [sh, sm] = activeShift.start_time.split(':').map(Number);
+    const [eh, em] = (activeShift.end_time || '23:59').split(':').map(Number);
+    if (Number.isNaN(sh) || Number.isNaN(sm)) return false;
+    const startMinutes = sh * 60 + sm;
+    const endMinutes = eh * 60 + em;
+    const isOvernight = endMinutes < startMinutes;
+    if (isOvernight && nowMinutes < endMinutes) {
+      return false;
+    }
+    return nowMinutes < startMinutes;
+  }, [activeShift, nowMinutes, user?.restrict_early_start]);
+
+  // 5-day horizontal date strip centered near today (matching reference UI)
+  const dateStrip = useMemo(() => {
+    const base = new Date();
+    const items: Array<{
+      iso: string;
+      dayNum: string;
+      weekday: string;
+      isToday: boolean;
+    }> = [];
+    for (let offset = -3; offset <= 1; offset += 1) {
+      const d = new Date(base);
+      d.setDate(base.getDate() + offset);
+      const iso = toIsoDate(d);
+      items.push({
+        iso,
+        dayNum: String(d.getDate()).padStart(2, '0'),
+        weekday: d.toLocaleDateString(undefined, { weekday: 'short' }),
+        isToday: iso === todayStr,
+      });
+    }
+    return items;
+  }, [todayStr]);
+
+  // 1. Load shift data, active attendance & monthly attendance history
+  const loadShiftData = async () => {
+    setServerError(null);
+    try {
+      let activeAtt: any = null;
+      try {
+        activeAtt = await api.getCurrentAttendance();
+      } catch {
+        activeAtt = await offlineDb.getCache<Partial<AttendanceRecord>>('active_attendance');
+      }
+
+      if (activeAtt && (activeAtt.status === 'checked_in' || activeAtt.status === 'in_progress')) {
+        const rawDeviceMoment =
+          activeAtt.device_time ||
+          activeAtt.created_at ||
+          activeAtt.server_time ||
+          activeAtt.check_in_time ||
+          activeAtt.check_in_at;
+
+        const normalizedAtt = {
+          ...activeAtt,
+          device_time: rawDeviceMoment,
+          check_in_at: rawDeviceMoment,
+        };
+        setCurrentAttendance(normalizedAtt);
+        setIsClockedIn(true);
+        if (activeAtt.shift) {
+          setActiveShift(activeAtt.shift);
+        }
+
+        if (
+          typeof activeAtt.break_seconds === 'number' ||
+          typeof activeAtt.is_on_break === 'boolean'
+        ) {
+          const dbAccumulated =
+            typeof activeAtt.break_seconds === 'number' ? activeAtt.break_seconds : 0;
+          const dbIsOnBreak = Boolean(activeAtt.is_on_break);
+          const dbStartMs =
+            dbIsOnBreak && activeAtt.break_started_at
+              ? new Date(activeAtt.break_started_at).getTime()
+              : null;
+          setAccumulatedBreakSeconds(dbAccumulated);
+          setIsOnBreak(dbIsOnBreak);
+          setBreakStartMs(dbStartMs);
+          setCurrentBreakSeconds(
+            dbStartMs !== null
+              ? Math.max(0, Math.floor((Date.now() - dbStartMs) / 1000))
+              : 0
+          );
+          await authStorage.setBreakState({
+            date: todayStr,
+            accumulatedSeconds: dbAccumulated,
+            startMs: dbStartMs,
+          });
+        }
+      } else {
+        setCurrentAttendance(null);
+        setIsClockedIn(false);
+        setElapsedSeconds(0);
+        setIsOnBreak(false);
+        setBreakStartMs(null);
+        setCurrentBreakSeconds(0);
+        await authStorage.clearDutyStartTime();
+        await authStorage.clearBreakState();
+      }
+
+      const [rota, history] = await Promise.all([
+        api.getMyRota(),
+        api.getMyAttendance({ userId: user?.id, limit: 60 }).catch(() => [] as AttendanceRecord[]),
+      ]);
+
+      setRotaList(rota);
+      setAttendanceHistory(history);
+
+      if (rota && rota.length > 0) {
+        const todayDow = new Date().getDay();
+        const todayItem = rota.find((r) => {
+          const start = String(r.start_date || '').slice(0, 10);
+          const end = r.end_date ? String(r.end_date).slice(0, 10) : null;
+          const isExcluded = Boolean(r.excluded_dates?.includes(todayStr));
+          const dowMatches =
+            !r.days_of_week ||
+            !Array.isArray(r.days_of_week) ||
+            r.days_of_week.length === 0 ||
+            r.days_of_week.includes(todayDow);
+          return start <= todayStr && (!end || end >= todayStr) && !isExcluded && dowMatches;
+        });
+
+        if (todayItem) {
+          if (!activeAtt || !activeAtt.shift) {
+            setActiveShift(todayItem.shift);
+            activeShiftRef.current = todayItem.shift;
+            refreshLocation(true, todayItem.shift);
+          }
+        } else if (!activeAtt || !activeAtt.shift) {
+          // Guard has no shift scheduled today (or is off duty / excluded)
+          setActiveShift(null);
+          activeShiftRef.current = null;
+        }
+      } else if (!activeAtt || !activeAtt.shift) {
+        setActiveShift(null);
+        activeShiftRef.current = null;
+      }
+    } catch (err: any) {
+      setServerError(err.message || 'Failed to load shifts from server.');
+      const cachedRota = await offlineDb.getCache<RotaItem[]>('my_rota');
+      if (cachedRota && cachedRota.length > 0) {
+        setRotaList(cachedRota);
+        const todayDow = new Date().getDay();
+        const todayItem = cachedRota.find((r) => {
+          const start = String(r.start_date || '').slice(0, 10);
+          const end = r.end_date ? String(r.end_date).slice(0, 10) : null;
+          const isExcluded = Boolean(r.excluded_dates?.includes(todayStr));
+          const dowMatches =
+            !r.days_of_week ||
+            !Array.isArray(r.days_of_week) ||
+            r.days_of_week.length === 0 ||
+            r.days_of_week.includes(todayDow);
+          return start <= todayStr && (!end || end >= todayStr) && !isExcluded && dowMatches;
+        });
+        if (todayItem && (!activeShift || !activeShiftRef.current)) {
+          setActiveShift(todayItem.shift);
+          activeShiftRef.current = todayItem.shift;
+          refreshLocation(true, todayItem.shift);
+        } else if (!isClockedIn) {
+          setActiveShift(null);
+          activeShiftRef.current = null;
+        }
+      } else if (!activeShift) {
+        setRotaList([]);
+        activeShiftRef.current = null;
+      }
+    }
+  };
+
+  // 2. Acquire live GPS position and update Geofence Ranging Meter
+  const refreshLocation = async (silent: boolean = false, overrideShift?: Shift | null) => {
+    if (isRefreshingGpsRef.current) return;
+    isRefreshingGpsRef.current = true;
+    if (!silent) {
+      setIsRefreshingGps(true);
+    }
+
+    try {
+      const pos = await locationService.getCurrentPosition({ requireStrictAccuracy: false });
+      setLocationSnapshot(pos);
+      setLocationError(null);
+      setLocationErrorType(null);
+
+      const currentShift = overrideShift !== undefined ? overrideShift : activeShiftRef.current;
+      const targetBranch =
+        currentShift?.branch ||
+        (user?.branch ? { ...user.branch, is_active: user.branch.is_active ?? true } : undefined);
+
+      if (targetBranch) {
+        const check = locationService.checkGeofence(pos, targetBranch);
+        setGeofenceResult(check);
+      }
+    } catch (err: any) {
+      if (err instanceof LocationServiceError) {
+        // In silent auto-refresh mode, do not disrupt an existing valid fix on transient glitches
+        if (silent && locationSnapshot && (err.type === 'TIMEOUT' || err.type === 'POOR_ACCURACY')) {
+          return;
+        }
+        setLocationError(err.message);
+        setLocationErrorType(err.type);
+      } else {
+        if (!silent || !locationSnapshot) {
+          setLocationError(err.message || 'GPS location error');
+          setLocationErrorType('UNKNOWN');
+        }
+      }
+      if (!silent) {
+        setLocationSnapshot(null);
+        setGeofenceResult(null);
+      }
+    } finally {
+      isRefreshingGpsRef.current = false;
+      if (!silent) {
+        setIsRefreshingGps(false);
+      }
+    }
+  };
+
+  // Recalculate geofence immediately whenever activeShift, branch, or locationSnapshot updates
+  useEffect(() => {
+    const branchToUse =
+      activeShift?.branch ||
+      (user?.branch ? { ...user.branch, is_active: user.branch.is_active ?? true } : undefined);
+    if (branchToUse && locationSnapshot) {
+      const check = locationService.checkGeofence(locationSnapshot, branchToUse);
+      setGeofenceResult(check);
+    }
+  }, [activeShift, user?.branch, locationSnapshot]);
+
+  // Automatically ask for out reason when checked-in guard leaves the branch geofence
+  useEffect(() => {
+    if (!isClockedIn || selectedDate !== todayStr) {
+      hasPromptedOutOfRangeRef.current = false;
+      return;
+    }
+
+    if (!geofenceResult) return;
+
+    if (geofenceResult.isWithinGeofence) {
+      hasPromptedOutOfRangeRef.current = false;
+      return;
+    }
+
+    if (!isOnBreak && !showOutReasonModal && !isActionLoading && !hasPromptedOutOfRangeRef.current) {
+      hasPromptedOutOfRangeRef.current = true;
+      if (user?.id) {
+        const branchName =
+          activeShift?.branch?.name || user?.branch?.name;
+        notificationMonitor
+          .notifyGeofenceExit(user.id, branchName, geofenceResult.distanceMeters)
+          .catch(() => {});
+      }
+      setShowOutReasonModal(true);
+    }
+  }, [isClockedIn, selectedDate, todayStr, geofenceResult, isOnBreak, showOutReasonModal, isActionLoading, user?.id, user?.branch?.name, activeShift?.branch?.name]);
+
+  const loadBreakState = useCallback(async () => {
+    const stored = await authStorage.getBreakState();
+    if (stored && stored.date === todayStr) {
+      setAccumulatedBreakSeconds(stored.accumulatedSeconds);
+      if (stored.startMs !== null) {
+        setBreakStartMs(stored.startMs);
+        setIsOnBreak(true);
+        setCurrentBreakSeconds(Math.max(0, Math.floor((Date.now() - stored.startMs) / 1000)));
+      } else {
+        setBreakStartMs(null);
+        setIsOnBreak(false);
+        setCurrentBreakSeconds(0);
+      }
+    } else {
+      if (stored) {
+        await authStorage.clearBreakState();
+      }
+      setAccumulatedBreakSeconds(0);
+      setBreakStartMs(null);
+      setIsOnBreak(false);
+      setCurrentBreakSeconds(0);
+    }
+  }, [todayStr]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadShiftData();
+      refreshLocation(false);
+      loadBreakState();
+
+      // Auto-refresh geofence range meter every 10 seconds while on screen
+      const gpsInterval = setInterval(() => {
+        refreshLocation(true);
+      }, 10000);
+
+      return () => {
+        clearInterval(gpsInterval);
+      };
+    }, [user, loadBreakState])
+  );
+
+  // 3. Live timer anchored to clock-in timestamp
+  useEffect(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+
+    if (!isClockedIn) {
+      setElapsedSeconds(0);
+      return;
+    }
+
+    let isCancelled = false;
+
+    const startLiveTimer = async () => {
+      const now = Date.now();
+      let startMs = await authStorage.getDutyStartTime();
+
+      const checkInIso =
+        currentAttendance?.device_time ||
+        (currentAttendance as any)?.created_at ||
+        currentAttendance?.server_time ||
+        currentAttendance?.check_in_time ||
+        currentAttendance?.check_in_at;
+
+      if (!startMs && checkInIso) {
+        const parsed = new Date(checkInIso).getTime();
+        if (!isNaN(parsed)) {
+          startMs = parsed > now ? now : parsed;
+          await authStorage.setDutyStartTime(startMs);
+        }
+      }
+
+      if (!startMs || startMs > now) {
+        startMs = now;
+        await authStorage.setDutyStartTime(startMs);
+      }
+
+      if (isCancelled) return;
+
+      const tick = () => {
+        const diffMs = Date.now() - startMs!;
+        setElapsedSeconds(diffMs > 0 ? Math.floor(diffMs / 1000) : 0);
+      };
+
+      tick();
+      if (timerRef.current) clearInterval(timerRef.current);
+      timerRef.current = setInterval(tick, 1000);
+    };
+
+    startLiveTimer();
+
+    return () => {
+      isCancelled = true;
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [
+    isClockedIn,
+    currentAttendance?.id,
+    currentAttendance?.device_time,
+    currentAttendance?.check_in_at,
+  ]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await Promise.all([loadShiftData(), refreshLocation(), syncNow()]);
+    setRefreshing(false);
+  };
+
+  // 4. Live Break Time Calculator timer
+  useEffect(() => {
+    if (breakTimerRef.current) {
+      clearInterval(breakTimerRef.current);
+      breakTimerRef.current = null;
+    }
+
+    if (!isOnBreak || breakStartMs === null) {
+      setCurrentBreakSeconds(0);
+      return;
+    }
+
+    const tickBreak = () => {
+      const diffMs = Date.now() - breakStartMs;
+      setCurrentBreakSeconds(diffMs > 0 ? Math.floor(diffMs / 1000) : 0);
+    };
+
+    tickBreak();
+    breakTimerRef.current = setInterval(tickBreak, 1000);
+
+    return () => {
+      if (breakTimerRef.current) {
+        clearInterval(breakTimerRef.current);
+        breakTimerRef.current = null;
+      }
+    };
+  }, [isOnBreak, breakStartMs]);
+
+  const startBreakAction = async () => {
+    if (!isClockedIn) {
+      Alert.alert(
+        'Clock In Required',
+        'Please check in to your shift before starting a break.'
+      );
+      return;
+    }
+    if (isOnBreak) return;
+
+    const targetShift = activeShift || (currentAttendance as any)?.shift;
+    const targetShiftId = targetShift?.id || currentAttendance?.shift_id;
+    const nowMs = Date.now();
+    const deviceIso = new Date(nowMs).toISOString();
+
+    setIsActionLoading(true);
+    try {
+      const result = await api.startBreak({
+        shift_id: targetShiftId,
+        device_time: deviceIso,
+        request_id: generateRequestId(),
+      });
+
+      const serverAccumulated =
+        'data' in result
+          ? result.data?.break_seconds
+          : (result as AttendanceRecord)?.break_seconds;
+      const nextAccumulated =
+        typeof serverAccumulated === 'number'
+          ? serverAccumulated
+          : accumulatedBreakSeconds;
+
+      setAccumulatedBreakSeconds(nextAccumulated);
+      setBreakStartMs(nowMs);
+      setCurrentBreakSeconds(0);
+      setIsOnBreak(true);
+      await authStorage.setBreakState({
+        date: todayStr,
+        accumulatedSeconds: nextAccumulated,
+        startMs: nowMs,
+      });
+    } catch (err: any) {
+      Alert.alert('Break Error', err?.message || 'Unable to start break.');
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const endBreakAction = async () => {
+    if (!isOnBreak) return;
+
+    const targetShift = activeShift || (currentAttendance as any)?.shift;
+    const targetShiftId = targetShift?.id || currentAttendance?.shift_id;
+    const nowMs = Date.now();
+    const deviceIso = new Date(nowMs).toISOString();
+
+    setIsActionLoading(true);
+    try {
+      const result = await api.endBreak({
+        shift_id: targetShiftId,
+        device_time: deviceIso,
+        request_id: generateRequestId(),
+      });
+
+      const serverBreakSeconds =
+        'data' in result
+          ? result.data?.break_seconds
+          : (result as AttendanceRecord)?.break_seconds;
+      const elapsed =
+        breakStartMs !== null
+          ? Math.max(0, Math.floor((nowMs - breakStartMs) / 1000))
+          : currentBreakSeconds;
+      const nextAccumulated =
+        typeof serverBreakSeconds === 'number'
+          ? serverBreakSeconds
+          : accumulatedBreakSeconds + elapsed;
+
+      setAccumulatedBreakSeconds(nextAccumulated);
+      setCurrentBreakSeconds(0);
+      setBreakStartMs(null);
+      setIsOnBreak(false);
+      await authStorage.setBreakState({
+        date: todayStr,
+        accumulatedSeconds: nextAccumulated,
+        startMs: null,
+      });
+    } catch (err: any) {
+      Alert.alert('Break Error', err?.message || 'Unable to stop break.');
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const handleBreakToggle = async () => {
+    if (selectedDate !== todayStr || isActionLoading) return;
+
+    if (!isOnBreak) {
+      await startBreakAction();
+    } else {
+      await endBreakAction();
+    }
+  };
+
+  const performCheckOut = async () => {
+    const targetShift = activeShift || (currentAttendance as any)?.shift;
+    const targetShiftId = targetShift?.id || currentAttendance?.shift_id;
+    if (!targetShiftId) {
+      Alert.alert('Attendance Error', 'No active shift identifier found to clock out.');
+      return;
+    }
+
+    setIsActionLoading(true);
+    try {
+      const loc = await locationService.getCurrentPosition({ requireStrictAccuracy: true });
+      setLocationSnapshot(loc);
+      setLocationError(null);
+      setLocationErrorType(null);
+
+      const targetBranch: Branch | undefined =
+        targetShift?.branch ||
+        (user?.branch ? { ...user.branch, is_active: user.branch.is_active ?? true } : undefined);
+
+      if (targetBranch) {
+        const geofence = locationService.checkGeofence(loc, targetBranch);
+        setGeofenceResult(geofence);
+      }
+
+      const requestId = generateRequestId();
+      const result = await api.checkOut({
+        shift_id: targetShiftId,
+        lat: loc.lat,
+        lng: loc.lng,
+        accuracy_m: loc.accuracy_m,
+        device_time: loc.device_time,
+        method: 'gps',
+        request_id: requestId,
+      });
+
+      await authStorage.clearDutyStartTime();
+      await authStorage.clearBreakState();
+      setCurrentBreakSeconds(0);
+      setBreakStartMs(null);
+      setIsOnBreak(false);
+      setAccumulatedBreakSeconds(0);
+      setIsClockedIn(false);
+      setCurrentAttendance(null);
+      setElapsedSeconds(0);
+
+      const resolvedBranchId =
+        targetBranch?.id || targetShift?.branch?.id || user?.branch?.id;
+      let clockOutEventTriggered = false;
+      const triggerClockOutEvent = () => {
+        if (clockOutEventTriggered) return;
+        clockOutEventTriggered = true;
+        setLastClockOutEvent({
+          timestamp: Date.now(),
+          branchId: resolvedBranchId,
+          shiftId: targetShiftId || null,
+        });
+      };
+
+      if ('isOffline' in result && result.isOffline) {
+        Alert.alert(
+          'Clock-Out Saved Offline',
+          'Clock-out has been recorded locally in the offline queue and will sync automatically.',
+          [{ text: 'OK', onPress: triggerClockOutEvent }],
+          { cancelable: true, onDismiss: triggerClockOutEvent }
+        );
+      } else {
+        const breakMins = (result as AttendanceRecord)?.break_minutes ?? 0;
+        const breakSummary = breakMins > 0 ? ` Break time recorded: ${breakMins}m.` : '';
+        Alert.alert(
+          'Shift Concluded',
+          `Successfully clocked out of ${targetShift?.name || 'shift'}.${breakSummary}`,
+          [{ text: 'OK', onPress: triggerClockOutEvent }],
+          { cancelable: true, onDismiss: triggerClockOutEvent }
+        );
+      }
+
+      await loadShiftData();
+    } catch (err: any) {
+      setSwipeResetCounter((c) => c + 1);
+      Alert.alert(
+        'Check-Out Failed',
+        err?.message || 'Unable to complete check-out.'
+      );
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const handleOutReasonBreak = async () => {
+    setShowOutReasonModal(false);
+    setSwipeResetCounter((c) => c + 1);
+    if (!isOnBreak) {
+      await startBreakAction();
+    } else {
+      await endBreakAction();
+    }
+  };
+
+  const handleOutReasonCheckOut = async () => {
+    setShowOutReasonModal(false);
+    await performCheckOut();
+  };
+
+  const formatTimer = (totalSeconds: number): string => {
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+    return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+  };
+
+  const submitCheckIn = async (
+    loc: LocationSnapshot,
+    targetShift: Shift | undefined,
+    targetShiftId: string,
+    options?: { checkInPhotoUrl?: string | null; livenessVerified?: boolean }
+  ) => {
+    const requestId = generateRequestId();
+    const result = await api.checkIn({
+      shift_id: targetShiftId,
+      lat: loc.lat,
+      lng: loc.lng,
+      accuracy_m: loc.accuracy_m,
+      device_time: loc.device_time,
+      method: 'gps',
+      request_id: requestId,
+      check_in_photo_url: options?.checkInPhotoUrl ?? null,
+      liveness_verified: options?.livenessVerified ?? false,
+      tz_offset_minutes: -new Date().getTimezoneOffset(),
+    });
+
+    const recordData: any =
+      'data' in result ? (result.data as Partial<AttendanceRecord>) : result;
+
+    const fullRecord = {
+      ...recordData,
+      device_time: recordData.device_time || loc.device_time,
+      check_in_at:
+        recordData.device_time ||
+        recordData.check_in_time ||
+        recordData.check_in_at ||
+        loc.device_time,
+      shift: recordData.shift || targetShift,
+    };
+
+    const nowMs = Date.now();
+    await authStorage.setDutyStartTime(nowMs);
+    setElapsedSeconds(0);
+    setCurrentAttendance(fullRecord);
+    setIsClockedIn(true);
+
+    if ('isOffline' in result && result.isOffline) {
+      setIsAttendancePending(true);
+      Alert.alert(
+        'Clock-In Saved Offline',
+        'No connection to RSG server. Your clock-in has been saved securely to the offline queue with UTC timestamp and will sync once connection resumes.'
+      );
+    } else {
+      setIsAttendancePending(false);
+      Alert.alert('Shift Started', `Clocked into ${targetShift?.name || 'shift'} successfully.`);
+      loadShiftData();
+    }
+  };
+
+  const handleLivenessCancel = () => {
+    if (isActionLoading) return;
+    setPendingLivenessCheckIn(null);
+    setSwipeResetCounter((c) => c + 1);
+  };
+
+  const handleLivenessVerified = async (photoUri: string) => {
+    if (!pendingLivenessCheckIn) return;
+    const { loc, targetShift, targetShiftId } = pendingLivenessCheckIn;
+    setIsActionLoading(true);
+    try {
+      let checkInPhotoUrl: string | null = null;
+      try {
+        checkInPhotoUrl = await uploadCheckInPhoto(photoUri);
+      } catch (uploadErr: any) {
+        if (!uploadErr?.isNetworkError) {
+          throw uploadErr;
+        }
+      }
+
+      await submitCheckIn(loc, targetShift, targetShiftId, {
+        checkInPhotoUrl,
+        livenessVerified: true,
+      });
+      setPendingLivenessCheckIn(null);
+    } catch (err: any) {
+      setPendingLivenessCheckIn(null);
+      setSwipeResetCounter((c) => c + 1);
+      Alert.alert(
+        'Check-In Failed',
+        err?.message || 'Unable to complete verified check-in.'
+      );
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const handleClockToggle = async () => {
+    if (isActionLoading) return;
+
+    if (!isViewingToday && !isClockedIn) {
+      Alert.alert('Cannot Clock In', 'Check-in is only available for today.');
+      return;
+    }
+
+    const targetShift = activeShift || (currentAttendance as any)?.shift;
+    const targetShiftId = targetShift?.id || currentAttendance?.shift_id;
+
+    if (!isClockedIn && !targetShift) {
+      Alert.alert('No Shift Assigned', 'You do not currently have a shift assigned to clock in.');
+      return;
+    }
+
+    if (!isClockedIn && isBeforeShiftStart) {
+      Alert.alert(
+        'Early Check-In Restricted',
+        `You cannot check in before your shift starts at ${targetShift?.start_time}.`
+      );
+      return;
+    }
+
+    if (isClockedIn && !targetShiftId) {
+      Alert.alert('Attendance Error', 'No active shift identifier found to clock out.');
+      return;
+    }
+
+    if (isClockedIn) {
+      setShowOutReasonModal(true);
+      return;
+    }
+
+    setIsActionLoading(true);
+
+    try {
+      const loc = await locationService.getCurrentPosition({ requireStrictAccuracy: true });
+      setLocationSnapshot(loc);
+      setLocationError(null);
+      setLocationErrorType(null);
+
+      const targetBranch: Branch | undefined =
+        targetShift?.branch ||
+        (user?.branch ? { ...user.branch, is_active: user.branch.is_active ?? true } : undefined);
+
+      if (targetBranch) {
+        const geofence = locationService.checkGeofence(loc, targetBranch);
+        setGeofenceResult(geofence);
+
+        if (!geofence.isWithinGeofence && targetShift?.check_type === 'gps') {
+          const msg =
+            geofence.errorMessage ||
+            `You are ${geofence.distanceMeters} m from ${targetBranch.name}, allowed ${targetBranch.radius_m} m`;
+          Alert.alert('Geofence Boundary Violation', msg);
+          setIsActionLoading(false);
+          return;
+        }
+      }
+
+      if (!isClockedIn) {
+        // Quarantined plugin hook: open live camera blink verification before check-in
+        if (LIVENESS_CHECKIN_PLUGIN.enabled) {
+          setPendingLivenessCheckIn({
+            loc,
+            targetShift,
+            targetShiftId: targetShiftId!,
+          });
+          return;
+        }
+
+        await submitCheckIn(loc, targetShift, targetShiftId!);
+      }
+    } catch (err: any) {
+      const is409 =
+        err.status === 409 ||
+        err.code === 'ACTIVE_SHIFT_EXISTS' ||
+        (typeof err.message === 'string' &&
+          err.message.toLowerCase().includes('already has an active checked-in shift'));
+
+      if (is409) {
+        try {
+          const active = await api.getCurrentAttendance();
+          if (active) {
+            const rawDeviceMoment =
+              active.device_time ||
+              active.created_at ||
+              active.server_time ||
+              active.check_in_time ||
+              active.check_in_at;
+
+            const normalizedActive = {
+              ...active,
+              device_time: rawDeviceMoment,
+              check_in_at: rawDeviceMoment,
+            };
+            setCurrentAttendance(normalizedActive);
+            setIsClockedIn(true);
+            if (active.shift) {
+              setActiveShift(active.shift);
+            }
+
+            const nowEpoch = Date.now();
+            const stored = await authStorage.getDutyStartTime();
+            if (!stored) {
+              const parsed = rawDeviceMoment ? new Date(rawDeviceMoment).getTime() : nowEpoch;
+              await authStorage.setDutyStartTime(parsed > nowEpoch ? nowEpoch : parsed);
+            }
+
+            const timeStr = active.check_in_at
+              ? new Date(active.check_in_at).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : 'earlier';
+            Alert.alert(
+              'Already Checked In',
+              `You are already checked in since ${timeStr}. Your duty timer is now running and you can clock out when your shift ends.`
+            );
+            return;
+          }
+        } catch {
+          setIsClockedIn(true);
+          Alert.alert(
+            'Already Checked In',
+            'You are already checked in on duty. You can now clock out when ready.'
+          );
+          return;
+        }
+      }
+
+      if (err instanceof LocationServiceError) {
+        setLocationError(err.message);
+        setLocationErrorType(err.type);
+        if (err.type === 'PERMISSION_DENIED') {
+          Alert.alert('Location Permission Denied', err.message, [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => locationService.openSettings() },
+          ]);
+        } else if (err.type === 'SERVICES_DISABLED') {
+          Alert.alert('Location Turned Off', err.message, [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => locationService.openSettings() },
+          ]);
+        } else if (err.type === 'POOR_ACCURACY') {
+          Alert.alert('Weak GPS Signal', err.message);
+        } else {
+          Alert.alert('Location Error', err.message);
+        }
+      } else {
+        const errorMsg = err.message || 'Operation failed. Please try again.';
+        Alert.alert('Attendance Error', errorMsg);
+      }
+    } finally {
+      setIsActionLoading(false);
+    }
+  };
+
+  const branch = activeShift?.branch || user?.branch;
+  const checkInTimestamp =
+    currentAttendance?.device_time ||
+    (currentAttendance as any)?.created_at ||
+    currentAttendance?.server_time ||
+    currentAttendance?.check_in_time ||
+    currentAttendance?.check_in_at;
+
+  // Compute attendance metrics for selected date & current month
+  const selectedDayAttendance = useMemo(() => {
+    return attendanceHistory.find((rec) => {
+      const raw = rec.check_in_at || rec.device_time || rec.created_at || rec.date;
+      return raw ? String(raw).slice(0, 10) === selectedDate : false;
+    });
+  }, [attendanceHistory, selectedDate]);
+
+  const monthPrefix = todayStr.slice(0, 7);
+  const totalWorkingDaysThisMonth = useMemo(() => {
+    const days = new Set<string>();
+    for (const rec of attendanceHistory) {
+      if (rec.status === 'absent') continue;
+      const raw = rec.check_in_at || rec.device_time || rec.created_at || rec.date;
+      const dayKey = raw ? String(raw).slice(0, 10) : '';
+      if (dayKey.startsWith(monthPrefix)) {
+        days.add(dayKey);
+      }
+    }
+    if (isClockedIn && !days.has(todayStr)) {
+      days.add(todayStr);
+    }
+    return days.size;
+  }, [attendanceHistory, monthPrefix, isClockedIn, todayStr]);
+
+  const isViewingToday = selectedDate === todayStr;
+
+  const checkInDisplay = isViewingToday && isClockedIn
+    ? formatTime12(checkInTimestamp)
+    : selectedDayAttendance?.check_in_at
+      ? formatTime12(selectedDayAttendance.check_in_at)
+      : '--:--';
+
+  const checkInSub = isViewingToday && isClockedIn
+    ? isAttendancePending
+      ? 'Pending Sync'
+      : 'Checked In'
+    : selectedDayAttendance
+      ? selectedDayAttendance.status === 'late'
+        ? 'Late Arrival'
+        : 'On Time'
+      : activeShift
+        ? `Starts ${activeShift.start_time}`
+        : 'Not Checked In';
+
+  const checkOutDisplay = isViewingToday && isClockedIn
+    ? formatTimer(elapsedSeconds)
+    : selectedDayAttendance?.check_out_at
+      ? formatTime12(selectedDayAttendance.check_out_at)
+      : '--:--';
+
+  const checkOutSub = isViewingToday && isClockedIn
+    ? 'Live Duty Timer'
+    : selectedDayAttendance?.check_out_at
+      ? 'Go Home'
+      : activeShift
+        ? `Ends ${activeShift.end_time}`
+        : 'Awaiting Shift';
+
+  const totalBreakSeconds = isClockedIn
+    ? accumulatedBreakSeconds + (isOnBreak ? currentBreakSeconds : 0)
+    : (selectedDayAttendance?.break_seconds ?? accumulatedBreakSeconds);
+  const pastBreakSeconds =
+    selectedDayAttendance?.break_seconds ??
+    (selectedDayAttendance?.break_minutes ??
+      selectedDayAttendance?.lunch_deduction ??
+      activeShift?.lunch_deduction_minutes ??
+      0) *
+      60;
+  const breakDisplay = isViewingToday
+    ? formatTimer(totalBreakSeconds)
+    : formatTimer(pastBreakSeconds);
+  const breakSub = isViewingToday
+    ? isOnBreak
+      ? 'On Break • Tap to Stop'
+      : totalBreakSeconds > 0
+        ? isClockedIn
+          ? 'Calculated • Tap to Resume'
+          : 'Total Break Recorded'
+        : isClockedIn
+          ? 'Tap to Start Break'
+          : 'Check In First'
+    : selectedDayAttendance?.break_seconds !== undefined
+      ? 'Break Recorded'
+      : 'Lunch Deduction';
+
+  const selectedDateLabel = useMemo(() => {
+    if (isViewingToday) return 'Today Attendance';
+    const parsed = new Date(`${selectedDate}T12:00:00`);
+    return parsed.toLocaleDateString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  }, [selectedDate, isViewingToday]);
+
+  const recentActivityItems = useMemo(() => {
+    const items: Array<{
+      id: string;
+      title: string;
+      subtitle: string;
+      time: string;
+      status: string;
+      isRed: boolean;
+    }> = [];
+
+    if (isClockedIn && checkInTimestamp) {
+      items.push({
+        id: 'live-checkin',
+        title: 'Check In',
+        subtitle: activeShift?.name || branch?.name || 'Active Duty',
+        time: formatTime12(checkInTimestamp),
+        status: isAttendancePending ? 'Pending' : 'On Duty',
+        isRed: true,
+      });
+    }
+
+    for (const rec of attendanceHistory.slice(0, 3)) {
+      if (isClockedIn && rec.id === currentAttendance?.id) continue;
+      items.push({
+        id: rec.id,
+        title: rec.check_out_at ? 'Shift Completed' : 'Check In',
+        subtitle: rec.shift?.name || branch?.name || 'Guard Shift',
+        time: formatTime12(rec.check_out_at || rec.check_in_at || rec.device_time),
+        status: rec.status.replace('_', ' '),
+        isRed: rec.status === 'late' || rec.status === 'absent',
+      });
+    }
+
+    return items.slice(0, 3);
+  }, [
+    isClockedIn,
+    checkInTimestamp,
+    activeShift?.name,
+    branch?.name,
+    isAttendancePending,
+    attendanceHistory,
+    currentAttendance?.id,
+  ]);
+
+  return (
+    <View style={styles.root}>
+      {/* Black Curved Header with Red Wave & Highlighted Logo Badge */}
+      <View style={[styles.headerOuter, { paddingTop: insets.top + 6 }]}>
+        <StatusBar style="light" />
+
+        {/* Right Red Wave Arc (behind the profile button) */}
+        <View pointerEvents="none" style={styles.rightRedWaveArc} />
+
+        {/* Header Content Row */}
+        <View style={[styles.topHeader, { paddingHorizontal: horizontalPadding }]}>
+          {/* Brand Logo & Company Title + Tagline */}
+          <View style={styles.brandGroup}>
+            <View style={styles.logoFrame}>
+              <View pointerEvents="none" style={styles.logoAmbientGlow} />
+              <Image
+                source={require('../../assets/rsg-logo.png')}
+                style={styles.logoImage}
+                resizeMode="contain"
+              />
+            </View>
+            <View style={styles.brandTextCol}>
+              <Text style={styles.companyName} numberOfLines={1}>
+                Region Security Guarding
+              </Text>
+              <Text style={styles.taglineText} numberOfLines={1}>
+                Safe. Secure. Together.
+              </Text>
+            </View>
+          </View>
+
+          {/* Right Header Actions: Offline Sync Badge + Glowing Red Profile Button */}
+          <View style={styles.headerActions}>
+            {pendingCount > 0 && (
+              <Pressable
+                onPress={() => navigation.navigate('More')}
+                style={({ pressed }) => [
+                  styles.syncPill,
+                  pressed && styles.iconBtnPressed,
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name={isSyncing ? 'cloud-sync' : 'cloud-alert'}
+                  size={15}
+                  color={theme.colors.warning}
+                />
+                <Text style={styles.syncPillText}>{pendingCount}</Text>
+              </Pressable>
+            )}
+
+            {/* QR Code Scanner Button near profile button */}
+            <Pressable
+              onPress={() => navigation.navigate('Patrol')}
+              accessibilityRole="button"
+              accessibilityLabel="Scan QR patrol checkpoint"
+              style={({ pressed }) => [
+                styles.qrIconButton,
+                pressed && styles.iconBtnPressed,
+              ]}
+            >
+              <MaterialCommunityIcons
+                name="qrcode-scan"
+                size={22}
+                color={theme.colors.surface}
+              />
+            </Pressable>
+
+            <Pressable
+              onPress={() => navigation.navigate('More')}
+              accessibilityRole="button"
+              accessibilityLabel="Open officer profile"
+              style={({ pressed }) => [
+                styles.profileIconButton,
+                pressed && styles.profileIconButtonPressed,
+              ]}
+            >
+              <MaterialCommunityIcons
+                name="account"
+                size={24}
+                color={theme.colors.textOnPrimary}
+              />
+            </Pressable>
+          </View>
+        </View>
+      </View>
+
+      <ScrollView
+        scrollEnabled={!isSwiping}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingHorizontal: horizontalPadding, paddingBottom: bottomTabClearance },
+        ]}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={theme.colors.primary}
+            colors={[theme.colors.primary]}
+          />
+        }
+      >
+        {(() => {
+          const leftPaneContent = (
+            <>
+              {/* Horizontal Date Strip (Black cards by default + Red on-press/selected) */}
+              <View style={styles.dateStripRow}>
+                {dateStrip.map((d) => {
+                  const isSelected = d.iso === selectedDate;
+                  return (
+                    <Pressable
+                      key={d.iso}
+                      onPress={() => setSelectedDate(d.iso)}
+                      style={({ pressed }) => [
+                        styles.datePill,
+                        isSelected && styles.datePillSelected,
+                        pressed && styles.datePillPressed,
+                      ]}
+                    >
+                      {({ pressed }) => {
+                        const isActive = isSelected || pressed;
+                        return (
+                          <>
+                            <Text
+                              style={[
+                                styles.dateNum,
+                                isActive && styles.dateNumActive,
+                              ]}
+                            >
+                              {d.dayNum}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.dateWeekday,
+                                isActive && styles.dateWeekdayActive,
+                              ]}
+                            >
+                              {d.weekday}
+                            </Text>
+                          </>
+                        );
+                      }}
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* Offline Queue Warning Banner */}
+              {pendingCount > 0 && (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.offlineBanner,
+                    pressed && styles.offlineBannerPressed,
+                  ]}
+                  onPress={() => navigation.navigate('More')}
+                >
+                  <MaterialCommunityIcons
+                    name="cloud-sync-outline"
+                    size={20}
+                    color={theme.colors.warning}
+                  />
+                  <Text style={styles.offlineBannerText}>
+                    {pendingCount} offline action(s) waiting to sync. Tap to inspect.
+                  </Text>
+                  {isSyncing && <Badge label="Syncing" variant="warning" />}
+                </Pressable>
+              )}
+
+              {/* Real Server Error Banner */}
+              {serverError && (
+                <Card style={styles.errorCard}>
+                  <View style={styles.errorHeaderRow}>
+                    <MaterialCommunityIcons name="alert-circle" size={20} color={theme.colors.danger} />
+                    <Text style={styles.errorCardTitle}>Server Error</Text>
+                  </View>
+                  <Text style={styles.errorCardText}>{serverError}</Text>
+                  <Button
+                    title="Refresh"
+                    variant="primary"
+                    size="sm"
+                    onPress={onRefresh}
+                    style={{ marginTop: 10, alignSelf: 'flex-start' }}
+                  />
+                </Card>
+              )}
+
+              {/* Today Attendance Header */}
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>{selectedDateLabel}</Text>
+                {welfareCheckPlugin.enabled && (
+                  <WelfareCountdownBadge
+                    isClockedIn={isClockedIn}
+                    activeShift={activeShift}
+                    currentAttendance={currentAttendance}
+                  />
+                )}
+              </View>
+
+              {/* 2x2 Attendance Metric Grid (matches uploaded UI kit) */}
+              <View style={styles.metricsGrid}>
+                {/* Check In Card (display only) */}
+                <View style={styles.metricCard}>
+                  <View style={styles.metricTopRow}>
+                    <View style={[styles.metricIconBox, styles.metricIconRed]}>
+                      <MaterialCommunityIcons
+                        name="login"
+                        size={17}
+                        color={theme.colors.primary}
+                      />
+                    </View>
+                    <Text style={styles.metricLabel}>Check In</Text>
+                  </View>
+                  <Text style={styles.metricValue} numberOfLines={1}>
+                    {checkInDisplay}
+                  </Text>
+                  <Text style={styles.metricSub} numberOfLines={1}>
+                    {checkInSub}
+                  </Text>
+                </View>
+
+                {/* Check Out / Live Timer Card (display only) */}
+                <View style={styles.metricCard}>
+                  <View style={styles.metricTopRow}>
+                    <View style={[styles.metricIconBox, styles.metricIconInk]}>
+                      <MaterialCommunityIcons
+                        name="logout"
+                        size={17}
+                        color={theme.colors.ink}
+                      />
+                    </View>
+                    <Text style={styles.metricLabel}>Check Out</Text>
+                  </View>
+                  <Text
+                    style={[
+                      styles.metricValue,
+                      isViewingToday && isClockedIn && styles.metricValueLive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {checkOutDisplay}
+                  </Text>
+                  <Text style={styles.metricSub} numberOfLines={1}>
+                    {checkOutSub}
+                  </Text>
+                </View>
+
+                {/* Break Time Calculator Button */}
+                <Pressable
+                  onPress={handleBreakToggle}
+                  disabled={!isViewingToday}
+                  accessibilityRole="button"
+                  accessibilityLabel={isOnBreak ? 'Stop break time calculator' : 'Start break time calculator'}
+                  style={({ pressed }) => [
+                    styles.metricCard,
+                    styles.breakButtonCard,
+                    isOnBreak && styles.breakButtonBlack,
+                    pressed && styles.breakButtonBlack,
+                    pressed && isOnBreak && styles.breakButtonPressedActive,
+                    !isViewingToday && styles.breakButtonDisabled,
+                  ]}
+                >
+                  {({ pressed }) => {
+                    const isBlackState = isOnBreak || pressed;
+                    return (
+                      <>
+                        <View style={styles.breakButtonTopRow}>
+                          <View style={styles.metricTopRowCompact}>
+                            <View
+                              style={[
+                                styles.metricIconBox,
+                                isBlackState ? styles.breakIconBoxBlack : styles.metricIconRed,
+                              ]}
+                            >
+                              <MaterialCommunityIcons
+                                name={isOnBreak ? 'timer-sand' : 'silverware-fork-knife'}
+                                size={16}
+                                color={isBlackState ? theme.colors.textOnInk : theme.colors.primary}
+                              />
+                            </View>
+                            <Text
+                              style={[
+                                styles.metricLabel,
+                                isBlackState && styles.breakTextOnBlack,
+                              ]}
+                            >
+                              Break Time
+                            </Text>
+                          </View>
+                          {isViewingToday && (
+                            <View
+                              style={[
+                                styles.breakActionPill,
+                                isOnBreak && styles.breakActionPillActive,
+                                pressed && !isOnBreak && styles.breakActionPillPressed,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.breakActionPillText,
+                                  isBlackState && styles.breakActionPillTextActive,
+                                ]}
+                              >
+                                {isOnBreak ? 'STOP' : 'START'}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text
+                          style={[
+                            styles.metricValue,
+                            isBlackState && styles.breakTextOnBlack,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {breakDisplay}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.metricSub,
+                            isBlackState && styles.breakSubOnBlack,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {breakSub}
+                        </Text>
+                      </>
+                    );
+                  }}
+                </Pressable>
+
+                {/* Total Days Card */}
+                <Pressable
+                  onPress={() => navigation.navigate('Insights')}
+                  style={({ pressed }) => [
+                    styles.metricCard,
+                    pressed && styles.metricCardPressed,
+                  ]}
+                >
+                  {({ pressed }) => (
+                    <>
+                      <View style={styles.metricTopRow}>
+                        <View
+                          style={[
+                            styles.metricIconBox,
+                            pressed ? styles.metricIconBoxPressed : styles.metricIconInk,
+                          ]}
+                        >
+                          <MaterialCommunityIcons
+                            name="calendar-check-outline"
+                            size={17}
+                            color={pressed ? theme.colors.textOnPrimary : theme.colors.ink}
+                          />
+                        </View>
+                        <Text style={styles.metricLabel}>Total Days</Text>
+                      </View>
+                      <Text style={styles.metricValue} numberOfLines={1}>
+                        {totalWorkingDaysThisMonth}
+                      </Text>
+                      <Text style={styles.metricSub} numberOfLines={1}>
+                        Working Days
+                      </Text>
+                    </>
+                  )}
+                </Pressable>
+              </View>
+
+              {/* Inline to Check In / Clock Out directly below Break Time & Total Days */}
+              <View style={styles.inlineSwipeSection}>
+                <SwipeButton
+                  title={
+                    !isViewingToday
+                      ? 'Check-In Only Available Today'
+                      : isClockedIn
+                        ? 'Swipe to Clock Out'
+                        : !activeShift
+                          ? 'No Shift Assigned'
+                          : isBeforeShiftStart
+                            ? `Starts at ${activeShift.start_time}`
+                            : 'Swipe to Check In'
+                  }
+                  loadingTitle={isClockedIn ? 'Clocking Out...' : 'Checking In...'}
+                  onSwipeSuccess={handleClockToggle}
+                  variant={isClockedIn ? 'danger' : 'primary'}
+                  disabled={(!isViewingToday || !activeShift || isBeforeShiftStart) && !isClockedIn}
+                  isLoading={isActionLoading}
+                  resetKey={`${isClockedIn ? 'clocked-in' : 'clocked-out'}-${swipeResetCounter}-${selectedDate}`}
+                  onSwipeStart={() => setIsSwiping(true)}
+                  onSwipeEnd={() => setIsSwiping(false)}
+                />
+                <Text style={styles.swipeHint}>
+                  {!isViewingToday
+                    ? `Switch to today's date (${todayStr}) to punch in or out`
+                    : isClockedIn
+                      ? 'Swipe right to conclude duty & calculate overtime / lunch deduction'
+                      : !activeShift
+                        ? 'You have no shift scheduled today'
+                        : isBeforeShiftStart
+                          ? `Early check-in is restricted. Check-in opens at ${activeShift.start_time}`
+                          : 'Swipe right to punch in at current GPS coordinates'}
+                </Text>
+              </View>
+            </>
+          );
+
+          const rightPaneContent = (
+            <>
+              {/* Animated Active Shift & GPS Geofence Status Card */}
+              {activeShift ? (
+                <ShiftGpsCard
+                  shift={activeShift}
+                  branch={branch}
+                  isClockedIn={isClockedIn}
+                  locationSnapshot={locationSnapshot}
+                  geofenceResult={geofenceResult}
+                  locationError={locationError}
+                  locationErrorType={locationErrorType}
+                  isRefreshingGps={isRefreshingGps}
+                  onRefreshGps={refreshLocation}
+                  onOpenLocationSettings={() => locationService.openSettings()}
+                />
+              ) : !serverError ? (
+                <Card style={styles.shiftCard}>
+                  <View style={styles.shiftHeaderRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.shiftTitle}>No shift assigned</Text>
+                      <Text style={styles.shiftSub}>
+                        You currently have no operational shifts assigned for duty.
+                      </Text>
+                    </View>
+                    <Button title="Refresh" variant="primary" size="sm" onPress={onRefresh} />
+                  </View>
+                </Card>
+              ) : null}
+
+              {/* Plugin Home Screen Widgets (e.g. Welfare Safety Checks, Handover, Incidents, SOS) */}
+              {getPluginHomeWidgets().map((Widget, idx) => (
+                <Widget
+                  key={idx}
+                  isClockedIn={isClockedIn}
+                  activeShift={activeShift}
+                  currentAttendance={currentAttendance}
+                  lastClockOutEvent={lastClockOutEvent}
+                />
+              ))}
+
+              {/* Your Activity Section (matches uploaded UI kit) */}
+              <View style={styles.activityHeaderRow}>
+                <Text style={styles.sectionTitle}>Your Activity</Text>
+                <Pressable
+                  onPress={() => navigation.navigate('Insights')}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  {({ pressed }) => (
+                    <Text
+                      style={[
+                        styles.viewAllText,
+                        pressed && styles.viewAllTextPressed,
+                      ]}
+                    >
+                      View All
+                    </Text>
+                  )}
+                </Pressable>
+              </View>
+
+              {recentActivityItems.length === 0 ? (
+                <Card style={styles.activityEmptyCard}>
+                  <View style={styles.activityRow}>
+                    <View style={styles.activityIconInk}>
+                      <MaterialCommunityIcons
+                        name="shield-check-outline"
+                        size={18}
+                        color={theme.colors.ink}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.activityTitle}>Ready for Duty</Text>
+                      <Text style={styles.activitySub}>
+                        Swipe below to punch in at your assigned branch
+                      </Text>
+                    </View>
+                    <Text style={styles.activityTime}>
+                      {activeShift ? activeShift.start_time : '--:--'}
+                    </Text>
+                  </View>
+                </Card>
+              ) : (
+                recentActivityItems.map((act) => (
+                  <Card key={act.id} style={styles.activityCard}>
+                    <View style={styles.activityRow}>
+                      <View style={act.isRed ? styles.activityIconRed : styles.activityIconInk}>
+                        <MaterialCommunityIcons
+                          name={act.title === 'Check In' ? 'login' : 'check-circle-outline'}
+                          size={18}
+                          color={act.isRed ? theme.colors.primary : theme.colors.ink}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.activityTitle}>{act.title}</Text>
+                        <Text style={styles.activitySub} numberOfLines={1}>
+                          {act.subtitle}
+                        </Text>
+                      </View>
+                      <View style={styles.activityRight}>
+                        <Text style={styles.activityTime}>{act.time}</Text>
+                        <Text style={styles.activityStatus}>{act.status}</Text>
+                      </View>
+                    </View>
+                  </Card>
+                ))
+              )}
+            </>
+          );
+
+          if (isUnfolded) {
+            return (
+              <View style={[styles.splitLayoutRow, { gap: paneGap }]}>
+                <View style={styles.splitLeftPane}>{leftPaneContent}</View>
+                <View style={styles.splitRightPane}>{rightPaneContent}</View>
+              </View>
+            );
+          }
+
+          return (
+            <>
+              {leftPaneContent}
+              {rightPaneContent}
+            </>
+          );
+        })()}
+      </ScrollView>
+
+      {LIVENESS_CHECKIN_PLUGIN.enabled && (
+        <LivenessCameraModal
+          visible={Boolean(pendingLivenessCheckIn)}
+          shiftName={pendingLivenessCheckIn?.targetShift?.name}
+          branchName={
+            pendingLivenessCheckIn?.targetShift?.branch?.name || branch?.name
+          }
+          isSubmitting={isActionLoading}
+          onCancel={handleLivenessCancel}
+          onVerified={handleLivenessVerified}
+        />
+      )}
+
+      {/* Out Reason Prompt Modal: Break vs Check Out */}
+      <Modal
+        visible={showOutReasonModal}
+        transparent
+        animationType="fade"
+        onRequestClose={handleOutReasonCheckOut}
+      >
+        <Pressable style={styles.outModalOverlay} onPress={handleOutReasonCheckOut}>
+          <Pressable style={styles.outModalCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.outModalIconWrap}>
+              <MaterialCommunityIcons
+                name="exit-run"
+                size={26}
+                color={theme.colors.primary}
+              />
+            </View>
+            <Text style={styles.outModalTitle}>Reason for Going Out</Text>
+            <Text style={styles.outModalSubtitle}>
+              {isOnBreak
+                ? 'You are currently on a break. Would you like to resume duty or check out for the day?'
+                : 'Are you going out for a break or checking out to end your shift?'}
+            </Text>
+
+            <Pressable
+              onPress={handleOutReasonBreak}
+              style={({ pressed }) => [
+                styles.outModalBtn,
+                styles.outModalBreakBtn,
+                pressed && styles.outModalBtnPressed,
+              ]}
+            >
+              <MaterialCommunityIcons
+                name={isOnBreak ? 'play-circle-outline' : 'coffee-outline'}
+                size={20}
+                color={theme.colors.ink}
+              />
+              <View style={styles.outModalBtnTextWrap}>
+                <Text style={styles.outModalBreakBtnTitle}>
+                  {isOnBreak ? 'Resume Duty (End Break)' : 'Out for Break'}
+                </Text>
+                <Text style={styles.outModalBreakBtnSub}>
+                  {isOnBreak
+                    ? 'Stop break timer and continue your shift'
+                    : 'Starts break timer while keeping shift active'}
+                </Text>
+              </View>
+            </Pressable>
+
+            <Pressable
+              onPress={handleOutReasonCheckOut}
+              style={({ pressed }) => [
+                styles.outModalBtn,
+                styles.outModalCheckOutBtn,
+                pressed && styles.outModalBtnPressed,
+              ]}
+            >
+              <MaterialCommunityIcons
+                name="logout"
+                size={20}
+                color={theme.colors.textOnPrimary}
+              />
+              <View style={styles.outModalBtnTextWrap}>
+                <Text style={styles.outModalCheckOutBtnTitle}>
+                  Check Out (End Shift)
+                </Text>
+                <Text style={styles.outModalCheckOutBtnSub}>
+                  Conclude shift & calculate hours and break time
+                </Text>
+              </View>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+  },
+  headerOuter: {
+    backgroundColor: theme.colors.homeHeaderBackground,
+    overflow: 'hidden',
+    position: 'relative',
+    borderBottomLeftRadius: 36,
+    borderBottomRightRadius: 20,
+    paddingBottom: theme.spacing.base + 2,
+    marginBottom: theme.spacing.md,
+    shadowColor: theme.colors.shadow,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.18,
+    shadowRadius: 14,
+    elevation: 8,
+  },
+  rightRedWaveArc: {
+    position: 'absolute',
+    right: -24,
+    bottom: -18,
+    width: 145,
+    height: 72,
+    borderTopLeftRadius: 60,
+    borderBottomRightRadius: 36,
+    backgroundColor: theme.colors.homeHeaderRedAccent,
+    opacity: 0.95,
+    transform: [{ rotate: '-8deg' }],
+  },
+  topHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: theme.spacing.base,
+    paddingTop: theme.spacing.xs,
+    position: 'relative',
+    zIndex: 2,
+  },
+  brandGroup: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginRight: theme.spacing.sm,
+  },
+  logoFrame: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: theme.colors.homeHeaderLogoBg,
+    padding: 3,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: theme.colors.homeHeaderLogoBorder,
+    shadowColor: theme.colors.homeHeaderLogoBg,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  logoAmbientGlow: {
+    position: 'absolute',
+    top: -4,
+    left: -4,
+    right: -4,
+    bottom: -4,
+    borderRadius: 16,
+    backgroundColor: theme.colors.homeHeaderLogoGlow,
+  },
+  logoImage: {
+    width: 34,
+    height: 34,
+  },
+  brandTextCol: {
+    flex: 1,
+  },
+  companyName: {
+    fontSize: 16.5,
+    fontWeight: '800',
+    color: theme.colors.homeHeaderTitle,
+    letterSpacing: -0.2,
+  },
+  taglineText: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: theme.colors.homeHeaderSubtitle,
+    marginTop: 2,
+    letterSpacing: 0.1,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  syncPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    height: 34,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.warningBg,
+    borderWidth: 1,
+    borderColor: theme.colors.warningBorder,
+  },
+  syncPillText: {
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: '800',
+    color: theme.colors.warning,
+  },
+  qrIconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: theme.colors.ink,
+    borderWidth: 2,
+    borderColor: theme.colors.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  profileIconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: theme.colors.homeHeaderBackground,
+    borderWidth: 2,
+    borderColor: theme.colors.homeHeaderRedAccent,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: theme.colors.homeHeaderRedAccent,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.85,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  profileIconButtonPressed: {
+    transform: [{ scale: 0.94 }],
+    opacity: 0.9,
+  },
+  iconBtnPressed: {
+    opacity: 0.8,
+  },
+  scrollContent: {
+    paddingHorizontal: theme.spacing.base,
+    paddingBottom: 110,
+  },
+  splitLayoutRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  splitLeftPane: {
+    flex: 0.48,
+    minWidth: 0,
+  },
+  splitRightPane: {
+    flex: 0.52,
+    minWidth: 0,
+  },
+  dateStripRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: theme.spacing.sm,
+    marginBottom: theme.spacing.lg,
+  },
+  datePill: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: theme.borderRadius.lg,
+    backgroundColor: theme.colors.dateStripDefaultBg,
+    borderWidth: 1,
+    borderColor: theme.colors.dateStripDefaultBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: theme.colors.shadow,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 5,
+    elevation: 3,
+  },
+  datePillSelected: {
+    backgroundColor: theme.colors.dateStripActiveBg,
+    borderColor: theme.colors.dateStripActiveBorder,
+    shadowColor: theme.colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.38,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  datePillPressed: {
+    backgroundColor: theme.colors.dateStripActiveBg,
+    borderColor: theme.colors.dateStripActiveBorder,
+    transform: [{ scale: 0.96 }],
+  },
+  dateNum: {
+    fontSize: theme.typography.fontSizes.md,
+    fontWeight: '800',
+    color: theme.colors.dateStripDefaultText,
+  },
+  dateNumActive: {
+    color: theme.colors.dateStripActiveText,
+  },
+  dateWeekday: {
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: '600',
+    color: theme.colors.dateStripDefaultWeekday,
+    marginTop: 2,
+  },
+  dateWeekdayActive: {
+    color: theme.colors.dateStripActiveWeekday,
+  },
+  offlineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.warningBg,
+    borderColor: theme.colors.warningBorder,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.base,
+    gap: theme.spacing.sm,
+  },
+  offlineBannerPressed: {
+    opacity: 0.8,
+  },
+  offlineBannerText: {
+    flex: 1,
+    color: theme.colors.warning,
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: '600',
+  },
+  errorCard: {
+    backgroundColor: theme.colors.dangerBg,
+    borderColor: theme.colors.dangerBorder,
+    borderWidth: 1,
+    marginBottom: theme.spacing.base,
+  },
+  errorHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  errorCardTitle: {
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: '700',
+    color: theme.colors.danger,
+  },
+  errorCardText: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.ink,
+    lineHeight: 18,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: theme.spacing.md,
+  },
+  sectionTitle: {
+    fontSize: theme.typography.fontSizes.md,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  metricsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: theme.spacing.md,
+    marginBottom: theme.spacing.base,
+  },
+  metricCard: {
+    width: '48.2%',
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.borderRadius.lg,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    padding: theme.spacing.md,
+    shadowColor: theme.colors.shadow,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  metricCardPressed: {
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.backgroundDarker,
+  },
+  metricTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+    marginBottom: theme.spacing.sm,
+  },
+  metricIconBox: {
+    width: 30,
+    height: 30,
+    borderRadius: theme.borderRadius.sm,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  metricIconRed: {
+    backgroundColor: theme.colors.primaryMuted,
+  },
+  metricIconInk: {
+    backgroundColor: theme.colors.inkMuted,
+  },
+  metricIconBoxPressed: {
+    backgroundColor: theme.colors.ink,
+  },
+  metricLabel: {
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: '600',
+    color: theme.colors.textMuted,
+  },
+  metricValue: {
+    fontSize: theme.typography.fontSizes.lg,
+    fontWeight: '800',
+    color: theme.colors.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  metricValueLive: {
+    color: theme.colors.primary,
+  },
+  metricSub: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textDim,
+    marginTop: 3,
+  },
+  breakButtonCard: {
+    borderColor: theme.colors.inkBorder,
+  },
+  breakButtonBlack: {
+    backgroundColor: theme.colors.black,
+    borderColor: theme.colors.black,
+  },
+  breakButtonPressedActive: {
+    opacity: 0.9,
+  },
+  breakButtonDisabled: {
+    opacity: 0.7,
+  },
+  breakButtonTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+    marginBottom: theme.spacing.sm,
+  },
+  metricTopRowCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  breakIconBoxBlack: {
+    backgroundColor: theme.colors.inkHover,
+  },
+  breakActionPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.inkMuted,
+    borderWidth: 1,
+    borderColor: theme.colors.inkBorder,
+  },
+  breakActionPillActive: {
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary,
+  },
+  breakActionPillPressed: {
+    backgroundColor: theme.colors.inkHover,
+    borderColor: theme.colors.inkHover,
+  },
+  breakActionPillText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: theme.colors.ink,
+    letterSpacing: 0.4,
+  },
+  breakActionPillTextActive: {
+    color: theme.colors.textOnPrimary,
+  },
+  breakTextOnBlack: {
+    color: theme.colors.textOnInk,
+  },
+  breakSubOnBlack: {
+    color: theme.colors.textOnInk,
+    opacity: 0.78,
+  },
+  shiftCard: {
+    marginBottom: theme.spacing.base,
+    padding: theme.spacing.md,
+  },
+  shiftHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  shiftTitle: {
+    fontSize: theme.typography.fontSizes.base,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  shiftSub: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textMuted,
+    marginTop: 2,
+  },
+  activityHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: theme.spacing.sm,
+  },
+  viewAllText: {
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: '700',
+    color: theme.colors.primary,
+  },
+  viewAllTextPressed: {
+    color: theme.colors.ink,
+  },
+  activityEmptyCard: {
+    padding: theme.spacing.md,
+  },
+  activityCard: {
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.sm,
+  },
+  activityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.md,
+  },
+  activityIconRed: {
+    width: 38,
+    height: 38,
+    borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.primaryMuted,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  activityIconInk: {
+    width: 38,
+    height: 38,
+    borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.inkMuted,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  activityTitle: {
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  activitySub: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textMuted,
+    marginTop: 2,
+  },
+  activityRight: {
+    alignItems: 'flex-end',
+  },
+  activityTime: {
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  activityStatus: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textDim,
+    textTransform: 'capitalize',
+    marginTop: 2,
+  },
+  inlineSwipeSection: {
+    marginBottom: theme.spacing.lg,
+  },
+  swipeHint: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textDim,
+    textAlign: 'center',
+    marginTop: theme.spacing.sm,
+  },
+  outModalOverlay: {
+    flex: 1,
+    backgroundColor: theme.colors.overlayDark,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: theme.spacing.lg,
+  },
+  outModalCard: {
+    width: '100%',
+    maxWidth: 400,
+    backgroundColor: theme.colors.surface,
+    borderRadius: 20,
+    padding: theme.spacing.lg,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  outModalIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: theme.colors.primaryMuted,
+    justifyContent: 'center',
+    alignItems: 'center',
+    alignSelf: 'center',
+    marginBottom: theme.spacing.sm,
+  },
+  outModalTitle: {
+    fontSize: theme.typography.fontSizes.lg,
+    fontWeight: '800',
+    color: theme.colors.ink,
+    textAlign: 'center',
+    marginBottom: theme.spacing.xs,
+  },
+  outModalSubtitle: {
+    fontSize: theme.typography.fontSizes.sm,
+    color: theme.colors.textMuted,
+    textAlign: 'center',
+    marginBottom: theme.spacing.lg,
+    lineHeight: 20,
+  },
+  outModalBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: theme.spacing.md,
+    borderRadius: 14,
+    marginBottom: theme.spacing.sm,
+    gap: 12,
+  },
+  outModalBtnPressed: {
+    opacity: 0.85,
+  },
+  outModalBreakBtn: {
+    backgroundColor: theme.colors.backgroundDarker,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  outModalCheckOutBtn: {
+    backgroundColor: theme.colors.primary,
+  },
+  outModalBtnTextWrap: {
+    flex: 1,
+  },
+  outModalBreakBtnTitle: {
+    fontSize: theme.typography.fontSizes.md,
+    fontWeight: '700',
+    color: theme.colors.ink,
+  },
+  outModalBreakBtnSub: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textMuted,
+    marginTop: 2,
+  },
+  outModalCheckOutBtnTitle: {
+    fontSize: theme.typography.fontSizes.md,
+    fontWeight: '700',
+    color: theme.colors.textOnPrimary,
+  },
+  outModalCheckOutBtnSub: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textOnPrimary,
+    opacity: 0.85,
+    marginTop: 2,
+  },
+});

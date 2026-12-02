@@ -1,0 +1,72 @@
+{
+  "expo": {
+    "name": "RSG Guard Terminal",
+    "slug": "rsg-guard-terminal",
+    "scheme": "rsgguard",
+    "version": "1.0.0",
+    "sdkVersion": "58.0.0",
+    "orientation": "default",
+    "icon": "./assets/rsg-logo.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#333333",
+    "primaryColor": "#eb0505",
+    "splash": {
+      "image": "./assets/rsg-logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Camera permission is required to scan patrol QR checkpoints.",
+        "NSLocationWhenInUseUsageDescription": "Location permission is required to verify geofence boundaries for shift attendance.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Location permission is required to attach your GPS coordinates when SOS is triggered via device shortcut.",
+        "NSFaceIDUsageDescription": "Allow RSG Guard Terminal to use Face ID for fast biometric sign-in."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/rsg-logo.png",
+        "backgroundColor": "#333333"
+      },
+      "permissions": [
+        "CAMERA",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_SPECIAL_USE",
+        "WAKE_LOCK",
+        "POST_NOTIFICATIONS",
+        "VIBRATE",
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ]
+    },
+    "plugins": [
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Camera permission is required to scan patrol QR checkpoints."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Location permission is required to verify geofence boundaries for shift attendance."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow RSG Guard Terminal to use Face ID for fast biometric sign-in."
+        }
+      ],
+      "expo-status-bar",
+      "expo-splash-screen",
+      "./src/plugins/sos-power-shortcut/withSosPowerShortcut"
+    ]
+  }
+}

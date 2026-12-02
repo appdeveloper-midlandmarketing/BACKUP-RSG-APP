@@ -1,0 +1,1088 @@
+import React, { useState, useCallback, useMemo } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  RefreshControl,
+  Pressable,
+  Modal,
+  TextInput,
+  TouchableOpacity,
+  Alert,
+  ActivityIndicator,
+  Platform,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useAuth } from '../context/AuthContext';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { theme } from '../theme';
+import { Header } from '../components/common/Header';
+import { Card } from '../components/common/Card';
+import { Badge } from '../components/common/Badge';
+import { api } from '../services/api';
+import { RotaItem } from '../types/shift';
+import { AttendanceRecord } from '../types/attendance';
+import { leaveApi, LeaveDayEntry } from '../plugins/leave';
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+const toIsoDate = (d: Date): string => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const formatTimeShort = (iso?: string | null): string => {
+  if (!iso) return '--:--';
+  const parsed = new Date(iso);
+  if (isNaN(parsed.getTime())) return '--:--';
+  return parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+
+const isRotaActiveOnDate = (item: RotaItem, dateStr: string, dayOfWeek: number): boolean => {
+  const start = String(item.start_date || '').slice(0, 10);
+  const end = item.end_date ? String(item.end_date).slice(0, 10) : null;
+  if (!start || dateStr < start) return false;
+  if (end && dateStr > end) return false;
+  if (item.excluded_dates?.includes(dateStr)) return false;
+  if (Array.isArray(item.days_of_week) && item.days_of_week.length > 0) {
+    return item.days_of_week.includes(dayOfWeek);
+  }
+  return true;
+};
+
+export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
+  const { user } = useAuth();
+  const today = useMemo(() => new Date(), []);
+  const todayStr = useMemo(() => toIsoDate(today), [today]);
+
+  const [viewMonth, setViewMonth] = useState<Date>(
+    () => new Date(today.getFullYear(), today.getMonth(), 1)
+  );
+  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const insets = useSafeAreaInsets();
+  const { isUnfolded, horizontalPadding, paneGap } = useResponsiveLayout();
+  const [rotaItems, setRotaItems] = useState<RotaItem[]>([]);
+  const [leaveDays, setLeaveDays] = useState<LeaveDayEntry[]>([]);
+  const [attendanceList, setAttendanceList] = useState<AttendanceRecord[]>([]);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+
+  const loadCalendarData = useCallback(async () => {
+    setServerError(null);
+    try {
+      const [rotaRes, attendance] = await Promise.all([
+        leaveApi.getMyRotaWithLeave().catch(async () => {
+          const rota = await api.getMyRota().catch(() => []);
+          return { rota, leave_days: [] };
+        }),
+        api
+          .getMyAttendance({ userId: user?.id, limit: 100 })
+          .catch(() => [] as AttendanceRecord[]),
+      ]);
+      setRotaItems(rotaRes.rota || []);
+      setLeaveDays(rotaRes.leave_days || []);
+      setAttendanceList(attendance);
+    } catch (err: any) {
+      setServerError(err.message || 'Unable to refresh calendar data.');
+    }
+  }, [user?.id]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadCalendarData();
+    }, [loadCalendarData])
+  );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadCalendarData();
+    setRefreshing(false);
+  };
+
+  const changeMonth = (delta: number) => {
+    setViewMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1));
+  };
+
+  const jumpToToday = () => {
+    setViewMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+    setSelectedDate(todayStr);
+  };
+
+  const attendanceByDate = useMemo(() => {
+    const map: Record<string, AttendanceRecord[]> = {};
+    for (const rec of attendanceList) {
+      const raw = rec.check_in_at || rec.device_time || rec.created_at || rec.date;
+      if (!raw) continue;
+      const dateKey = String(raw).slice(0, 10);
+      if (!map[dateKey]) map[dateKey] = [];
+      map[dateKey].push(rec);
+    }
+    return map;
+  }, [attendanceList]);
+
+  const calendarCells = useMemo(() => {
+    const year = viewMonth.getFullYear();
+    const month = viewMonth.getMonth();
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    const cells: Array<{
+      key: string;
+      dayNumber: number | null;
+      dateStr: string | null;
+      dayOfWeek: number;
+    }> = [];
+
+    for (let i = 0; i < firstWeekday; i += 1) {
+      cells.push({ key: `pad-start-${i}`, dayNumber: null, dateStr: null, dayOfWeek: i });
+    }
+
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const dateObj = new Date(year, month, day);
+      cells.push({
+        key: toIsoDate(dateObj),
+        dayNumber: day,
+        dateStr: toIsoDate(dateObj),
+        dayOfWeek: dateObj.getDay(),
+      });
+    }
+
+    while (cells.length % 7 !== 0) {
+      cells.push({
+        key: `pad-end-${cells.length}`,
+        dayNumber: null,
+        dateStr: null,
+        dayOfWeek: cells.length % 7,
+      });
+    }
+
+    return cells;
+  }, [viewMonth]);
+
+  const selectedDateObj = useMemo(() => new Date(`${selectedDate}T12:00:00`), [selectedDate]);
+  const selectedDayOfWeek = selectedDateObj.getDay();
+
+  const selectedShifts = useMemo(
+    () => rotaItems.filter((item) => isRotaActiveOnDate(item, selectedDate, selectedDayOfWeek)),
+    [rotaItems, selectedDate, selectedDayOfWeek]
+  );
+
+  const selectedAttendance = useMemo(
+    () => attendanceByDate[selectedDate] || [],
+    [attendanceByDate, selectedDate]
+  );
+
+  const selectedLeaves = useMemo(
+    () => leaveDays.filter((item) => item.dates?.includes(selectedDate)),
+    [leaveDays, selectedDate]
+  );
+
+  const getStatusBadgeVariant = (status?: string) => {
+    switch (status) {
+      case 'present':
+      case 'checked_in':
+      case 'in_progress':
+        return 'success';
+      case 'late':
+      case 'half_day':
+        return 'warning';
+      case 'absent':
+        return 'danger';
+      default:
+        return 'neutral';
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
+      <Header
+        title="Attendance Calendar"
+        subtitle="Rota & Daily Attendance Log"
+        onPressQueue={() => navigation.navigate('More')}
+        onPressProfile={() => navigation.navigate('More')}
+      />
+
+      {/* Schedule Header & My Leaves */}
+      <View style={[styles.sectionHeader, styles.topScheduleBar, { paddingHorizontal: horizontalPadding }]}>
+        <View style={{ flex: 1, marginRight: 8 }}>
+          <Text style={styles.sectionTitle} numberOfLines={1}>
+            {selectedDate === todayStr
+              ? 'Schedule & Log'
+              : selectedDateObj.toLocaleDateString(undefined, {
+                  weekday: 'short',
+                  month: 'short',
+                  day: 'numeric',
+                })}
+          </Text>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          
+          <TouchableOpacity
+            onPress={() => navigation.navigate('MyLeaves')}
+            style={styles.myLeavesHeaderBtn}
+            accessibilityRole="button"
+            accessibilityLabel="View My Leaves"
+            activeOpacity={0.85}
+          >
+            <MaterialCommunityIcons name="calendar-clock" size={18} color="#ffffff" style={{ marginRight: 6 }} />
+            <Text style={styles.myLeavesHeaderBtnText}>My Leaves</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingHorizontal: horizontalPadding, paddingBottom: Math.max(insets.bottom, 12) + 84 },
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={theme.colors.primary}
+            colors={[theme.colors.primary]}
+          />
+        }
+      >
+        {serverError && (
+          <Card style={styles.errorCard}>
+            <Text style={styles.errorText}>{serverError}</Text>
+          </Card>
+        )}
+
+        {(() => {
+          const calendarPane = (
+            <Card style={styles.calendarCard}>
+          <View style={styles.monthHeader}>
+            <View style={styles.monthControls}>
+              <Pressable
+                onPress={() => changeMonth(-1)}
+                accessibilityLabel="Previous month"
+                style={({ pressed }) => [styles.navArrowBtn, pressed && styles.navArrowBtnPressed]}
+              >
+                {({ pressed }) => (
+                  <MaterialCommunityIcons
+                    name="chevron-left"
+                    size={22}
+                    color={pressed ? theme.colors.textOnInk : theme.colors.ink}
+                  />
+                )}
+              </Pressable>
+
+              <Text style={styles.monthTitle}>
+                {MONTHS[viewMonth.getMonth()]} {viewMonth.getFullYear()}
+              </Text>
+
+              <Pressable
+                onPress={() => changeMonth(1)}
+                accessibilityLabel="Next month"
+                style={({ pressed }) => [styles.navArrowBtn, pressed && styles.navArrowBtnPressed]}
+              >
+                {({ pressed }) => (
+                  <MaterialCommunityIcons
+                    name="chevron-right"
+                    size={22}
+                    color={pressed ? theme.colors.textOnInk : theme.colors.ink}
+                  />
+                )}
+              </Pressable>
+            </View>
+
+            <Pressable
+              onPress={jumpToToday}
+              style={({ pressed }) => [styles.todayPill, pressed && styles.todayPillPressed]}
+            >
+              <Text style={styles.todayPillText}>Today</Text>
+            </Pressable>
+          </View>
+
+          {/* Weekday Row */}
+          <View style={styles.weekdaysRow}>
+            {WEEKDAYS.map((day) => (
+              <Text key={day} style={styles.weekdayLabel}>
+                {day}
+              </Text>
+            ))}
+          </View>
+
+          {/* Days Grid */}
+          <View style={styles.daysGrid}>
+            {calendarCells.map((cell) => {
+              if (!cell.dateStr || cell.dayNumber === null) {
+                return <View key={cell.key} style={styles.dayCellEmpty} />;
+              }
+
+              const isSelected = cell.dateStr === selectedDate;
+              const isToday = cell.dateStr === todayStr;
+              const dayAtt = attendanceByDate[cell.dateStr] || [];
+              const hasShift = rotaItems.some((item) =>
+                isRotaActiveOnDate(item, cell.dateStr!, cell.dayOfWeek)
+              );
+              const dayLeaves = leaveDays.filter((l) => l.dates?.includes(cell.dateStr!));
+              const hasApprovedLeave = dayLeaves.some((l) => l.status === 'approved');
+              const hasPendingLeave = dayLeaves.some((l) => l.status === 'pending');
+
+              const hasAbsent = dayAtt.some((a) => a.status === 'absent');
+              const hasPresent = dayAtt.some(
+                (a) => a.status === 'present' || a.status === 'checked_in' || a.status === 'in_progress'
+              );
+              const hasLate = dayAtt.some((a) => a.status === 'late' || a.status === 'half_day');
+
+              return (
+                <Pressable
+                  key={cell.key}
+                  onPress={() => setSelectedDate(cell.dateStr!)}
+                  style={({ pressed }) => [
+                    styles.dayCell,
+                    isToday && !isSelected && styles.dayCellToday,
+                    isSelected && styles.dayCellSelected,
+                    pressed && !isSelected && styles.dayCellPressed,
+                  ]}
+                >
+                  {({ pressed }) => (
+                    <>
+                      <Text
+                        style={[
+                          styles.dayText,
+                          isToday && !isSelected && styles.dayTextToday,
+                          (isSelected || pressed) && styles.dayTextSelected,
+                        ]}
+                      >
+                        {cell.dayNumber}
+                      </Text>
+
+                      <View style={styles.dotsRow}>
+                        {(hasPresent || hasLate || hasAbsent) ? (
+                          <View
+                            style={[
+                              styles.statusDot,
+                              hasAbsent
+                                ? styles.dotDanger
+                                : hasLate
+                                  ? styles.dotWarning
+                                  : styles.dotSuccess,
+                              isSelected && styles.dotOnSelected,
+                            ]}
+                          />
+                        ) : hasApprovedLeave ? (
+                          <View
+                            style={[
+                              styles.statusDot,
+                              styles.dotApprovedLeave,
+                              isSelected && styles.dotOnSelected,
+                            ]}
+                          />
+                        ) : hasPendingLeave ? (
+                          <View
+                            style={[
+                              styles.statusDot,
+                              styles.dotPendingLeave,
+                              isSelected && styles.dotOnSelected,
+                            ]}
+                          />
+                        ) : hasShift ? (
+                          <View
+                            style={[
+                              styles.statusDot,
+                              styles.dotScheduled,
+                              isSelected && styles.dotOnSelected,
+                            ]}
+                          />
+                        ) : null}
+                      </View>
+                    </>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* Legend */}
+          <View style={styles.legendRow}>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, styles.dotSuccess]} />
+              <Text style={styles.legendText}>Present</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, styles.dotApprovedLeave]} />
+              <Text style={styles.legendText}>Approved Leave</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, styles.dotPendingLeave]} />
+              <Text style={styles.legendText}>Pending Leave</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, styles.dotScheduled]} />
+              <Text style={styles.legendText}>Shift</Text>
+            </View>
+          </View>
+        </Card>
+          );
+          const detailsPane = (
+            <>
+
+        {/* Leave Detail Cards for Selected Date */}
+        {selectedLeaves.length > 0 &&
+          selectedLeaves.map((lv) => (
+            <Card key={lv.id} style={styles.detailCard} highlightBorder>
+              <View style={styles.detailTopRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.detailTitle}>{lv.leave_type_name}</Text>
+                  <Text style={styles.detailSub}>
+                    {lv.is_half_day
+                      ? 'Half Day Leave'
+                      : `${lv.dates.length} Day(s) (${lv.start_date} to ${lv.end_date})`}
+                  </Text>
+                </View>
+                <Badge
+                  label={lv.status === 'approved' ? 'Approved Leave' : 'Pending Leave'}
+                  variant={lv.status === 'approved' ? 'success' : 'warning'}
+                />
+              </View>
+            </Card>
+          ))}
+
+        {selectedAttendance.length > 0 &&
+          selectedAttendance.map((att) => (
+            <Card key={att.id} style={styles.detailCard} highlightBorder>
+              <View style={styles.detailTopRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.detailTitle}>
+                    {att.shift?.name || 'Recorded Attendance'}
+                  </Text>
+                  <Text style={styles.detailSub}>
+                    {att.shift?.branch?.name || user?.branch?.name || 'Assigned Site'}
+                  </Text>
+                </View>
+                <Badge
+                  label={att.status.replace('_', ' ')}
+                  variant={getStatusBadgeVariant(att.status)}
+                />
+              </View>
+
+              <View style={styles.attGrid}>
+                <View style={styles.attMetric}>
+                  <Text style={styles.attMetricLabel}>Check In</Text>
+                  <Text style={styles.attMetricValue}>{formatTimeShort(att.check_in_at)}</Text>
+                </View>
+                <View style={styles.attMetric}>
+                  <Text style={styles.attMetricLabel}>Check Out</Text>
+                  <Text style={styles.attMetricValue}>{formatTimeShort(att.check_out_at)}</Text>
+                </View>
+                <View style={styles.attMetric}>
+                  <Text style={styles.attMetricLabel}>Hours</Text>
+                  <Text style={styles.attMetricValue}>
+                    {att.hours_worked !== undefined && att.hours_worked !== null
+                      ? `${Number(att.hours_worked).toFixed(1)}h`
+                      : '--'}
+                  </Text>
+                </View>
+              </View>
+            </Card>
+          ))}
+
+        {selectedShifts.length === 0 && selectedAttendance.length === 0 && selectedLeaves.length === 0 ? (
+          <Card style={styles.emptyCard}>
+            <MaterialCommunityIcons
+              name="calendar-blank-outline"
+              size={34}
+              color={theme.colors.textDim}
+            />
+            <Text style={styles.emptyTitle}>No shifts or logs on this day</Text>
+            <Text style={styles.emptySubtitle}>
+              Select another highlighted date or pull down to sync your latest rota.
+            </Text>
+          </Card>
+        ) : (
+          selectedShifts.map((item) => (
+            <Card key={item.id} style={styles.detailCard}>
+              <View style={styles.detailTopRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.detailTitle}>{item.shift.name}</Text>
+                  <Text style={styles.detailSub}>
+                    {item.shift.branch?.name || 'Site Assignment'}
+                  </Text>
+                </View>
+                <Badge
+                  label={item.shift.check_type === 'qr' ? 'QR Check' : 'GPS Check'}
+                  variant="neutral"
+                />
+              </View>
+
+              <View style={styles.shiftMetaRow}>
+                <View style={styles.metaChip}>
+                  <MaterialCommunityIcons
+                    name="clock-outline"
+                    size={15}
+                    color={theme.colors.primary}
+                  />
+                  <Text style={styles.metaChipText}>
+                    {item.shift.start_time} - {item.shift.end_time}
+                  </Text>
+                </View>
+
+                <View style={styles.metaChip}>
+                  <MaterialCommunityIcons
+                    name="silverware-fork-knife"
+                    size={15}
+                    color={theme.colors.ink}
+                  />
+                  <Text style={styles.metaChipText}>
+                    {item.shift.lunch_deduction_minutes}m break
+                  </Text>
+                </View>
+              </View>
+            </Card>
+          ))
+        )}
+            </>
+          );
+
+          if (isUnfolded) {
+            return (
+              <View style={[styles.splitLayoutRow, { gap: paneGap }]}>
+                <View style={styles.splitLeftPane}>{calendarPane}</View>
+                <View style={styles.splitRightPane}>{detailsPane}</View>
+              </View>
+            );
+          }
+
+          return (
+            <>
+              {calendarPane}
+              {detailsPane}
+            </>
+          );
+        })()}
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+  },
+  scrollContent: {
+    padding: theme.spacing.base,
+    paddingBottom: 110,
+  },
+  splitLayoutRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  splitLeftPane: {
+    flex: 0.48,
+    minWidth: 0,
+  },
+  splitRightPane: {
+    flex: 0.52,
+    minWidth: 0,
+  },
+  errorCard: {
+    backgroundColor: theme.colors.dangerBg,
+    borderColor: theme.colors.dangerBorder,
+    marginBottom: theme.spacing.md,
+  },
+  errorText: {
+    color: theme.colors.danger,
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: '600',
+  },
+  calendarCard: {
+    marginBottom: theme.spacing.lg,
+  },
+  monthHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: theme.spacing.md,
+  },
+  monthControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  navArrowBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.backgroundDarker,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  navArrowBtnPressed: {
+    backgroundColor: theme.colors.ink,
+    borderColor: theme.colors.ink,
+  },
+  monthTitle: {
+    fontSize: theme.typography.fontSizes.md,
+    fontWeight: '800',
+    color: theme.colors.ink,
+    minWidth: 136,
+    textAlign: 'center',
+  },
+  todayPill: {
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: 6,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.ink,
+  },
+  todayPillPressed: {
+    backgroundColor: theme.colors.primary,
+  },
+  todayPillText: {
+    color: theme.colors.textOnInk,
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: '700',
+  },
+  weekdaysRow: {
+    flexDirection: 'row',
+    marginBottom: theme.spacing.sm,
+  },
+  weekdayLabel: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: '700',
+    color: theme.colors.textDim,
+    textTransform: 'uppercase',
+  },
+  daysGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  dayCellEmpty: {
+    width: '14.2857%',
+    height: 46,
+  },
+  dayCell: {
+    width: '14.2857%',
+    height: 46,
+    borderRadius: theme.borderRadius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 2,
+  },
+  dayCellToday: {
+    borderWidth: 1.5,
+    borderColor: theme.colors.ink,
+  },
+  dayCellSelected: {
+    backgroundColor: theme.colors.primary,
+  },
+  dayCellPressed: {
+    backgroundColor: theme.colors.ink,
+  },
+  dayText: {
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: '600',
+    color: theme.colors.ink,
+  },
+  dayTextToday: {
+    fontWeight: '800',
+  },
+  dayTextSelected: {
+    color: theme.colors.textOnPrimary,
+    fontWeight: '800',
+  },
+  dotsRow: {
+    height: 6,
+    marginTop: 2,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  statusDot: {
+    width: 5,
+    height: 5,
+    borderRadius: theme.borderRadius.full,
+  },
+  dotSuccess: {
+    backgroundColor: theme.colors.success,
+  },
+  dotWarning: {
+    backgroundColor: theme.colors.warning,
+  },
+  dotDanger: {
+    backgroundColor: theme.colors.primary,
+  },
+  dotApprovedLeave: {
+    backgroundColor: '#00b4d8',
+  },
+  dotPendingLeave: {
+    backgroundColor: '#f59e0b',
+  },
+  dotScheduled: {
+    backgroundColor: theme.colors.ink,
+  },
+  dotOnSelected: {
+    backgroundColor: theme.colors.textOnPrimary,
+  },
+  legendRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginTop: theme.spacing.md,
+    paddingTop: theme.spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: theme.borderRadius.full,
+  },
+  legendText: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textMuted,
+    fontWeight: '600',
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: theme.spacing.md,
+  },
+  topScheduleBar: {
+    marginTop: theme.spacing.md,
+    marginBottom: theme.spacing.xs,
+  },
+  sectionTitle: {
+    fontSize: theme.typography.fontSizes.md,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  myLeavesHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  myLeavesHeaderBtnText: {
+    fontSize: 14,
+    color: theme.colors.textOnPrimary,
+    fontWeight: '700',
+  },
+  detailCard: {
+    marginBottom: theme.spacing.md,
+  },
+  detailTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: theme.spacing.sm,
+  },
+  detailTitle: {
+    fontSize: theme.typography.fontSizes.base,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  detailSub: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textMuted,
+    marginTop: 2,
+  },
+  attGrid: {
+    flexDirection: 'row',
+    backgroundColor: theme.colors.backgroundDarker,
+    borderRadius: theme.borderRadius.sm,
+    padding: theme.spacing.sm,
+    marginTop: theme.spacing.xs,
+  },
+  attMetric: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  attMetricLabel: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textDim,
+  },
+  attMetricValue: {
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: '800',
+    color: theme.colors.ink,
+    marginTop: 2,
+  },
+  shiftMetaRow: {
+    flexDirection: 'row',
+    gap: theme.spacing.base,
+    marginTop: theme.spacing.xs,
+  },
+  metaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: theme.colors.backgroundDarker,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 5,
+    borderRadius: theme.borderRadius.sm,
+  },
+  metaChipText: {
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: '700',
+    color: theme.colors.ink,
+  },
+  emptyCard: {
+    alignItems: 'center',
+    paddingVertical: theme.spacing.xl,
+  },
+  emptyTitle: {
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: '700',
+    color: theme.colors.ink,
+    marginTop: theme.spacing.sm,
+  },
+  emptySubtitle: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textMuted,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  // Floating Apply Leave Button Styles
+  floatingButtonContainer: {
+    position: 'absolute',
+    right: 18,
+    zIndex: 50,
+    elevation: 10,
+  },
+  floatingLeaveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.leaveAction,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 28,
+    shadowColor: theme.colors.leaveAction,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.38,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  floatingLeaveBtnPressed: {
+    backgroundColor: theme.colors.leaveActionHover,
+    transform: [{ scale: 0.96 }],
+  },
+  floatingLeaveIcon: {
+    marginRight: 6,
+  },
+  floatingLeaveText: {
+    color: theme.colors.textOnPrimary,
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  // Apply Leave Modal Styles
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    justifyContent: 'flex-end',
+  },
+  modalDismissArea: {
+    flex: 1,
+  },
+  modalSheet: {
+    backgroundColor: theme.colors.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    maxHeight: '88%',
+  },
+  modalTopHandle: {
+    width: 44,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: theme.colors.border,
+    alignSelf: 'center',
+    marginBottom: 16,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
+  modalTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  modalIconBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: theme.colors.leaveAction,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: theme.colors.text,
+  },
+  modalSubtitle: {
+    fontSize: 12,
+    color: theme.colors.textMuted,
+    marginTop: 1,
+  },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: theme.colors.backgroundDarker,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalErrorBox: {
+    backgroundColor: theme.colors.dangerBg,
+    borderWidth: 1,
+    borderColor: theme.colors.dangerBorder,
+    borderRadius: 8,
+    padding: 8,
+    marginBottom: 12,
+  },
+  modalErrorText: {
+    color: theme.colors.danger,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.text,
+    marginBottom: 6,
+    marginTop: 10,
+  },
+  leaveTypeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 4,
+  },
+  leaveTypeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.backgroundDarker,
+    gap: 6,
+  },
+  leaveTypeChipSelected: {
+    backgroundColor: theme.colors.leaveAction,
+    borderColor: theme.colors.leaveAction,
+  },
+  leaveTypeChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.textMuted,
+  },
+  leaveTypeChipTextSelected: {
+    color: '#ffffff',
+    fontWeight: '700',
+  },
+  dateInputsRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  dateInputCol: {
+    flex: 1,
+  },
+  inputWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.backgroundDarker,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    height: 44,
+  },
+  textInput: {
+    flex: 1,
+    color: theme.colors.text,
+    fontSize: 13,
+    fontWeight: '600',
+    padding: 0,
+  },
+  textAreaInput: {
+    backgroundColor: theme.colors.backgroundDarker,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 10,
+    padding: 10,
+    minHeight: 70,
+    color: theme.colors.text,
+    fontSize: 13,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 20,
+    marginBottom: 8,
+  },
+  cancelBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.backgroundDarker,
+  },
+  cancelBtnText: {
+    color: theme.colors.textMuted,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  submitBtn: {
+    flex: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: theme.colors.leaveAction,
+  },
+  submitBtnDisabled: {
+    opacity: 0.6,
+  },
+  submitBtnText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+});

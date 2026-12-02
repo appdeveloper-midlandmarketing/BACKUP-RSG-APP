@@ -1,0 +1,420 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  admin
+  employee
+  manager
+}
+
+enum ClientStatus {
+  active
+  inactive
+  archived
+}
+
+enum ProjectStatus {
+  active
+  on_hold
+  completed
+}
+
+enum UserStatus {
+  active
+  suspended
+}
+
+enum CheckType {
+  gps
+  qr
+  face
+  manual
+}
+
+enum AlertStatus {
+  open
+  acknowledged
+  resolved
+}
+
+model Client {
+  id              String       @id @default(uuid())
+  name            String
+  code            String       @unique
+  website         String?
+  industry        String
+  client_since    String?      // stored as YYYY-MM-DD plain date
+  contact_photo   String?
+  contact_name    String
+  contact_email   String
+  contact_phone   String
+  status          ClientStatus @default(active)
+  password_hash   String?      // bcrypt hash of contact person password
+  billing_address String
+  billing_city    String
+  billing_state   String
+  billing_country String
+  billing_zip     String
+  billing_phone   String
+  billing_email   String
+  created_at      DateTime     @default(now())
+  updated_at      DateTime     @updatedAt
+
+  branches        Branch[]
+  projects        Project[]
+  users           User[]
+
+  @@index([status])
+  @@map("clients")
+}
+
+model Project {
+  id          String        @id @default(uuid())
+  client_id   String
+  name        String
+  code        String
+  start_date  String        // stored as YYYY-MM-DD plain date
+  end_date    String?       // stored as YYYY-MM-DD plain date
+  status      ProjectStatus @default(active)
+  description String?       @db.Text
+  created_at  DateTime      @default(now())
+  updated_at  DateTime      @updatedAt
+
+  client      Client        @relation(fields: [client_id], references: [id], onDelete: Cascade)
+  branches    Branch[]
+
+  @@index([client_id])
+  @@index([status])
+  @@map("projects")
+}
+
+model Branch {
+  id               String            @id @default(uuid())
+  client_id        String?
+  project_id       String?
+  name             String
+  address          String?           @db.Text
+  lat              Decimal           @db.Decimal(10, 8)
+  lng              Decimal           @db.Decimal(11, 8)
+  radius_m         Float             @default(100)
+  timezone         String            @default("Europe/London")
+  is_active        Boolean           @default(true)
+  deleted_at       DateTime?
+  deleted_by       String?
+  delete_reason    String?           @db.Text
+  created_at       DateTime          @default(now())
+  updated_at       DateTime          @updatedAt
+
+  client           Client?           @relation(fields: [client_id], references: [id], onDelete: SetNull)
+  project          Project?          @relation(fields: [project_id], references: [id], onDelete: SetNull)
+  users            User[]
+  shifts           Shift[]
+  patrol_qrs       PatrolQr[]
+  alerts           Alert[]
+
+  @@index([client_id])
+  @@index([project_id])
+  @@map("branches")
+}
+
+model User {
+  id                   String            @id @default(uuid())
+  branch_id            String?
+  client_id            String?
+  name                 String
+  email                String            @unique
+  username             String?           @unique
+  phone                String?
+  address              String?
+  date_of_birth        String?           // plain date YYYY-MM-DD
+  photo_url            String?
+  position             String?
+  password_hash        String
+  role                 Role              @default(employee)
+  status               UserStatus        @default(active)
+  hourly_rate          Decimal?          @db.Decimal(10, 2)
+  monthly_hours        Float?
+  weekly_hours         Float?
+  joining_date         String?           // plain date YYYY-MM-DD
+  brp_expiry_date      String?           // plain date YYYY-MM-DD
+  licence_expiry_date  String?           // plain date YYYY-MM-DD
+  licence_number       String?
+  id_number            String?
+  restrict_early_start Boolean           @default(true)
+  auto_checkout        Boolean           @default(false)
+  managerial_access    Boolean           @default(false)
+  created_at           DateTime          @default(now())
+  updated_at           DateTime          @updatedAt
+
+  client               Client?           @relation(fields: [client_id], references: [id], onDelete: SetNull)
+  branch               Branch?           @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  documents            EmployeeDocument[]
+  shift_assignments    ShiftAssignment[]
+  attendance_records   Attendance[]
+  attendance_breaks    AttendanceBreak[]
+  patrol_scans         PatrolScan[]
+  alerts               Alert[]
+  audit_logs           AuditLog[]
+  refresh_tokens       RefreshToken[]
+  password_resets      PasswordReset[]
+  notifications        Notification[]
+
+  @@index([client_id])
+  @@index([branch_id])
+  @@index([role, status])
+  @@map("users")
+}
+
+model EmployeeDocument {
+  id         String   @id @default(uuid())
+  user_id    String
+  name       String
+  file_url   String
+  file_type  String?
+  file_size  Int?
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("employee_documents")
+}
+
+model Shift {
+  id                      String            @id @default(uuid())
+  branch_id               String
+  name                    String
+  start_time              String            // e.g., "08:00"
+  end_time                String            // e.g., "16:00"
+  check_type              CheckType         @default(gps)
+  overtime_enabled        Boolean           @default(false)
+  overtime_limit_hours    Int               @default(0) // Range 1-50 if enabled
+  lunch_deduction_minutes Int               @default(0)
+  is_active               Boolean           @default(true)
+  deleted_at              DateTime?
+  deleted_by              String?
+  delete_reason           String?           @db.Text
+  created_at              DateTime          @default(now())
+  updated_at              DateTime          @updatedAt
+
+  branch                  Branch            @relation(fields: [branch_id], references: [id], onDelete: Cascade)
+  shift_assignments       ShiftAssignment[]
+  attendance_records      Attendance[]
+
+  @@index([branch_id])
+  @@map("shifts")
+}
+
+model ShiftAssignment {
+  id             String    @id @default(uuid())
+  shift_id       String
+  user_id        String
+  start_date     DateTime
+  end_date       DateTime?
+  excluded_dates Json?     // JSON array of excluded dates: string[]
+  days_of_week   Json?     // Array of 0-6 (Sun-Sat). NULL means every day.
+  request_id     String?   @unique
+  assigned_by    String?
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @updatedAt
+
+  shift          Shift     @relation(fields: [shift_id], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, shift_id])
+  @@index([shift_id, start_date, end_date])
+  @@map("shift_assignments")
+}
+
+model Attendance {
+  id               String    @id @default(uuid())
+  user_id          String
+  shift_id         String?
+  check_in_at      DateTime?
+  check_out_at     DateTime?
+  in_lat           Decimal?  @db.Decimal(10, 8)
+  in_lng           Decimal?  @db.Decimal(11, 8)
+  out_lat          Decimal?  @db.Decimal(10, 8)
+  out_lng          Decimal?  @db.Decimal(11, 8)
+  accuracy_m       Float?
+  method           String    // gps, qr, face, manual
+  status           String    // present, late, absent, half_day, checked_in
+  request_id          String    @unique
+  checkout_request_id String?   @unique
+  device_time         DateTime
+  server_time      DateTime  @default(now())
+  system_generated Boolean   @default(false)
+  sync_status      String    @default("synced")
+  hours_worked        Decimal?  @db.Decimal(5, 2)
+  overtime_hours      Decimal?  @db.Decimal(5, 2)
+  lunch_deduction     Int       @default(0)
+  break_seconds       Int       @default(0)
+  break_minutes       Int       @default(0)
+  is_on_break         Boolean   @default(false)
+  break_started_at    DateTime?
+  check_in_photo_url  String?
+  liveness_verified   Boolean   @default(false)
+  notes               String?   @db.Text
+  created_at          DateTime  @default(now())
+  updated_at          DateTime  @updatedAt
+
+  user                User              @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  shift               Shift?            @relation(fields: [shift_id], references: [id], onDelete: SetNull)
+  breaks              AttendanceBreak[]
+
+  @@index([user_id, check_in_at])
+  @@index([status])
+  @@map("attendance")
+}
+
+model AttendanceBreak {
+  id               String     @id @default(uuid())
+  attendance_id    String
+  user_id          String
+  started_at       DateTime
+  ended_at         DateTime?
+  duration_seconds Int        @default(0)
+  start_request_id String     @unique
+  end_request_id   String?    @unique
+  device_time      DateTime
+  server_time      DateTime   @default(now())
+  created_at       DateTime   @default(now())
+  updated_at       DateTime   @updatedAt
+
+  attendance       Attendance @relation(fields: [attendance_id], references: [id], onDelete: Cascade)
+  user             User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([attendance_id, started_at])
+  @@index([user_id, started_at])
+  @@map("attendance_breaks")
+}
+
+model PatrolQr {
+  id               String       @id @default(uuid())
+  branch_id        String
+  name             String
+  description      String?
+  signed_token     String       @db.Text
+  start_date       DateTime?
+  end_date         DateTime?
+  interval_minutes Int?         @default(60)
+  last_scanned_at  DateTime?
+  is_active        Boolean      @default(true)
+  created_at       DateTime     @default(now())
+  updated_at       DateTime     @updatedAt
+
+  branch           Branch       @relation(fields: [branch_id], references: [id], onDelete: Cascade)
+  scans            PatrolScan[]
+
+  @@index([branch_id])
+  @@index([is_active])
+  @@map("patrol_qrs")
+}
+
+model PatrolScan {
+  id             String    @id @default(uuid())
+  qr_id          String
+  user_id        String
+  device_time    DateTime
+  server_time    DateTime  @default(now())
+  lat            Decimal?  @db.Decimal(10, 8)
+  lng            Decimal?  @db.Decimal(11, 8)
+  accuracy_m     Float?
+  is_anomaly     Boolean   @default(false)
+  anomaly_reason String?
+  request_id     String    @unique
+  created_at     DateTime  @default(now())
+
+  qr             PatrolQr  @relation(fields: [qr_id], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([qr_id, server_time])
+  @@index([user_id, server_time])
+  @@index([is_anomaly])
+  @@map("patrol_scans")
+}
+
+model Alert {
+  id         String      @id @default(uuid())
+  branch_id  String?
+  owner_id   String?
+  type       String      // geofence_breach, missed_patrol, panic, system
+  severity   String      // low, medium, high, critical
+  status     AlertStatus @default(open)
+  message    String      @db.Text
+  created_at DateTime    @default(now())
+  updated_at DateTime    @updatedAt
+
+  branch     Branch?     @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  owner      User?       @relation(fields: [owner_id], references: [id], onDelete: SetNull)
+
+  @@index([status, branch_id])
+  @@map("alerts")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  user_id    String?
+  action     String   // e.g., "USER_LOGIN", "SHIFT_CREATED", "ATTENDANCE_CHECKIN"
+  entity     String   // e.g., "attendance", "users", "shifts"
+  entity_id  String?
+  details    Json?
+  created_at DateTime @default(now())
+
+  user       User?    @relation(fields: [user_id], references: [id], onDelete: SetNull)
+
+  @@index([user_id])
+  @@index([entity, entity_id])
+  @@map("audit_logs")
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid())
+  user_id    String
+  token_hash String   @unique @db.VarChar(255)
+  expires_at DateTime
+  revoked    Boolean  @default(false)
+  created_at DateTime @default(now())
+
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("refresh_tokens")
+}
+
+model PasswordReset {
+  id         String    @id @default(uuid())
+  user_id    String
+  token_hash String    @unique @db.VarChar(255)
+  expires_at DateTime
+  used_at    DateTime?
+  created_at DateTime  @default(now())
+
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("password_resets")
+}
+
+model Notification {
+  id         String   @id @default(uuid())
+  user_id    String
+  title      String
+  message    String   @db.Text
+  type       String   @default("shift_assignment")
+  data       Json?
+  is_read    Boolean  @default(false)
+  created_at DateTime @default(now())
+
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, is_read])
+  @@map("notifications")
+}

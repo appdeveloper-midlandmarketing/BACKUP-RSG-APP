@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RSG Portal</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script>
+      (function() {
+        // If logo.svg or logo.png exists in /public, use that one instead
+        var overrides = ['/logo.svg', '/logo.png'];
+        function check(i) {
+          if (i >= overrides.length) return;
+          var url = overrides[i];
+          var img = new Image();
+          img.onload = function() {
+            var links = document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]');
+            links.forEach(function(l) {
+              l.href = url;
+              if (l.getAttribute('rel') === 'icon') {
+                l.type = url.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
+              }
+            });
+          };
+          img.onerror = function() {
+            check(i + 1);
+          };
+          img.src = url;
+        }
+        check(0);
+      })();
+    </script>
+    <meta
+      name="description"
+      content="Management portal for Region Security Guarding - Shifts, Rota, Attendance, QR Patrols, and Live Operations Monitoring."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+    <script>
+      (function() {
+        try {
+          var saved = localStorage.getItem('rsg_theme');
+          var theme = saved === 'light' || saved === 'dark' ? saved : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+          document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.style.colorScheme = theme;
+        } catch(e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,106 @@
+name: rsg-backend-docker
+
+services:
+  # ─── 1. MySQL 8 Database ──────────────────────────────────────────────────
+  rsg-db:
+    image: mysql:8.0
+    container_name: rsg-db
+    restart: unless-stopped
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rsg_root_pass}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-rsg_db}
+      MYSQL_USER: ${MYSQL_USER:-rsg_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-rsg_pass_2026}
+    ports:
+      # Host port 3307 mapped to container port 3306 (avoids conflict with local host MySQL on 3306)
+      - "3307:3306"
+    volumes:
+      - rsg_mysql_data:/var/lib/mysql
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mysqladmin ping -h localhost -u $${MYSQL_USER:-rsg_user} --password=$${MYSQL_PASSWORD:-rsg_pass_2026} || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    networks:
+      - rsg-network
+
+  # ─── 2. Backend API Service ───────────────────────────────────────────────
+  backend: &backend-service
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: rsg-backend
+    restart: unless-stopped
+    depends_on:
+      rsg-db:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      NODE_ENV: development
+      DATABASE_URL: mysql://${MYSQL_USER:-rsg_user}:${MYSQL_PASSWORD:-rsg_pass_2026}@rsg-db:3306/${MYSQL_DATABASE:-rsg_db}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@rsg.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin@rsg.com}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-rsg_jwt_super_secret_access_key_2026_dev}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-rsg_jwt_super_secret_refresh_key_2026_dev}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+      JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      PATROL_HMAC_SECRET: ${PATROL_HMAC_SECRET:-rsg_patrol_checkpoint_hmac_secret_2026}
+      ATTENDANCE_ROUNDING_MINUTES: 5
+      EARLY_START_ALLOWED_MINUTES: 0
+      AUTO_ABSENT_GRACE_MINUTES: 30
+      MAX_GPS_ACCURACY_METERS: 150
+      PATROL_RAPID_SCAN_THRESHOLD_MINUTES: 5
+      PATROL_MISSED_GRACE_MINUTES: 15
+    ports:
+      - "4000:4000"
+    volumes:
+      - rsg_uploads:/app/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:4000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    networks:
+      - rsg-network
+
+  rsg-backend:
+    <<: *backend-service
+    profiles:
+      - legacy
+
+  # ─── 3. phpMyAdmin (Visual Database UI) ───────────────────────────────────
+  rsg-phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: rsg-phpmyadmin
+    restart: unless-stopped
+    depends_on:
+      rsg-db:
+        condition: service_healthy
+    environment:
+      PMA_HOST: rsg-db
+      PMA_PORT: 3306
+      PMA_USER: ${MYSQL_USER:-rsg_user}
+      PMA_PASSWORD: ${MYSQL_PASSWORD:-rsg_pass_2026}
+      UPLOAD_LIMIT: 64M
+    ports:
+      - "8080:80"
+    networks:
+      - rsg-network
+
+networks:
+  rsg-network:
+    driver: bridge
+
+volumes:
+  rsg_mysql_data:
+    name: rsg_mysql_data
+  rsg_uploads:
+    name: rsg_uploads
