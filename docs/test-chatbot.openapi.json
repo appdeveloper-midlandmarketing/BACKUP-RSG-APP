@@ -1,0 +1,550 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "RSG Test Chatbot API",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:4400"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Test Chatbot"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Enter your JWT access token (Bearer <token>) to authorize protected endpoints."
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Bad Request / Validation error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            },
+            "example": {
+              "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Invalid input parameters provided"
+              }
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Unauthorized - Missing or invalid JWT access token",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            },
+            "example": {
+              "error": {
+                "code": "UNAUTHORIZED",
+                "message": "Authentication token is missing, expired, or invalid"
+              }
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Forbidden - Insufficient permissions or suspended account",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            },
+            "example": {
+              "error": {
+                "code": "FORBIDDEN",
+                "message": "You do not have permission to access this resource or account is suspended"
+              }
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Resource not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            },
+            "example": {
+              "error": {
+                "code": "NOT_FOUND",
+                "message": "The requested resource was not found"
+              }
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Conflict - Duplicate record or overlapping shift/assignment",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            },
+            "example": {
+              "error": {
+                "code": "CONFLICT",
+                "message": "A duplicate record or overlapping schedule conflict exists"
+              }
+            }
+          }
+        }
+      },
+      "InternalServerError": {
+        "description": "Internal server error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            },
+            "example": {
+              "error": {
+                "code": "INTERNAL_ERROR",
+                "message": "An unexpected internal server error occurred"
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ApiError": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "example": "VALIDATION_ERROR"
+              },
+              "message": {
+                "type": "string",
+                "example": "Invalid input provided"
+              },
+              "details": {
+                "type": "object",
+                "nullable": true,
+                "description": "Detailed validation issues or metadata"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/test-chatbot/{portal}/conversations": {
+      "get": {
+        "tags": [
+          "Test Chatbot"
+        ],
+        "summary": "List your recent assistant conversations and capabilities",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portal",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "admin",
+                "client"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent conversations",
+            "authorized sites and creation capability": null,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Recent conversations"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/test-chatbot/{portal}/conversations/{id}": {
+      "get": {
+        "tags": [
+          "Test Chatbot"
+        ],
+        "summary": "Read your conversation and current draft",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portal",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "admin",
+                "client"
+              ]
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bounded activity history and editable draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Bounded activity history and editable draft"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/test-chatbot/{portal}/commands": {
+      "post": {
+        "tags": [
+          "Test Chatbot"
+        ],
+        "summary": "Process chat, preview, confirm, cancel, or remove a conversation",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portal",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "admin",
+                "client"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "request_id",
+                  "conversation_id",
+                  "action"
+                ],
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "conversation_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "time_zone": {
+                    "type": "string",
+                    "example": "Asia/Kolkata",
+                    "description": "Browser time zone for the attendance greeting"
+                  },
+                  "action": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "text"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "message"
+                            ]
+                          },
+                          "text": {
+                            "type": "string",
+                            "maxLength": 500
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "fields"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "preview"
+                            ]
+                          },
+                          "fields": {
+                            "type": "object",
+                            "required": [
+                              "name",
+                              "email",
+                              "phone",
+                              "hourly_rate"
+                            ],
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "email": {
+                                "type": "string",
+                                "format": "email"
+                              },
+                              "phone": {
+                                "type": "string"
+                              },
+                              "hourly_rate": {
+                                "type": "number"
+                              },
+                              "position": {
+                                "type": "string"
+                              },
+                              "site": {
+                                "type": "string"
+                              },
+                              "branch_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "joining_date": {
+                                "type": "string",
+                                "format": "date"
+                              },
+                              "date_of_birth": {
+                                "type": "string",
+                                "format": "date"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "token",
+                          "password"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "confirm"
+                            ]
+                          },
+                          "token": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "password": {
+                            "type": "string",
+                            "format": "password",
+                            "minLength": 8,
+                            "maxLength": 72
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "token"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "suspend"
+                            ]
+                          },
+                          "token": {
+                            "type": "string",
+                            "format": "uuid"
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "kind"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "cancel",
+                              "remove"
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "example": {
+                "request_id": "sample_string",
+                "conversation_id": "sample_string",
+                "time_zone": "Asia/Kolkata",
+                "action": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized assistant result or employee confirmation receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Authorized assistant result or employee confirmation receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Expired preview",
+            "duplicate submission or conversation conflict": null
+          },
+          "422": {
+            "description": "Invalid or sensitive chat input"
+          },
+          "429": {
+            "description": "Request limit reached or model busy"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "description": "Local inference unavailable"
+          }
+        }
+      }
+    },
+    "/test-chatbot/admin/metrics": {
+      "get": {
+        "tags": [
+          "Test Chatbot"
+        ],
+        "summary": "Read locally measured assistant performance counters",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daily aggregate counters for this API process",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Daily aggregate counters for this API process"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    }
+  }
+}

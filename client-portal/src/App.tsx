@@ -1,0 +1,116 @@
+import React from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
+import { getAccessToken } from './api/client';
+import { AppLayout } from './components/layout/AppLayout';
+import { Login } from './pages/Login';
+import { Dashboard } from './pages/Dashboard';
+import { Branches } from './pages/Branches';
+import { Attendance } from './pages/Attendance';
+import { Patrols } from './pages/Patrols';
+import { Incidents } from './pages/Incidents';
+import { Reports } from './pages/Reports';
+import { Requests } from './pages/Requests';
+
+const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, client, isAuthenticated, loading, isLoading } = useAuth();
+  const token = getAccessToken();
+
+  if (loading || isLoading) {
+    return (
+      <div
+        style={{
+          display: 'flex',
+          height: '100vh',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: 'var(--color-bg)',
+          color: 'var(--color-text-muted)',
+          fontSize: '0.875rem',
+        }}
+      >
+        Initializing RSG Client Portal...
+      </div>
+    );
+  }
+
+  // Check saved token from localStorage as required
+  if (!token && !user && !client && !isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <>{children}</>;
+};
+
+const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, client, isAuthenticated, loading, isLoading } = useAuth();
+  const token = getAccessToken();
+
+  if (loading || isLoading) {
+    return (
+      <div
+        style={{
+          display: 'flex',
+          height: '100vh',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: 'var(--color-bg)',
+        }}
+      />
+    );
+  }
+
+  // If saved token or user exists, navigate directly to Dashboard
+  if (token || user || client || isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  return <>{children}</>;
+};
+
+export const App: React.FC = () => {
+  return (
+    <ThemeProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            {/* Public Login Route */}
+            <Route
+              path="/login"
+              element={
+                <PublicRoute>
+                  <Login />
+                </PublicRoute>
+              }
+            />
+
+            {/* Protected Portal Routes */}
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <AppLayout />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Navigate to="/dashboard" replace />} />
+              <Route path="dashboard" element={<Dashboard />} />
+              <Route path="branches" element={<Branches />} />
+              <Route path="attendance" element={<Attendance />} />
+              <Route path="patrols" element={<Patrols />} />
+              <Route path="incidents" element={<Incidents />} />
+              <Route path="reports" element={<Reports />} />
+              <Route path="requests" element={<Requests />} />
+            </Route>
+
+            {/* Fallback */}
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
+    </ThemeProvider>
+  );
+};
+
+export default App;

@@ -1,0 +1,195 @@
+# Region Security Guarding - Mobile & Client API Changelog
+
+This document tracks all additions, enhancements, deprecations, and breaking changes for the Region Security Guarding Platform APIs.
+
+> **API Stability Policy**:
+> 1. Never rename an existing API path, URL parameter, or request/response property without recording it here first.
+> 2. Every new or changed API must update **Swagger**, `openapi.json`, `MOBILE_API_GUIDE.md`, and this `CHANGELOG-API.md`.
+> 3. Mobile releases depend on stable JSON field names and consistent error structures (`{ error: { code, message, details? } }`).
+
+---
+
+## [Test Chatbot] - 2026-11-26
+
+- Added the web-only `/test-chatbot/{admin|client}/conversations` and `/test-chatbot/{admin|client}/commands` endpoints in the isolated Test Chatbot stack.
+- Added `GET /test-chatbot/admin/metrics` for administrator-only inference measurements.
+- Chatbot commands accept an optional `time_zone` for attendance greetings and support an administrator-only `suspend` action with a confirmed preview token.
+- See the [Test Chatbot OpenAPI snapshot](test-chatbot.openapi.json) and [implementation guide](AI_IMPLEMENTATION_GUIDE.md) for the test contracts.
+
+## [1.2.0] - 2026-11-24
+
+### Leave Management Plugin (`/leave`)
+
+#### Added
+- **Leave Guard APIs**:
+  - `GET /leave/types` - Active leave types with user's yearly entitlement, used, pending, and remaining balance.
+  - `POST /leave/requests` - Guard leave application supporting single day, half day (`0.5`), multi-day, reason, idempotency `request_id`, and supporting document attachment (`JPG`, `PNG`, `PDF` up to 5 MB).
+  - `GET /leave/my-requests` - Personal leave requests list with review statuses and clashing shifts.
+  - `POST /leave/requests/:id/cancel` - Guard cancellation of pending requests or approved requests before start date. Reverses balance deductions and restores excluded rota shift days.
+- **Rota Integration**:
+  - Added additive `leave_days: [...]` field to `GET /me/rota` response without mutating any existing shift structures.
+- **Leave Management Portal APIs**:
+  - `GET /leave/requests` - Manager review list with status, branch, guard, date, and type filters.
+  - `GET /leave/requests/:id` - Full request details, clashing shifts, and immutable audit history.
+  - `POST /leave/requests/:id/approve` - Manager approves leave, deducts balance, removes days from `shift_assignments.excluded_dates`, and generates `uncovered_shift` alerts.
+  - `POST /leave/requests/:id/reject` - Manager rejects leave with mandatory `manager_note`, restoring pending balance.
+  - `POST /leave/manager-requests` - Direct manager leave creation for guards ("added by manager"), with optional auto-approval.
+  - `GET /leave/calendar` - Branch monthly calendar coverage view of guards on leave.
+  - `GET /leave/balances` - Yearly employee entitlements and usage per branch.
+  - `PUT /leave/balances/:id` - Update employee yearly entitlement days.
+  - `GET /leave/settings/types` - Complete leave type configuration list.
+  - `POST /leave/settings/types` - Create custom leave type.
+  - `PUT /leave/settings/types/:id` - Update leave type configuration.
+
+---
+
+## [1.0.0] - 2026-11-23
+
+### Baseline Release - Complete Mobile & Management API Specification
+
+#### Added
+- **Complete Swagger 3.0 / OpenAPI Documentation**:
+  - Exported canonical `docs/openapi.json` containing 108 paths and 125 operations.
+  - Every single route now defines operational tags, concise summary, request body examples, 2xx success examples, and standardized error responses (`400 BadRequest`, `401 Unauthorized`, `403 Forbidden`, `404 NotFound`, `409 Conflict`, `500 InternalServerError`).
+  - Strict Bearer token security definitions (`bearerAuth`) attached to all protected routes.
+- **Export Automation**:
+  - Added npm scripts: `npm run export:swagger` and `npm run docs:openapi` in `rsg-app-backend/package.json` to automatically export Swagger specs directly to `docs/openapi.json`.
+- **Mobile API Guide**:
+  - Published comprehensive developer manual at `docs/MOBILE_API_GUIDE.md` documenting Docker setup, connection addresses, auth flows, offline queue, geofencing, file uploads, test credentials, and complete mobile endpoints.
+- **Documented Missing Manager Routes**:
+  - Documented `GET /branches/history` for audit and deleted branch retrieval.
+  - Documented `GET /shifts/history` for shift deletions and assignment changes.
+  - Documented `POST /shifts/{id}/assignments/{assignmentId}/remove` for single-day and future-day guard unassignment.
+  - Documented `DELETE /shifts/{id}` and `POST /shifts/{id}/delete` for shift soft-deletion.
+  - Documented `POST /shifts/{id}/restore` for shift recovery.
+
+#### Core Mobile Features Documented
+- **Authentication & Identity (`/auth`)**:
+  - `POST /auth/login` - Email and password credentials, returns access & refresh tokens.
+  - `POST /auth/refresh` - 7-day refresh token rotation.
+  - `POST /auth/logout` - Revokes refresh token sessions.
+  - `POST /auth/forgot-password` - Sends password reset email.
+  - `POST /auth/reset-password` - Resets password using 30-minute token.
+  - `GET /auth/me` - Current officer profile.
+  - `POST /auth/change-password` - Changes password while authenticated.
+  - `POST /auth/face-enroll` - Enrolls biometric face authentication key.
+  - `POST /auth/face-login` - Fast biometric login using enrolled face key.
+- **Attendance & Geofencing (`/attendance`)**:
+  - `POST /attendance/check-in` - Guard clock-in with GPS verification, branch geofencing, and selfie photo.
+  - `POST /attendance/upload-checkin-photo` - Multipart selfie upload for clock-in.
+  - `POST /attendance/check-out` - Guard clock-out with GPS verification and notes.
+  - `GET /attendance/active` - Returns guard's current active shift/attendance record.
+  - `GET /attendance/current` - Real-time branch-level attendance overview.
+- **Rota & Shifts (`/me`, `/shifts`)**:
+  - `GET /me/rota` - Guard's upcoming assigned shifts with branch details and geofence coordinates.
+- **QR Patrol (`/patrol`)**:
+  - `POST /patrol/scan` - Checkpoint QR verification using signed HMAC-SHA256 tokens and GPS.
+  - `GET /patrol/logs` - Recent patrol scan history.
+- **Welfare Check Plugin (`/welfare-check`)**:
+  - `GET /welfare-check/active` - Active safety check timers for the officer's shift.
+  - `POST /welfare-check/respond` - Officer confirms safety (`ok`, `need_assistance`, `emergency`).
+  - `GET /welfare-check/attendance/{attendanceId}` - Welfare history for a shift session.
+- **SOS Panic Plugin (`/sos`)**:
+  - `POST /sos` - Instant emergency panic button triggering manager alerts and GPS tracking.
+  - `GET /sos/active` - Current unresolved SOS alerts.
+  - `GET /sos/{id}` - Details of a specific SOS emergency.
+  - `POST /sos/{id}/guard-update` - Live location & battery level beacon updates while SOS is active.
+- **Incidents Plugin (`/incidents`)**:
+  - `GET /incidents` - List officer's submitted incidents with status and filters.
+  - `GET /incidents/categories` - List active incident categories.
+  - `POST /incidents` - Multi-part incident report submission with up to 10 photos/videos.
+  - `GET /incidents/{id}` - Incident report details and review status.
+  - `GET /incidents/{id}/pdf` - Download official incident summary report PDF.
+- **Occurrence Book Plugin (`/occurrence-book`)**:
+  - `GET /occurrence-book/entries` - List site occurrence entries with filters (branch, date, type, author, search) and pagination.
+  - `POST /occurrence-book/entries` - Submit site occurrence entry with narrative, event time, and up to 5 attachments (JPG, PNG, PDF max 5 MB).
+  - `GET /occurrence-book/entries/{id}` - Get occurrence entry details with full immutable version history and attachment links.
+  - `POST /occurrence-book/entries/{id}/corrections` - Submit correction creating a new version with mandatory reason, preserving history.
+  - `PATCH /occurrence-book/entries/{id}/visibility` - Toggle daily report visibility (Manager only).
+  - `GET /occurrence-book/handovers` - List shift handovers with status and checklist summary.
+  - `POST /occurrence-book/handovers` - Initiate shift handover with verified checklist items and outstanding tasks.
+  - `GET /occurrence-book/handovers/{id}` - View handover details, checklist items, and outstanding actions.
+  - `POST /occurrence-book/handovers/{id}/acknowledge` - Next guard acknowledges handover and briefing notes.
+  - `GET /occurrence-book/branches/{branchId}/daily-report` - Generate and download official Daily Occurrence Report PDF (including overnight shifts).
+  - `GET /occurrence-book/settings/types` - List occurrence entry types.
+  - `POST /occurrence-book/settings/types` - Create occurrence entry type (Manager only).
+  - `PATCH /occurrence-book/settings/types/{id}` - Update occurrence entry type (Manager only).
+  - `GET /occurrence-book/settings/handover-templates` - List handover checklist templates.
+  - `POST /occurrence-book/settings/handover-templates` - Create checklist template item (Manager only).
+  - `PATCH /occurrence-book/settings/handover-templates/{id}` - Update checklist template item (Manager only).
+  - `DELETE /occurrence-book/settings/handover-templates/{id}` - Delete checklist template item (Manager only).
+  - `GET /occurrence-book/settings/config` - Get occurrence book config (handover alert timeout).
+  - `PATCH /occurrence-book/settings/config` - Update occurrence book config (Manager only).
+
+---
+
+## [1.1.0] - 2026-11-23
+
+### Added - Occurrence Book Plugin
+- Added complete backend and web portal implementation for the `occurrence-book` plugin.
+- Added 13 new endpoints under `/occurrence-book` covering site event logs, immutable versioning, shift handovers, automated alert triggers for overdue handovers, daily PDF occurrence reports, and manager configuration.
+- Full OpenAPI 3.0 schema definitions and Swagger comments registered and exported into `docs/openapi.json`.
+
+---
+
+## [1.3.0] - 2026-11-23
+
+### Added - Leave Management Plugin & Shift Rota Synchronization
+- **Plugin Architecture**: Added modular `leave` plugin under `backend/src/plugins/leave` and `web-portal/src/plugins/leave`.
+- **New Guard & Manager APIs**:
+  - `GET /leave/types` - Active leave categories with requesting user's balance breakdown for current year (entitlement, used, pending, remaining, available).
+  - `POST /leave/requests` - Guard leave application (supports multipart/form-data for doctor notes/attachments up to 5 MB, half-day options, minimum notice enforcement, and 3-day medical backdating).
+  - `GET /leave/my-requests` - Guard's personal leave requests with status, review notes, and shift clashes.
+  - `POST /leave/requests/{id}/cancel` - Cancel a leave request (restores balance and reactivates shift days).
+  - `GET /leave/requests` - Manager leave requests list with branch, employee, status, date, and keyword filters.
+  - `GET /leave/requests/{id}` - Comprehensive request detail with clash shifts and affected assignments.
+  - `POST /leave/requests/{id}/approve` - Manager approval (automatically excludes dates from shift assignments, creates uncovered shift alerts for control room, and deducts balance).
+  - `POST /leave/requests/{id}/reject` - Manager rejection (mandatory note, releases reserved pending balance, sends push notification to guard).
+  - `POST /leave/manager-requests` - Record leave on behalf of employee (e.g. sick call by phone with optional auto-approval).
+  - `GET /leave/calendar` - Branch calendar coverage with daily guard absence details and high-absence warnings.
+  - `GET /leave/balances` - Staff yearly leave balances overview by branch.
+  - `PUT /leave/balances` - Update employee yearly entitlement days.
+  - `GET /leave/settings` - Global leave configuration (medical backdate days, high absence conflict threshold).
+  - `PATCH /leave/settings` - Update global leave configuration.
+  - `POST /leave/settings/types` - Create custom leave type.
+  - `PATCH /leave/settings/types/{id}` - Update custom leave type.
+- **Enhanced Existing Endpoint (Backwards-Compatible)**:
+  - `GET /shifts/employee/rota`: Added `leaves: [...]` to response object. Does NOT modify or remove any existing fields in `rota: [...]`. Approved leave days continue to be excluded from active assignments.
+
+---
+
+## [1.2.0] - 2026-11-23
+
+### Changed - Mobile Navigation Bar & Shift Page
+- **Navigation Bar Restructuring**:
+  - Replaced `Insights` tab in the mobile bottom navigation bar with the new `Occurrence Book` (`Occ. Book`) tab.
+  - Relocated `Insights` (Attendance, hours worked, punctuality, and shift history) to the **Shift** (`RotaScreen`) page via a dedicated top-level interactive card navigating to the full `InsightsScreen`.
+- **Occurrence Book Mobile Integration**:
+  - Connected the mobile bottom navigation bar directly to the Daily Occurrence Book plugin (`/occurrence-book`).
+  - Active mobile endpoints utilized:
+    - `GET /occurrence-book/entries` - Chronological site log entries with branch, date, type, and search filters.
+    - `POST /occurrence-book/entries` - Multipart site log entry submission with narrative, event time, and photo attachment.
+    - `GET /occurrence-book/entries/{id}` - Full entry details with immutable version history and file attachments.
+    - `POST /occurrence-book/entries/{id}/corrections` - Regulatory amendment creating new revision version with mandatory reason.
+    - `GET /occurrence-book/handovers` - Shift handovers with status and checklist summary.
+    - `POST /occurrence-book/handovers` - Handover submission with equipment checklist, outstanding action items, and briefing notes.
+    - `POST /occurrence-book/handovers/{id}/acknowledge` - One-tap acknowledgment by incoming officer.
+    - `GET /occurrence-book/settings/types` - Occurrence category types.
+    - `GET /occurrence-book/settings/handover-templates` - Handover checklist templates.
+
+---
+
+## Change Entry Template (For Future Updates)
+
+When modifying or adding any API endpoint, append a section following this format:
+
+```markdown
+## [Version / Date] - YYYY-MM-DD
+
+### Added / Modified / Deprecated / Fixed
+- **[Method] [Endpoint Path]**: Short description of change.
+  - **Reason**: Why the change was made.
+  - **Request Body Changes**: Added/modified fields, validation rules.
+  - **Response Changes**: Added/modified fields.
+  - **Backwards Compatibility**: Notes for mobile app compatibility.
+```

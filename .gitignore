@@ -1,0 +1,112 @@
+# Dependencies
+node_modules/
+
+# Build files
+dist/
+build/
+.next/
+.expo/
+coverage/
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Mobile build files
+*.apk
+*.aab
+*.ipa
+
+# Certificates and credentials
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editor and system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+.venv/
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+.next/
+.expo/
+coverage/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Mobile packages
+*.apk
+*.aab
+*.ipa
+
+# Credentials
+*.pem
+*.key
+*.jks
+*.keystore
+*.p12
+
+# Logs and cache
+*.log
+.cache/
+__pycache__/
+.venv/
+
+# System files
+.DS_Store
+Thumbs.db

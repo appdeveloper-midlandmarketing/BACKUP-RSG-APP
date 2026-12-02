@@ -1,0 +1,221 @@
+@import './theme.css';
+
+/* ==========================================================================
+   Base & Reset
+   ========================================================================== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-family);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ==========================================================================
+   Animations
+   ========================================================================== */
+@keyframes pulse {
+
+  0%,
+  100% {
+    opacity: 0.6;
+  }
+
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+/* ==========================================================================
+   Shared Layout & Responsive Breakpoints
+   Rule:
+   - On >= 1024px:
+     Sidebar is a normal in-flow sticky column (240px wide).
+     TopBar and main content sit beside it.
+     No X button, no dark overlay, no hamburger button.
+   - On < 1024px:
+     Sidebar is hidden off-screen by default (translateX(-100%)).
+     Opens via hamburger button as a slide-over drawer with X button and backdrop.
+     Auto-closes on navigation.
+   ========================================================================== */
+
+/* --- Desktop Layout (>= 1024px) --- */
+@media (min-width: 1024px) {
+  .client-sidebar,
+  .sidebar {
+    position: fixed !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    width: 240px !important;
+    min-width: 240px !important;
+    max-width: 240px !important;
+    height: 100vh !important;
+    transform: none !important;
+    z-index: 100 !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  .client-mobile-backdrop,
+  .sidebar-backdrop {
+    display: none !important;
+  }
+
+  .client-sidebar-close-btn,
+  .sidebar-close-btn {
+    display: none !important;
+  }
+
+  .client-hamburger-btn,
+  .topbar-hamburger-btn {
+    display: none !important;
+  }
+
+  .client-main-area,
+  .main-layout-content {
+    flex: 1 !important;
+    margin-left: 240px !important;
+    min-width: 0 !important;
+    width: calc(100% - 240px) !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+}
+
+/* --- Tablet & Mobile Layout (< 1024px) --- */
+@media (max-width: 1023.98px) {
+  .client-sidebar,
+  .sidebar {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    width: 260px !important;
+    height: 100vh !important;
+    z-index: 100 !important;
+    transform: translateX(-100%) !important;
+    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  }
+
+  .client-sidebar.open,
+  .sidebar.sidebar-open {
+    transform: translateX(0) !important;
+    box-shadow: 0 0 35px rgba(0, 0, 0, 0.65) !important;
+  }
+
+  .client-mobile-backdrop,
+  .sidebar-backdrop {
+    display: block !important;
+    position: fixed !important;
+    inset: 0 !important;
+    background-color: rgba(0, 0, 0, 0.65) !important;
+    backdrop-filter: blur(3px) !important;
+    z-index: 90 !important;
+  }
+
+  .client-sidebar-close-btn,
+  .sidebar-close-btn {
+    display: inline-flex !important;
+  }
+
+  .client-hamburger-btn,
+  .topbar-hamburger-btn {
+    display: inline-flex !important;
+  }
+
+  .client-main-area,
+  .main-layout-content {
+    margin-left: 0 !important;
+    width: 100% !important;
+  }
+
+  .hide-on-mobile {
+    display: none !important;
+  }
+
+  .branches-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* --- Mobile Specific (< 640px & 390px) --- */
+@media (max-width: 640px) {
+  .app-main-container {
+    padding: 1rem 0.75rem !important;
+  }
+
+  .metric-cards-grid {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 0.75rem !important;
+  }
+
+  .dual-column-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 420px) {
+  .metric-cards-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* ==========================================================================
+   UI Helpers & Components
+   ========================================================================== */
+.card-hoverable:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md) !important;
+  border-color: var(--color-border-light) !important;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-bg-darker);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: var(--radius-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-border-light);
+}
+
+.leaflet-container {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-md);
+  z-index: 10;
+}

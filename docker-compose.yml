@@ -1,0 +1,4 @@
+name: rsg-backend-docker
+
+include:
+  - path: ./rsg-app-backend/docker/docker-compose.yml
