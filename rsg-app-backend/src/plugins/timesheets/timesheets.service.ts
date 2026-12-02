@@ -654,6 +654,8 @@ export class TimesheetsService {
         let notes: string | null = att?.notes ?? null;
 
         if (att) {
+          breakMinutes = Number(att.break_minutes || 0);
+          lunchDeductionMinutes = Number(att.lunch_deduction || 0);
           if (att.check_in_at) {
             actualCheckInUtc = toIso(att.check_in_at);
             actualCheckIn = getLocalPartsInTimezone(new Date(att.check_in_at), rowTz).time;
