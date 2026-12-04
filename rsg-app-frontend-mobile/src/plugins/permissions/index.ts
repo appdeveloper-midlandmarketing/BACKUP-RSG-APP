@@ -1,5 +1,6 @@
 import type { MobilePlugin } from '../types';
 import { PermissionsScreen } from './PermissionsScreen';
+import { OvertimeDetailsScreen } from './OvertimeDetailsScreen';
 import { PermissionNotificationOverlay } from './PermissionNotificationOverlay';
 
 export const permissionsPlugin: MobilePlugin = {
@@ -9,6 +10,13 @@ export const permissionsPlugin: MobilePlugin = {
     {
       name: 'Permissions',
       component: PermissionsScreen,
+      options: {
+        headerShown: false,
+      },
+    },
+    {
+      name: 'OvertimeDetails',
+      component: OvertimeDetailsScreen,
       options: {
         headerShown: false,
       },
@@ -27,6 +35,7 @@ export const permissionsPlugin: MobilePlugin = {
 };
 
 export { PermissionsScreen } from './PermissionsScreen';
+export { OvertimeDetailsScreen } from './OvertimeDetailsScreen';
 export { PermissionNotificationOverlay } from './PermissionNotificationOverlay';
 export { RequestPermissionModal } from './RequestPermissionModal';
 export { permissionsApi } from './api';

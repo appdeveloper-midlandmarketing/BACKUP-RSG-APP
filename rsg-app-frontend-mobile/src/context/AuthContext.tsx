@@ -64,6 +64,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setToken(storedToken);
         setUser(storedUser);
         offlineQueue.startPeriodicSync(30000);
+        // Refresh user profile in background so newly updated fields (e.g. break_minutes) are synced
+        api
+          .getCurrentUser()
+          .then((fresh) => {
+            if (!cancelled) {
+              setUser(fresh);
+              authStorage.setUser(fresh);
+            }
+          })
+          .catch(() => {});
       } else {
         // Partial / corrupt session – never trust a token without a user.
         await authStorage.clearAuth();

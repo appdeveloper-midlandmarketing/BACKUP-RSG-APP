@@ -65,7 +65,7 @@ const formatTime12 = (iso?: string | null): string => {
 export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const { isUnfolded, horizontalPadding, paneGap, bottomTabClearance } = useResponsiveLayout();
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { pendingCount, isSyncing, syncNow } = useOffline();
 
   const todayStr = useMemo(() => toIsoDate(new Date()), []);
@@ -172,6 +172,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   // 1. Load shift data, active attendance & monthly attendance history
   const loadShiftData = async () => {
     setServerError(null);
+    refreshUser().catch(() => {});
     try {
       let activeAtt: any = null;
       try {
@@ -1074,7 +1075,11 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const breakDisplay = isViewingToday
     ? formatTimer(totalBreakSeconds)
     : formatTimer(pastBreakSeconds);
-  const allowedBreakMinutes = user?.break_minutes ?? null;
+  const allowedBreakMinutes =
+    currentAttendance?.allowed_break_minutes ??
+    selectedDayAttendance?.allowed_break_minutes ??
+    user?.break_minutes ??
+    null;
   const displayedBreakSeconds = isViewingToday ? totalBreakSeconds : pastBreakSeconds;
   const isBreakExceeded =
     allowedBreakMinutes !== null &&
@@ -1549,7 +1554,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                         : !activeShift
                           ? 'No Shift Assigned'
                           : isBeforeShiftStart
-                            ? `Starts at ${activeShift.start_time}`
+                            ? `Enable at ${activeShift.start_time}`
                             : 'Swipe to Check In'
                   }
                   loadingTitle={isClockedIn ? 'Clocking Out...' : 'Checking In...'}

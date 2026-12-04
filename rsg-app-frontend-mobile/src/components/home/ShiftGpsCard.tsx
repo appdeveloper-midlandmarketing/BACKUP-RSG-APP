@@ -152,26 +152,59 @@ export const ShiftGpsCard: React.FC<ShiftGpsCardProps> = ({
 
   const statusColor = locationError
     ? theme.colors.danger
-    : isWithinGeofence
-      ? theme.colors.success
-      : locationSnapshot
-        ? theme.colors.warning
-        : theme.colors.primary;
+    : !locationSnapshot
+      ? theme.colors.warning
+      : isWithinGeofence
+        ? theme.colors.success
+        : theme.colors.danger;
+
+  const statusTextColor = locationError
+    ? theme.colors.geoCardOutOfRangeText
+    : !locationSnapshot
+      ? theme.colors.geoCardGpsLocatingText
+      : isWithinGeofence
+        ? theme.colors.geoCardInRangeText
+        : theme.colors.geoCardOutOfRangeText;
 
   const statusLabel = locationError
-    ? 'GPS ISSUE'
+    ? 'GPS Issue'
     : !locationSnapshot
-      ? 'LOCATING'
+      ? 'Locating'
       : isWithinGeofence
-        ? 'IN RANGE'
-        : 'OUT OF RANGE';
+        ? 'In Range'
+        : 'Out of Range';
+
+  const gpsPillStyle = locationError
+    ? {
+        bg: theme.colors.geoCardGpsErrorBg,
+        dot: theme.colors.danger,
+        text: theme.colors.geoCardGpsErrorText,
+        label: 'GPS Issue',
+      }
+    : !locationSnapshot
+      ? {
+          bg: theme.colors.geoCardGpsLocatingBg,
+          dot: theme.colors.warning,
+          text: theme.colors.geoCardGpsLocatingText,
+          label: 'Locating',
+        }
+      : {
+          bg: theme.colors.geoCardGpsLiveBg,
+          dot: theme.colors.geoCardGpsLiveDot,
+          text: theme.colors.geoCardGpsLiveText,
+          label: 'GPS Live',
+        };
 
   const formatDistanceDisplay = (meters?: number) => {
     if (typeof meters !== 'number' || isNaN(meters)) return '...';
     if (meters >= 1000) {
-      return `${(meters / 1000).toFixed(1)} km`;
+      const km = meters / 1000;
+      return `${km.toLocaleString(undefined, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      })} km`;
     }
-    return `${Math.round(meters)}m`;
+    return `${Math.round(meters)} m`;
   };
 
   const spinRotate = spinAnim.interpolate({
@@ -194,10 +227,9 @@ export const ShiftGpsCard: React.FC<ShiftGpsCardProps> = ({
       }}
     >
       <View style={styles.cardContainer}>
-        {/* Top Header Row: Pin Icon + Shift Details + GPS Status */}
+        {/* Top Header Row: Rounded-Square Pin + Divider + Shift Details + GPS Live Pill */}
         <View style={styles.topRow}>
-          {/* White Circular Location Pin Badge */}
-          <View style={styles.pinCircle}>
+          <View style={styles.pinSquare}>
             <MaterialCommunityIcons
               name="map-marker"
               size={20}
@@ -205,76 +237,119 @@ export const ShiftGpsCard: React.FC<ShiftGpsCardProps> = ({
             />
           </View>
 
-          {/* Shift Name and Time Window */}
+          <View style={styles.headerDivider} />
+
+          {/* Shift Name and Branch · Time Window */}
           <View style={styles.shiftDetails}>
             <Text style={styles.shiftTitle} numberOfLines={1}>
               {shift.name}
             </Text>
             <Text style={styles.shiftSubtitle} numberOfLines={1}>
-              {branchName.toUpperCase()} • {shift.start_time} - {shift.end_time}
+              {branchName} · {shift.start_time} – {shift.end_time}
             </Text>
           </View>
 
-          {/* GPS Status Indicator */}
-          <View style={styles.gpsStatusGroup}>
+          {/* GPS Status Pill */}
+          <View style={[styles.gpsPill, { backgroundColor: gpsPillStyle.bg }]}>
             <Animated.View
               style={[
                 styles.gpsDot,
                 {
-                  backgroundColor: statusColor,
+                  backgroundColor: gpsPillStyle.dot,
                   opacity: liveDotPulse,
                 },
               ]}
             />
-            <Text style={styles.gpsText}>GPS LIVE</Text>
+            <Text style={[styles.gpsText, { color: gpsPillStyle.text }]}>
+              {gpsPillStyle.label}
+            </Text>
           </View>
         </View>
 
         {/* Inset Geofence Range Capsule */}
         <View style={styles.insetCapsule}>
-          {/* Left Red Action / Scanner Badge */}
-          <View style={styles.actionBtn}>
-            <MaterialCommunityIcons
-              name={shift.check_type === 'qr' ? 'qrcode-scan' : 'crosshairs-gps'}
-              size={18}
-              color={theme.colors.geoCardActionBtnIcon}
-            />
-          </View>
-
-          {/* Center Status & Distance Metrics */}
-          <View style={styles.metricsCol}>
-            {/* Top row: Status Pill + Accuracy */}
-            <View style={styles.badgeRow}>
-              <View
-                style={[
-                  styles.statusBadge,
-                  {
-                    backgroundColor: statusColor,
-                    shadowColor: statusColor,
-                  },
-                ]}
-              >
-                <Text style={styles.statusBadgeText}>{statusLabel}</Text>
+          {locationError ? (
+            <>
+              <View style={styles.statusSection}>
+                <View style={[styles.statusCircle, { backgroundColor: statusColor }]}>
+                  <MaterialCommunityIcons
+                    name="crosshairs-off"
+                    size={16}
+                    color={theme.colors.geoCardActionBtnIcon}
+                  />
+                </View>
+                <View style={styles.errorTextCol}>
+                  <Text style={[styles.statusLabelText, { color: statusTextColor }]}>
+                    {statusLabel}
+                  </Text>
+                  <Text style={styles.errorSubText} numberOfLines={2}>
+                    {locationError}
+                  </Text>
+                </View>
+              </View>
+            </>
+          ) : (
+            <>
+              {/* Left: Status Icon + Status Label */}
+              <View style={styles.statusSection}>
+                <View style={[styles.statusCircle, { backgroundColor: statusColor }]}>
+                  <MaterialCommunityIcons
+                    name={shift.check_type === 'qr' ? 'qrcode-scan' : 'crosshairs-gps'}
+                    size={16}
+                    color={theme.colors.geoCardActionBtnIcon}
+                  />
+                </View>
+                <Text
+                  style={[styles.statusLabelText, { color: statusTextColor }]}
+                  numberOfLines={1}
+                >
+                  {statusLabel}
+                </Text>
               </View>
 
-              {locationSnapshot && !locationError && (
-                <Text style={styles.accuracyText}>
-                  {Math.round(locationSnapshot.accuracy_m)}m
+              <View style={styles.capsuleDivider} />
+
+              {/* Middle-Left: Allowed Range */}
+              <View style={styles.metricCol}>
+                <View style={styles.metricValueRow}>
+                  <MaterialCommunityIcons
+                    name="map-marker-outline"
+                    size={14}
+                    color={theme.colors.geoCardTitle}
+                  />
+                  <Text style={styles.metricValue} numberOfLines={1}>
+                    {maxRadius} m
+                  </Text>
+                </View>
+                <Text style={styles.metricLabel} numberOfLines={1}>
+                  Allowed Range
                 </Text>
-              )}
-            </View>
+              </View>
 
-            {/* Bottom row: Distance from Branch (Max allowed) */}
-            <Text style={styles.distanceText} numberOfLines={1}>
-              {locationError
-                ? locationError
-                : locationSnapshot && branch
-                  ? `${formatDistanceDisplay(distanceMeters)} from ${branch.name} (max ${branch.radius_m}m)`
-                  : 'Acquiring GPS fix...'}
-            </Text>
-          </View>
+              <View style={styles.capsuleDivider} />
 
-          {/* Right Refresh GPS Button */}
+              {/* Middle-Right: From Assignment */}
+              <View style={styles.metricCol}>
+                <View style={styles.metricValueRow}>
+                  <MaterialCommunityIcons
+                    name="navigation-variant-outline"
+                    size={14}
+                    color={theme.colors.geoCardTitle}
+                  />
+                  <Text style={styles.metricValue} numberOfLines={1}>
+                    {locationSnapshot && branch
+                      ? formatDistanceDisplay(distanceMeters)
+                      : '...'}
+                  </Text>
+                </View>
+                <Text style={styles.metricLabel} numberOfLines={1}>
+                  From Assignment
+                </Text>
+              </View>
+            </>
+          )}
+
+          {/* Right: Rounded-Square Refresh GPS Button */}
           <Pressable
             onPress={onRefreshGps}
             disabled={isRefreshingGps}
@@ -288,14 +363,14 @@ export const ShiftGpsCard: React.FC<ShiftGpsCardProps> = ({
             <Animated.View style={{ transform: [{ rotate: spinRotate }] }}>
               <MaterialCommunityIcons
                 name="refresh"
-                size={22}
+                size={18}
                 color={theme.colors.geoCardRefreshIcon}
               />
             </Animated.View>
           </Pressable>
         </View>
 
-        {/* Bottom Glowing Geofence Proximity Meter */}
+        {/* Bottom Geofence Proximity Meter */}
         <View style={styles.meterTrack}>
           <Animated.View
             style={[
@@ -329,10 +404,10 @@ export const ShiftGpsCard: React.FC<ShiftGpsCardProps> = ({
 const styles = StyleSheet.create({
   cardContainer: {
     backgroundColor: theme.colors.geoCardBg,
-    borderRadius: 22,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: theme.colors.geoCardBorder,
-    padding: theme.spacing.md,
+    padding: 14,
     marginBottom: theme.spacing.base,
     shadowColor: theme.colors.shadow,
     shadowOffset: { width: 0, height: 6 },
@@ -344,19 +419,24 @@ const styles = StyleSheet.create({
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
   },
-  pinCircle: {
+  pinSquare: {
     width: 38,
     height: 38,
-    borderRadius: 19,
+    borderRadius: 11,
     backgroundColor: theme.colors.geoCardPinBg,
     justifyContent: 'center',
     alignItems: 'center',
   },
+  headerDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: theme.colors.geoCardBorder,
+  },
   shiftDetails: {
     flex: 1,
+    minWidth: 0,
   },
   shiftTitle: {
     fontSize: theme.typography.fontSizes.base,
@@ -368,85 +448,96 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: theme.colors.geoCardSubtitle,
     marginTop: 2,
-    letterSpacing: 0.3,
   },
-  gpsStatusGroup: {
+  gpsPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
   },
   gpsDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: theme.colors.geoCardGpsDot,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   gpsText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
-    color: theme.colors.geoCardGpsText,
-    letterSpacing: 0.4,
   },
   insetCapsule: {
     backgroundColor: theme.colors.geoCardInsetBg,
-    borderRadius: 18,
+    borderRadius: 15,
     borderWidth: 1,
     borderColor: theme.colors.geoCardInsetBorder,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 12,
-    gap: 12,
+    gap: 8,
   },
-  actionBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: theme.colors.geoCardActionBtnBg,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  metricsCol: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  badgeRow: {
+  statusSection: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 4,
+    flexShrink: 1,
   },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2.5,
-    borderRadius: 10,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.75,
-    shadowRadius: 6,
-    elevation: 3,
+  statusCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  statusBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: theme.colors.textOnPrimary,
-    letterSpacing: 0.5,
-  },
-  accuracyText: {
+  statusLabelText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: theme.colors.geoCardAccuracyText,
+    fontWeight: '700',
+    flexShrink: 1,
   },
-  distanceText: {
-    fontSize: 12,
-    fontWeight: '500',
+  errorTextCol: {
+    flex: 1,
+  },
+  errorSubText: {
+    fontSize: 11,
     color: theme.colors.geoCardDistanceText,
+    marginTop: 1,
+  },
+  capsuleDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: theme.colors.geoCardInsetBorder,
+  },
+  metricCol: {
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    flexShrink: 1,
+  },
+  metricValueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  metricValue: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.geoCardTitle,
+  },
+  metricLabel: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: theme.colors.geoCardSubtitle,
+    marginTop: 2,
   },
   refreshBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: theme.colors.geoCardInsetBorder,
+    backgroundColor: theme.colors.geoCardRefreshBg,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -454,20 +545,19 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   meterTrack: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: theme.colors.geoCardMeterTrack,
     marginTop: 12,
-    marginHorizontal: 4,
     overflow: 'hidden',
   },
   meterFill: {
     height: '100%',
-    borderRadius: 2,
+    borderRadius: 3,
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.9,
-    shadowRadius: 6,
-    elevation: 4,
+    shadowOpacity: 0.65,
+    shadowRadius: 5,
+    elevation: 3,
   },
   settingsBtn: {
     marginTop: 12,

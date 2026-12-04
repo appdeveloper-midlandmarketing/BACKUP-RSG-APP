@@ -224,6 +224,17 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
     [myPermissions, selectedDate]
   );
 
+  const selectedOvertimeShifts = useMemo(
+    () =>
+      incomingPermissions.filter(
+        (p) =>
+          p.permission_date === selectedDate &&
+          p.status === 'assigned' &&
+          (!user?.id || p.assigned_guard_id === user.id)
+      ),
+    [incomingPermissions, selectedDate, user?.id]
+  );
+
   const pendingIncomingCount = useMemo(
     () =>
       incomingPermissions.filter(
@@ -293,7 +304,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <TouchableOpacity
-            onPress={() => navigation.navigate('Permissions')}
+            onPress={() => navigation.navigate('OvertimeDetails')}
             style={styles.overtimeHeaderBtn}
             accessibilityRole="button"
             accessibilityLabel="Overtime and Permissions"
@@ -568,7 +579,10 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
             </Card>
           ))}
 
-        {selectedShifts.length === 0 && selectedAttendance.length === 0 && selectedLeaves.length === 0 ? (
+        {selectedShifts.length === 0 &&
+        selectedAttendance.length === 0 &&
+        selectedLeaves.length === 0 &&
+        selectedOvertimeShifts.length === 0 ? (
           <Card style={styles.emptyCard}>
             <MaterialCommunityIcons
               name="calendar-blank-outline"
@@ -622,6 +636,45 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
             </Card>
           ))
         )}
+
+        {/* Overtime Shifts (styled like regular shifts, directly below regular shifts) */}
+        {selectedOvertimeShifts.map((ot) => (
+          <Card key={`ot-shift-${ot.id}`} style={styles.detailCard}>
+            <View style={styles.detailTopRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.detailTitle}>
+                  Overtime Shift{ot.shift_name ? ` (${ot.shift_name})` : ''}
+                </Text>
+                <Text style={styles.detailSub}>
+                  {ot.branch_name || 'Site Assignment'} • Covering {ot.guard_name}
+                </Text>
+              </View>
+              <Badge label="Overtime Shift" variant="success" />
+            </View>
+
+            <View style={styles.shiftMetaRow}>
+              <View style={styles.metaChip}>
+                <MaterialCommunityIcons
+                  name="clock-outline"
+                  size={15}
+                  color={theme.colors.primary}
+                />
+                <Text style={styles.metaChipText}>
+                  {ot.start_time} - {ot.end_time}
+                </Text>
+              </View>
+
+              <View style={styles.metaChip}>
+                <MaterialCommunityIcons
+                  name="timer-outline"
+                  size={15}
+                  color={theme.colors.ink}
+                />
+                <Text style={styles.metaChipText}>{ot.hours}h overtime</Text>
+              </View>
+            </View>
+          </Card>
+        ))}
 
         {/* Overtime & Permission Request Section */}
         <Card style={styles.detailCard}>

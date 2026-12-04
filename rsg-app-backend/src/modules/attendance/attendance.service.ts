@@ -980,6 +980,11 @@ export class AttendanceService {
         check_out_at: null,
       },
       include: {
+        user: {
+          select: {
+            break_minutes: true,
+          },
+        },
         shift: {
           include: {
             branch: {
@@ -1020,6 +1025,7 @@ export class AttendanceService {
       liveness_verified: active.liveness_verified ?? false,
       break_seconds: active.break_seconds ?? 0,
       break_minutes: active.break_minutes ?? 0,
+      allowed_break_minutes: active.user?.break_minutes ?? null,
       is_on_break: Boolean(active.is_on_break),
       break_started_at: active.break_started_at?.toISOString() || null,
       shift: active.shift

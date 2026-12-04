@@ -254,6 +254,7 @@ export const SwipeButton: React.FC<SwipeButtonProps> = ({
   };
 
   const isPrimary = variant === 'primary';
+  const isDisabledVisual = disabled && !isLoading;
   const safeMax = Math.max(1, maxSlide);
   const safeFadeEnd = Math.max(0.5, safeMax * 0.55);
 
@@ -291,7 +292,6 @@ export const SwipeButton: React.FC<SwipeButtonProps> = ({
       style={[
         styles.shadowWrapper,
         isPrimary ? styles.shadowPrimary : styles.shadowDanger,
-        disabled && !isLoading && styles.trackDisabled,
         style,
       ]}
     >
@@ -326,7 +326,11 @@ export const SwipeButton: React.FC<SwipeButtonProps> = ({
         {!isLoading && !isCompleted && (
           <Animated.View
             pointerEvents="none"
-            style={[styles.labelContainer, { opacity: labelOpacity }]}
+            style={[
+              styles.labelContainer,
+              isDisabledVisual && styles.labelContainerCentered,
+              { opacity: labelOpacity },
+            ]}
           >
             <Text
               selectable={false}
@@ -338,22 +342,24 @@ export const SwipeButton: React.FC<SwipeButtonProps> = ({
               {title}
             </Text>
 
-            <View style={styles.chevronsRow}>
-              <Animated.View style={{ opacity: chevronOneOpacity }}>
-                <MaterialCommunityIcons
-                  name="chevron-right"
-                  size={19}
-                  color={theme.colors.textOnPrimary}
-                />
-              </Animated.View>
-              <Animated.View style={[styles.secondChevron, { opacity: chevronTwoOpacity }]}>
-                <MaterialCommunityIcons
-                  name="chevron-right"
-                  size={19}
-                  color={theme.colors.textOnPrimary}
-                />
-              </Animated.View>
-            </View>
+            {!isDisabledVisual && (
+              <View style={styles.chevronsRow}>
+                <Animated.View style={{ opacity: chevronOneOpacity }}>
+                  <MaterialCommunityIcons
+                    name="chevron-right"
+                    size={19}
+                    color={theme.colors.textOnPrimary}
+                  />
+                </Animated.View>
+                <Animated.View style={[styles.secondChevron, { opacity: chevronTwoOpacity }]}>
+                  <MaterialCommunityIcons
+                    name="chevron-right"
+                    size={19}
+                    color={theme.colors.textOnPrimary}
+                  />
+                </Animated.View>
+              </View>
+            )}
           </Animated.View>
         )}
 
@@ -371,35 +377,37 @@ export const SwipeButton: React.FC<SwipeButtonProps> = ({
           </View>
         )}
 
-        <Animated.View
-          {...panResponder.panHandlers}
-          style={[
-            styles.thumb,
-            isDragging && styles.thumbActive,
-            {
-              backgroundColor: isPrimary
-        ? '#111111' // Red track → Black thumb
-        : '#EB0505', // Black track → Red thumb
+        {!isDisabledVisual && (
+          <Animated.View
+            {...panResponder.panHandlers}
+            style={[
+              styles.thumb,
+              isDragging && styles.thumbActive,
+              {
+                backgroundColor: isPrimary
+          ? '#111111' // Red track → Black thumb
+          : '#EB0505', // Black track → Red thumb
 
-              transform: [
-                { translateX: panX },
-                { scale: isDragging ? 1.04 : 1 },
-              ],
-            },
-          ]}
-        >
-          {isLoading ? (
-            <ActivityIndicator color={thumbIconColor} size="small" />
-          ) : (
-            thumbIcon || (
-              <MaterialCommunityIcons
-                name="arrow-right"
-                size={24}
-                color={thumbIconColor}
-              />
-            )
-          )}
-        </Animated.View>
+                transform: [
+                  { translateX: panX },
+                  { scale: isDragging ? 1.04 : 1 },
+                ],
+              },
+            ]}
+          >
+            {isLoading ? (
+              <ActivityIndicator color={thumbIconColor} size="small" />
+            ) : (
+              thumbIcon || (
+                <MaterialCommunityIcons
+                  name="arrow-right"
+                  size={24}
+                  color={thumbIconColor}
+                />
+              )
+            )}
+          </Animated.View>
+        )}
       </View>
     </View>
   );
@@ -444,9 +452,6 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.ink,
     borderColor: theme.colors.ink,
   },
-  trackDisabled: {
-    opacity: 0.5,
-  },
   fillBar: {
     position: 'absolute',
     left: 0,
@@ -466,6 +471,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingLeft: THUMB_SIZE + TRACK_PADDING + 8,
     paddingRight: TRACK_PADDING + 12,
+  },
+  labelContainerCentered: {
+    paddingLeft: theme.spacing.base,
+    paddingRight: theme.spacing.base,
   },
   loadingLabelContainer: {
     flexDirection: 'row',
