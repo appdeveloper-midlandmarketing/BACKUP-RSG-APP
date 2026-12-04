@@ -1074,6 +1074,17 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const breakDisplay = isViewingToday
     ? formatTimer(totalBreakSeconds)
     : formatTimer(pastBreakSeconds);
+  const allowedBreakMinutes = user?.break_minutes ?? null;
+  const displayedBreakSeconds = isViewingToday ? totalBreakSeconds : pastBreakSeconds;
+  const isBreakExceeded =
+    allowedBreakMinutes !== null &&
+    allowedBreakMinutes >= 0 &&
+    displayedBreakSeconds > allowedBreakMinutes * 60;
+  const usedBreakMinutes = Math.floor(displayedBreakSeconds / 60);
+  const overBreakMinutes =
+    allowedBreakMinutes !== null
+      ? Math.max(1, Math.ceil((displayedBreakSeconds - allowedBreakMinutes * 60) / 60))
+      : 0;
   const breakSub = isViewingToday
     ? isOnBreak
       ? 'On Break • Tap to Stop'
@@ -1339,6 +1350,25 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                   />
                 )}
               </View>
+
+              {/* Break Time Warning Banner */}
+              {isBreakExceeded && (
+                <View style={styles.breakWarningBanner}>
+                  <MaterialCommunityIcons
+                    name="alert-outline"
+                    size={20}
+                    color={theme.colors.warning}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.breakWarningTitle}>
+                      Break Time Exceeded
+                    </Text>
+                    <Text style={styles.breakWarningText}>
+                      You have used {usedBreakMinutes}m of break time ({overBreakMinutes}m over your {allowedBreakMinutes}m limit).
+                    </Text>
+                  </View>
+                </View>
+              )}
 
               {/* 2x2 Attendance Metric Grid (matches uploaded UI kit) */}
               <View style={styles.metricsGrid}>
@@ -1996,6 +2026,27 @@ const styles = StyleSheet.create({
     color: theme.colors.warning,
     fontSize: theme.typography.fontSizes.sm,
     fontWeight: '600',
+  },
+  breakWarningBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.warningBg,
+    borderColor: theme.colors.warningBorder,
+    borderWidth: 1,
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    marginBottom: theme.spacing.base,
+    gap: theme.spacing.sm,
+  },
+  breakWarningTitle: {
+    color: theme.colors.warning,
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: '700',
+  },
+  breakWarningText: {
+    color: theme.colors.warning,
+    fontSize: theme.typography.fontSizes.xs,
+    marginTop: 2,
   },
   errorCard: {
     backgroundColor: theme.colors.dangerBg,

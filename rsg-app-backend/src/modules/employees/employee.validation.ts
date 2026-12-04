@@ -75,6 +75,13 @@ export const createEmployeeSchema = z
       .number()
       .positive('Monthly hours must be a positive number')
       .optional(),
+    break_minutes: z.coerce
+      .number()
+      .int('Break time must be a whole number of minutes')
+      .min(0, 'Break time cannot be negative')
+      .max(480, 'Break time cannot exceed 480 minutes')
+      .optional()
+      .nullable(),
     joining_date: z.string().trim().optional().nullable(),
     brp_expiry_date: z.string().trim().optional().nullable(),
     licence_expiry_date: z.string().trim().optional().nullable(),
@@ -131,6 +138,13 @@ export const updateEmployeeSchema = z.object({
   weekly_hours: z.coerce.number().positive().optional().nullable(),
   weekly_working_hours: z.coerce.number().positive().optional().nullable(),
   monthly_hours: z.coerce.number().positive().optional(),
+  break_minutes: z.coerce
+    .number()
+    .int('Break time must be a whole number of minutes')
+    .min(0, 'Break time cannot be negative')
+    .max(480, 'Break time cannot exceed 480 minutes')
+    .optional()
+    .nullable(),
   joining_date: z.string().trim().optional().nullable(),
   brp_expiry_date: z.string().trim().optional().nullable(),
   licence_expiry_date: z.string().trim().optional().nullable(),

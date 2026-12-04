@@ -28,6 +28,7 @@ export const USER_SELECT_SAFE = {
   hourly_rate: true,
   monthly_hours: true,
   weekly_hours: true,
+  break_minutes: true,
   joining_date: true,
   brp_expiry_date: true,
   licence_expiry_date: true,
@@ -163,6 +164,7 @@ export class EmployeeService {
         hourly_rate: effectiveRate !== undefined ? new Prisma.Decimal(effectiveRate) : null,
         weekly_hours: effectiveWeeklyHours !== undefined ? effectiveWeeklyHours : null,
         monthly_hours: input.monthly_hours !== undefined ? input.monthly_hours : null,
+        break_minutes: input.break_minutes !== undefined ? input.break_minutes : null,
         joining_date: input.joining_date || null,
         brp_expiry_date: input.brp_expiry_date || null,
         licence_expiry_date: input.licence_expiry_date || null,
@@ -368,6 +370,7 @@ export class EmployeeService {
     }
 
     if (input.monthly_hours !== undefined) updateData.monthly_hours = input.monthly_hours;
+    if (input.break_minutes !== undefined) updateData.break_minutes = input.break_minutes;
     if (input.joining_date !== undefined) updateData.joining_date = input.joining_date;
     if (input.brp_expiry_date !== undefined) updateData.brp_expiry_date = input.brp_expiry_date;
     if (input.licence_expiry_date !== undefined) updateData.licence_expiry_date = input.licence_expiry_date;

@@ -69,6 +69,7 @@ export const Employees: React.FC = () => {
   // 3. Operational Details
   const [payRate, setPayRate] = useState('15.50');
   const [weeklyWorkingHours, setWeeklyWorkingHours] = useState('40');
+  const [breakMinutes, setBreakMinutes] = useState('30');
   const [joiningDate, setJoiningDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [brpExpiryDate, setBrpExpiryDate] = useState('');
   const [licenceExpiryDate, setLicenceExpiryDate] = useState('');
@@ -220,6 +221,7 @@ export const Employees: React.FC = () => {
     setPosition('');
     setPayRate('15.50');
     setWeeklyWorkingHours('40');
+    setBreakMinutes('30');
     setJoiningDate(new Date().toISOString().split('T')[0]);
     setBrpExpiryDate('');
     setLicenceExpiryDate('');
@@ -262,6 +264,12 @@ export const Employees: React.FC = () => {
     const weeklyHoursNum = Number(weeklyWorkingHours);
     if (!weeklyWorkingHours || isNaN(weeklyHoursNum) || weeklyHoursNum <= 0) {
       return 'Weekly Working Hours must be a valid positive number.';
+    }
+    if (breakMinutes !== '') {
+      const breakNum = Number(breakMinutes);
+      if (isNaN(breakNum) || breakNum < 0 || breakNum > 480) {
+        return 'Break Time must be between 0 and 480 minutes.';
+      }
     }
     if (!joiningDate.trim()) {
       return 'Joining Date is required.';
@@ -310,6 +318,12 @@ export const Employees: React.FC = () => {
     if (isNaN(weeklyHoursNum) || weeklyHoursNum <= 0) {
       return 'Weekly Working Hours must be a valid positive number.';
     }
+    if (editData.break_minutes !== '' && editData.break_minutes !== undefined && editData.break_minutes !== null) {
+      const breakNum = Number(editData.break_minutes);
+      if (isNaN(breakNum) || breakNum < 0 || breakNum > 480) {
+        return 'Break Time must be between 0 and 480 minutes.';
+      }
+    }
     if (!editData.joining_date?.trim()) {
       return 'Joining Date is required.';
     }
@@ -350,6 +364,7 @@ export const Employees: React.FC = () => {
       hourly_rate: Number(payRate),
       weekly_working_hours: Number(weeklyWorkingHours),
       weekly_hours: Number(weeklyWorkingHours),
+      break_minutes: breakMinutes !== '' ? Number(breakMinutes) : null,
       joining_date: joiningDate,
       brp_expiry_date: brpExpiryDate ? brpExpiryDate : null,
       licence_expiry_date: licenceExpiryDate,
@@ -366,6 +381,7 @@ export const Employees: React.FC = () => {
       ...row,
       pay_rate: row.pay_rate ?? (row.hourly_rate ? Number(row.hourly_rate) : ''),
       weekly_working_hours: row.weekly_working_hours ?? row.weekly_hours ?? '',
+      break_minutes: row.break_minutes ?? '',
       photo_url: row.profile_image || row.photo_url || '',
       client_id: row.client_id || row.client?.id || '',
       branch_id: row.branch_id || row.branch?.id || '',
@@ -399,6 +415,10 @@ export const Employees: React.FC = () => {
       hourly_rate: Number(editData.pay_rate),
       weekly_working_hours: Number(editData.weekly_working_hours),
       weekly_hours: Number(editData.weekly_working_hours),
+      break_minutes:
+        editData.break_minutes !== '' && editData.break_minutes !== undefined && editData.break_minutes !== null
+          ? Number(editData.break_minutes)
+          : null,
       joining_date: editData.joining_date,
       brp_expiry_date: editData.brp_expiry_date || null,
       licence_expiry_date: editData.licence_expiry_date,
@@ -976,12 +996,25 @@ export const Employees: React.FC = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <Input
+                label="Break Time (mins)"
+                type="number"
+                step="1"
+                min="0"
+                max="480"
+                placeholder="30"
+                value={breakMinutes}
+                onChange={(e) => setBreakMinutes(e.target.value)}
+              />
+              <Input
                 label="Joining Date *"
                 type="date"
                 value={joiningDate}
                 onChange={(e) => setJoiningDate(e.target.value)}
                 required
               />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <Input
                 label="Licence Number *"
                 placeholder="e.g. 1000123456789012"
@@ -989,6 +1022,7 @@ export const Employees: React.FC = () => {
                 onChange={(e) => setLicenceNumber(e.target.value)}
                 required
               />
+              <div />
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
@@ -1263,12 +1297,25 @@ export const Employees: React.FC = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <Input
+                  label="Break Time (mins)"
+                  type="number"
+                  step="1"
+                  min="0"
+                  max="480"
+                  placeholder="30"
+                  value={editData.break_minutes ?? ''}
+                  onChange={(e) => setEditData({ ...editData, break_minutes: e.target.value })}
+                />
+                <Input
                   label="Joining Date *"
                   type="date"
                   value={editData.joining_date || ''}
                   onChange={(e) => setEditData({ ...editData, joining_date: e.target.value })}
                   required
                 />
+              </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <Input
                   label="Licence Number *"
                   placeholder="e.g. 1000123456789012"

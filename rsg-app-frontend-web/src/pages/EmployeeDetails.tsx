@@ -145,6 +145,7 @@ export const EmployeeDetails: React.FC = () => {
       ...employee,
       pay_rate: employee.pay_rate ?? (employee.hourly_rate ? Number(employee.hourly_rate) : ''),
       weekly_working_hours: employee.weekly_working_hours ?? employee.weekly_hours ?? '',
+      break_minutes: employee.break_minutes ?? '',
       photo_url: employee.profile_image || employee.photo_url || '',
       client_id: employee.client_id || employee.client?.id || '',
       branch_id: employee.branch_id || employee.branch?.id || '',
@@ -173,6 +174,10 @@ export const EmployeeDetails: React.FC = () => {
       hourly_rate: Number(editData.pay_rate),
       weekly_working_hours: Number(editData.weekly_working_hours),
       weekly_hours: Number(editData.weekly_working_hours),
+      break_minutes:
+        editData.break_minutes !== '' && editData.break_minutes !== undefined && editData.break_minutes !== null
+          ? Number(editData.break_minutes)
+          : null,
       joining_date: editData.joining_date,
       brp_expiry_date: editData.brp_expiry_date || null,
       licence_expiry_date: editData.licence_expiry_date,
@@ -476,6 +481,16 @@ export const EmployeeDetails: React.FC = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--color-text)', marginTop: '2px' }}>
                   <Clock size={14} style={{ color: 'var(--color-text-muted)' }} />
                   <span>{employee.weekly_working_hours || employee.weekly_hours || 40} hrs/week</span>
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '11px', color: 'var(--color-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
+                  Break Time Allowance
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--color-text)', marginTop: '2px' }}>
+                  <Clock size={14} style={{ color: 'var(--color-text-muted)' }} />
+                  <span>{employee.break_minutes != null ? `${employee.break_minutes} mins` : 'Not set'}</span>
                 </div>
               </div>
             </div>
@@ -824,12 +839,25 @@ export const EmployeeDetails: React.FC = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <Input
+                label="Break Time (mins)"
+                type="number"
+                step="1"
+                min="0"
+                max="480"
+                placeholder="30"
+                value={editData.break_minutes ?? ''}
+                onChange={(e) => setEditData({ ...editData, break_minutes: e.target.value })}
+              />
+              <Input
                 label="Joining Date *"
                 type="date"
                 value={editData.joining_date || ''}
                 onChange={(e) => setEditData({ ...editData, joining_date: e.target.value })}
                 required
               />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <Input
                 label="Licence Number *"
                 placeholder="e.g. 1000123456789012"

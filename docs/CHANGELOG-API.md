@@ -9,6 +9,31 @@ This document tracks all additions, enhancements, deprecations, and breaking cha
 
 ---
 
+## [1.3.1] - 2026-12-03
+
+### Payroll Plugin — Phase B (`/payroll/calculate/dry-run`)
+
+#### Added
+- `POST /payroll/calculate/dry-run` — Admin-only (`403` for non-admins) read-only payroll calculation endpoint. Loads attendance, shifts, assignments, rates, settings, and approved leave (if Leave plugin is enabled) and executes the pure deterministic calculation engine without saving any periods, runs, lines, adjustments, or approvals. Returns `422 LEAVE_PLANNED_MINUTES_MISSING` if approved leave clashing shifts lack `planned_minutes` from the Leave plugin.
+
+## [1.3.0] - 2026-12-03
+
+### Payroll Plugin — Phase A (`/payroll`)
+
+#### Added
+- **Payroll Admin Configuration & Rate Card APIs (Admin only — `403` for managers and guards)**:
+  - `GET /payroll/settings` — Retrieve current versioned payroll settings (pay period frequency & start day, `Europe/London` time zone, `GBP` currency, daily pay generation time, query reopen window, approval blocking toggle, default overtime rate, night/weekend/bank holiday premiums, blocking exceptions, and leave pay rules).
+  - `PUT /payroll/settings` — Create a new versioned payroll settings snapshot with `request_id` idempotency, integer-pence validation, and audit logging.
+  - `GET /payroll/leave-pay-rules` — List paid/unpaid flags per leave type.
+  - `PUT /payroll/leave-pay-rules` — Update paid/unpaid flags for leave types with `request_id` idempotency and audit logging.
+  - `GET /payroll/rates` — List employees with active hourly rate, overtime override, active branch overrides, upcoming rate, and `has_rate` flag (`missing_rate_only`, `branch_id`, `search`, `as_of` filters).
+  - `POST /payroll/rates` — Append an immutable employee rate card row (hourly rate in integer pence, optional fixed/multiplier overtime override, `effective_from` date, mandatory `reason`, `request_id` idempotency, audit log). History is never overwritten.
+  - `GET /payroll/rates/{userId}/history` — Retrieve full immutable employee rate card history and employee+branch overrides with computed effective spans.
+  - `GET /payroll/branch-rates` — List branch-wide and employee+branch rate overrides.
+  - `POST /payroll/branch-rates` — Append an immutable branch or employee+branch rate override with `effective_from`, mandatory `reason`, `request_id` idempotency, and audit log.
+
+---
+
 ## [Test Chatbot] - 2026-11-26
 
 - Added the web-only `/test-chatbot/{admin|client}/conversations` and `/test-chatbot/{admin|client}/commands` endpoints in the isolated Test Chatbot stack.

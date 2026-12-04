@@ -3,7 +3,7 @@
     "name": "RSG Guard Terminal",
     "slug": "rsg-guard-terminal",
     "scheme": "rsgguard",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "sdkVersion": "58.0.0",
     "runtimeVersion": {
       "policy": "appVersion"
@@ -20,7 +20,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.rsg.guardterminal",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "supportsTablet": true,
       "infoPlist": {
         "NSCameraUsageDescription": "Camera permission is required to scan patrol QR checkpoints.",
@@ -31,7 +31,7 @@
     },
     "android": {
       "package": "com.rsg.guardterminal",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundColor": "#FFFFFF"
@@ -97,6 +97,7 @@
       "expo-status-bar",
       "expo-splash-screen",
       "./src/plugins/sos-power-shortcut/withSosPowerShortcut",
+      "./scripts/withReleaseSigning",
       "expo-updates",
       [
         "expo-build-properties",

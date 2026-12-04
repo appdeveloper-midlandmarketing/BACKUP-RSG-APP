@@ -141,6 +141,7 @@ model User {
   hourly_rate          Decimal?          @db.Decimal(10, 2)
   monthly_hours        Float?
   weekly_hours         Float?
+  break_minutes        Int?              // Allowed break time in minutes per shift
   joining_date         String?           // plain date YYYY-MM-DD
   brp_expiry_date      String?           // plain date YYYY-MM-DD
   licence_expiry_date  String?           // plain date YYYY-MM-DD

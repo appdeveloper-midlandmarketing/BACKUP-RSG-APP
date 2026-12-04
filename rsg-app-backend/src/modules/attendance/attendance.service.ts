@@ -1084,7 +1084,7 @@ export class AttendanceService {
         orderBy: { created_at: 'desc' },
         include: {
           user: {
-            select: { id: true, name: true, email: true, phone: true },
+            select: { id: true, name: true, email: true, phone: true, break_minutes: true },
           },
           shift: {
             select: {

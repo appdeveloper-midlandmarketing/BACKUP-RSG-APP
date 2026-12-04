@@ -77,6 +77,14 @@
       "description": "System health checks and environment status"
     },
     {
+      "name": "Timesheets",
+      "description": "Weekly guard timesheets built from attendance, DST-safe branch timezones, corrections, approvals, locking, history, and CSV/Excel exports"
+    },
+    {
+      "name": "Payroll",
+      "description": "Payroll settings, overtime & premium rules, leave pay rules, and immutable employee/branch rate cards (Admin only)"
+    },
+    {
       "name": "Occurrence Book",
       "description": "Digital Daily Occurrence Book (DOB), Site Event Logs, Immutable Version History, Shift Handover Checklists, Manager Settings, and Daily PDF Reports"
     }
@@ -6174,6 +6182,11 @@
                   "liveness_verified": {
                     "type": "boolean",
                     "example": true
+                  },
+                  "tz_offset_minutes": {
+                    "type": "integer",
+                    "description": "Device UTC offset in minutes (e.g. 330 for UTC+05:30)",
+                    "example": 330
                   }
                 }
               },
@@ -6186,7 +6199,8 @@
                 "method": "gps",
                 "request_id": "req-checkin-001",
                 "check_in_photo_url": "/uploads/attendance/checkin-1730000000000.jpg",
-                "liveness_verified": true
+                "liveness_verified": true,
+                "tz_offset_minutes": 330
               }
             }
           }
@@ -6451,6 +6465,210 @@
           },
           "403": {
             "description": "Forbidden or branch mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No active shift found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/attendance/break/start": {
+      "post": {
+        "tags": [
+          "Attendance"
+        ],
+        "summary": "Start an employee shift break",
+        "description": "Starts a break for the employee's active checked-in shift and records the break start timestamp in UTC. Idempotent via request_id.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "device_time",
+                  "request_id"
+                ],
+                "properties": {
+                  "shift_id": {
+                    "type": "string",
+                    "example": "shift-day-001"
+                  },
+                  "device_time": {
+                    "type": "string",
+                    "format": "date-time",
+                    "example": "2026-11-01T12:00:00Z"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-break-start-001"
+                  }
+                }
+              },
+              "example": {
+                "shift_id": "shift-day-001",
+                "device_time": "2026-11-01T12:00:00Z",
+                "request_id": "req-break-start-001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Break started successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Break started successfully"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No active shift found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Break already in progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/attendance/break/end": {
+      "post": {
+        "tags": [
+          "Attendance"
+        ],
+        "summary": "End an employee shift break",
+        "description": "Ends the active break, calculates elapsed break seconds and minutes, and stores totals in the database. Idempotent via request_id.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "device_time",
+                  "request_id"
+                ],
+                "properties": {
+                  "shift_id": {
+                    "type": "string",
+                    "example": "shift-day-001"
+                  },
+                  "device_time": {
+                    "type": "string",
+                    "format": "date-time",
+                    "example": "2026-11-01T12:30:00Z"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-break-end-001"
+                  }
+                }
+              },
+              "example": {
+                "shift_id": "shift-day-001",
+                "device_time": "2026-11-01T12:30:00Z",
+                "request_id": "req-break-end-001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Break ended and duration calculated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Break ended and duration calculated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error or no active break",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {
@@ -7491,6 +7709,1310 @@
         }
       }
     },
+    "/timesheets/my": {
+      "get": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Get my weekly timesheet (Guard)",
+        "description": "Automatically builds or refreshes (if open) the authenticated guard's weekly timesheet from attendance, shift assignments, and approved leave records. Dates are plain YYYY-MM-DD and shift/check times are in the branch timezone.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "week_start",
+            "schema": {
+              "type": "string",
+              "example": "2026-11-23"
+            },
+            "description": "Any plain YYYY-MM-DD date within the target Monday-Sunday week (defaults to current week)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Guard's weekly timesheet with daily rows, corrections, and history",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "ts-uuid-001",
+                    "user_id": "user-guard-001",
+                    "branch_timezone": "Europe/London",
+                    "week_start": "2026-11-23",
+                    "week_end": "2026-11-29",
+                    "status": "open",
+                    "total_planned_hours": 40,
+                    "total_actual_hours": 39.5,
+                    "total_overtime_hours": 1.5,
+                    "total_leave_days": 0,
+                    "missing_checkout_count": 0,
+                    "system_checkout_count": 1,
+                    "days": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/my/submit": {
+      "post": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Submit my weekly timesheet for approval (Guard)",
+        "description": "Submits an open weekly timesheet for managerial review. Idempotent via request_id.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "week_start": {
+                    "type": "string",
+                    "example": "2026-11-23"
+                  },
+                  "note": {
+                    "type": "string",
+                    "example": "All shifts verified for week"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-ts-submit-001"
+                  }
+                }
+              },
+              "example": {
+                "week_start": "2026-11-23",
+                "note": "All shifts verified for week",
+                "request_id": "req-ts-submit-001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Timesheet submitted successfully",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "ts-uuid-001",
+                    "status": "submitted"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/my/corrections": {
+      "get": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "List my timesheet correction requests (Guard)",
+        "description": "Retrieves all correction requests submitted by the authenticated guard.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "pending",
+                "approved",
+                "rejected"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "week_start",
+            "schema": {
+              "type": "string",
+              "example": "2026-11-23"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "example": 1
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "example": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of the guard's correction requests",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "corrections": [
+                      {
+                        "id": "corr-uuid-001",
+                        "work_date": "2026-11-24",
+                        "requested_check_in": "08:00",
+                        "requested_check_out": "16:30",
+                        "reason": "Forgot to tap check-out at gate",
+                        "status": "pending"
+                      }
+                    ],
+                    "total": 1,
+                    "page": 1,
+                    "limit": 50
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/corrections": {
+      "post": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Request a timesheet correction for a day (Guard)",
+        "description": "Guard submits requested check-in/out times (HH:mm in branch timezone) and a mandatory reason. Never edits the original attendance record; approved corrections update only the timesheet. Blocked if timesheet is approved or locked.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "date",
+                  "requested_check_in",
+                  "requested_check_out",
+                  "reason"
+                ],
+                "properties": {
+                  "timesheet_id": {
+                    "type": "string"
+                  },
+                  "timesheet_day_id": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string",
+                    "example": "2026-11-24"
+                  },
+                  "requested_check_in": {
+                    "type": "string",
+                    "example": "08:00"
+                  },
+                  "requested_check_out": {
+                    "type": "string",
+                    "example": "16:30"
+                  },
+                  "requested_break_minutes": {
+                    "type": "integer",
+                    "example": 0
+                  },
+                  "requested_lunch_deduction_minutes": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "reason": {
+                    "type": "string",
+                    "example": "Phone battery died before clock-out at 16:30"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-corr-20261124-01"
+                  }
+                }
+              },
+              "example": {
+                "date": "2026-11-24",
+                "requested_check_in": "08:00",
+                "requested_check_out": "16:30",
+                "requested_break_minutes": 0,
+                "reason": "Phone battery died before clock-out at 16:30",
+                "request_id": "req-corr-20261124-01"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Correction request submitted",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "corr-uuid-001",
+                    "work_date": "2026-11-24",
+                    "requested_check_in": "08:00",
+                    "requested_check_out": "16:30",
+                    "status": "pending"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "List correction requests for management review (Manager)",
+        "description": "Lists guard correction requests filtered by status, branch, employee, or week.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "pending",
+                "approved",
+                "rejected"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "user_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "week_start",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of correction requests",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "corrections": [],
+                    "total": 0,
+                    "page": 1,
+                    "limit": 50
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets": {
+      "get": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "List weekly timesheets (Manager)",
+        "description": "Automatically builds/syncs open timesheets from attendance, rota, and leave for the chosen week, branch, and employee. Branch-scoped for branch managers.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "week_start",
+            "schema": {
+              "type": "string",
+              "example": "2026-11-23"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "user_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "open",
+                "submitted",
+                "approved",
+                "locked"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Weekly timesheets list with branch summary totals",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "week_start": "2026-11-23",
+                    "week_end": "2026-11-29",
+                    "timesheets": [],
+                    "summary": {
+                      "total_count": 5,
+                      "open_count": 2,
+                      "submitted_count": 1,
+                      "approved_count": 1,
+                      "locked_count": 1,
+                      "total_planned_hours": 200,
+                      "total_actual_hours": 196.5,
+                      "total_overtime_hours": 4.5,
+                      "total_leave_days": 1,
+                      "total_missing_checkouts": 1,
+                      "total_system_checkouts": 2
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/export": {
+      "get": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Export approved timesheets to CSV or Excel (Manager)",
+        "description": "Exports only approved and locked timesheets (hours only, never calculates pay) labelled \"Approved hours only, not final payroll\".",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx"
+              ],
+              "default": "xlsx"
+            }
+          },
+          {
+            "in": "query",
+            "name": "week_start",
+            "schema": {
+              "type": "string",
+              "example": "2026-11-23"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "user_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "timesheet_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV or Excel binary download containing approved hours only",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/bulk-approve": {
+      "post": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Bulk approve all eligible timesheets for a branch week (Manager)",
+        "description": "Syncs and approves all open/submitted timesheets without pending corrections for the given branch and week. Idempotent via request_id.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "branch_id",
+                  "week_start"
+                ],
+                "properties": {
+                  "branch_id": {
+                    "type": "string",
+                    "example": "branch-hq-001"
+                  },
+                  "week_start": {
+                    "type": "string",
+                    "example": "2026-11-23"
+                  },
+                  "note": {
+                    "type": "string",
+                    "example": "Branch week verified and approved"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-bulk-approve-001"
+                  }
+                }
+              },
+              "example": {
+                "branch_id": "branch-hq-001",
+                "week_start": "2026-11-23",
+                "note": "Branch week verified and approved",
+                "request_id": "req-bulk-approve-001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bulk approval summary",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "branch_id": "branch-hq-001",
+                    "week_start": "2026-11-23",
+                    "week_end": "2026-11-29",
+                    "approved_count": 4,
+                    "skipped_count": 1,
+                    "approved_ids": [
+                      "ts-1",
+                      "ts-2",
+                      "ts-3",
+                      "ts-4"
+                    ],
+                    "skipped": []
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/corrections/{id}/approve": {
+      "post": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Approve a timesheet correction request (Manager)",
+        "description": "Updates ONLY the timesheet day and weekly totals; never edits the original attendance record. Blocked if the parent timesheet is locked.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "manager_note": {
+                    "type": "string",
+                    "example": "Verified with site supervisor sign-off log"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-corr-approve-001"
+                  }
+                }
+              },
+              "example": {
+                "manager_note": "Verified with site supervisor sign-off log",
+                "request_id": "req-corr-approve-001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Correction approved and timesheet totals recalculated",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "corr-uuid-001",
+                    "status": "approved",
+                    "manager_note": "Verified with site supervisor sign-off log"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/corrections/{id}/reject": {
+      "post": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Reject a timesheet correction request (Manager)",
+        "description": "Rejects a pending correction request with a mandatory manager note. Blocked if the parent timesheet is locked.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "manager_note"
+                ],
+                "properties": {
+                  "manager_note": {
+                    "type": "string",
+                    "example": "Patrol logs show guard departed at 15:45"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-corr-reject-001"
+                  }
+                }
+              },
+              "example": {
+                "manager_note": "Patrol logs show guard departed at 15:45",
+                "request_id": "req-corr-reject-001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Correction rejected",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "corr-uuid-001",
+                    "status": "rejected",
+                    "manager_note": "Patrol logs show guard departed at 15:45"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/{id}": {
+      "get": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Get single timesheet with days, corrections, and history",
+        "description": "Returns full timesheet details. Guards may view their own timesheet; managers may view timesheets within their branch scope.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Detailed timesheet object",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "ts-uuid-001",
+                    "status": "approved",
+                    "week_start": "2026-11-23",
+                    "week_end": "2026-11-29",
+                    "days": [],
+                    "corrections": [],
+                    "history": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/{id}/history": {
+      "get": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Get immutable audit history for a timesheet",
+        "description": "Returns chronological history of every change (who, when, what, why).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Immutable history entries",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": [
+                    {
+                      "id": "hist-001",
+                      "action": "LOCKED",
+                      "actor_name": "RSG Operations Manager",
+                      "actor_role": "manager",
+                      "previous_status": "approved",
+                      "new_status": "locked",
+                      "summary": "Timesheet locked by RSG Operations Manager",
+                      "reason": "Finalized for weekly export",
+                      "created_at": "2026-11-30T10:00:00.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/{id}/submit": {
+      "post": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Submit an open timesheet",
+        "description": "Transitions an open timesheet to submitted status.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "example": "Submitting week hours"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-submit-001"
+                  }
+                }
+              },
+              "example": {
+                "note": "Submitting week hours",
+                "request_id": "req-submit-001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Timesheet submitted",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "ts-uuid-001",
+                    "status": "submitted"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/{id}/approve": {
+      "post": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Approve a timesheet (Manager)",
+        "description": "Approves an open or submitted timesheet once no pending corrections remain.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "example": "Hours verified against patrol logs"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-approve-001"
+                  }
+                }
+              },
+              "example": {
+                "note": "Hours verified against patrol logs",
+                "request_id": "req-approve-001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Timesheet approved",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "ts-uuid-001",
+                    "status": "approved"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/{id}/lock": {
+      "post": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Lock an approved timesheet (Manager)",
+        "description": "Locks an approved timesheet. Once locked, no edits or corrections can be applied unless unlocked with a reason.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "example": "Locked for weekly export"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-lock-001"
+                  }
+                }
+              },
+              "example": {
+                "note": "Locked for weekly export",
+                "request_id": "req-lock-001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Timesheet locked",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "ts-uuid-001",
+                    "status": "locked"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/timesheets/{id}/unlock": {
+      "post": {
+        "tags": [
+          "Timesheets"
+        ],
+        "summary": "Unlock a locked timesheet with reason (Manager)",
+        "description": "Unlocks a locked timesheet with a mandatory reason (recorded in immutable history), returning it to open status for review or corrections.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "example": "Guard provided late medical note for missed check-out"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-unlock-001"
+                  }
+                }
+              },
+              "example": {
+                "reason": "Guard provided late medical note for missed check-out",
+                "request_id": "req-unlock-001"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Timesheet unlocked and returned to open status",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "ts-uuid-001",
+                    "status": "open"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
     "/sos": {
       "post": {
         "tags": [
@@ -8103,6 +9625,1143 @@
           },
           "404": {
             "description": "SOS alert not found"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/payroll/settings": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "Get payroll settings and leave pay rules (Admin only)",
+        "description": "Returns the current payroll configuration (pay period, time zone, currency, overtime default, night/weekend/bank holiday premiums, daily pay generation time, query reopen window, blocking exceptions, and leave pay rules).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current payroll settings retrieved successfully",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "ps-uuid-001",
+                    "version": 1,
+                    "pay_frequency": "weekly",
+                    "week_start_day": "monday",
+                    "month_start_day": 1,
+                    "timezone": "Europe/London",
+                    "currency": "GBP",
+                    "daily_pay_generation_time": "06:00",
+                    "query_reopen_days": 7,
+                    "block_approval_with_open_queries": false,
+                    "overtime_mode": "after_scheduled_end",
+                    "default_overtime": {
+                      "type": "multiplier",
+                      "rate_pence": null,
+                      "multiplier": 1.5
+                    },
+                    "night_premium": {
+                      "enabled": true,
+                      "type": "multiplier",
+                      "rate_pence": null,
+                      "multiplier": 1.25,
+                      "window_start": "22:00",
+                      "window_end": "06:00"
+                    },
+                    "weekend_premium": {
+                      "enabled": true,
+                      "type": "fixed",
+                      "rate_pence": 1500,
+                      "multiplier": null,
+                      "days": [
+                        "saturday",
+                        "sunday"
+                      ]
+                    },
+                    "bank_holiday_premium": {
+                      "enabled": true,
+                      "type": "multiplier",
+                      "rate_pence": null,
+                      "multiplier": 2,
+                      "dates": [
+                        "2026-12-25",
+                        "2026-12-26"
+                      ]
+                    },
+                    "blocking_exception_types": [
+                      "missing_clock_out",
+                      "no_pay_rate"
+                    ],
+                    "leave_pay_rules": [
+                      {
+                        "id": "rule-1",
+                        "leave_type_id": "lt-annual",
+                        "leave_type_key": "annual",
+                        "leave_type_name": "Annual Leave",
+                        "is_paid": true
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "Update payroll settings (Admin only)",
+        "description": "Creates a new versioned payroll settings snapshot, optionally updates leave pay rules, enforces request_id idempotency, and writes an audit log entry. All money fields are integer pence.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "request_id",
+                  "default_overtime",
+                  "night_premium",
+                  "weekend_premium",
+                  "bank_holiday_premium"
+                ],
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-payroll-settings-20261203-001"
+                  },
+                  "pay_frequency": {
+                    "type": "string",
+                    "enum": [
+                      "weekly",
+                      "fortnightly",
+                      "monthly"
+                    ],
+                    "example": "weekly"
+                  },
+                  "week_start_day": {
+                    "type": "string",
+                    "enum": [
+                      "monday",
+                      "tuesday",
+                      "wednesday",
+                      "thursday",
+                      "friday",
+                      "saturday",
+                      "sunday"
+                    ],
+                    "example": "monday"
+                  },
+                  "month_start_day": {
+                    "type": "integer",
+                    "example": 1
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "example": "Europe/London"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "example": "GBP"
+                  },
+                  "daily_pay_generation_time": {
+                    "type": "string",
+                    "example": "06:00"
+                  },
+                  "query_reopen_days": {
+                    "type": "integer",
+                    "example": 7
+                  },
+                  "block_approval_with_open_queries": {
+                    "type": "boolean",
+                    "example": false
+                  },
+                  "overtime_mode": {
+                    "type": "string",
+                    "enum": [
+                      "after_scheduled_end"
+                    ],
+                    "example": "after_scheduled_end"
+                  },
+                  "default_overtime": {
+                    "type": "object",
+                    "example": {
+                      "type": "multiplier",
+                      "rate_pence": null,
+                      "multiplier": 1.5
+                    }
+                  },
+                  "night_premium": {
+                    "type": "object",
+                    "example": {
+                      "enabled": true,
+                      "type": "multiplier",
+                      "rate_pence": null,
+                      "multiplier": 1.25,
+                      "window_start": "22:00",
+                      "window_end": "06:00"
+                    }
+                  },
+                  "weekend_premium": {
+                    "type": "object",
+                    "example": {
+                      "enabled": true,
+                      "type": "fixed",
+                      "rate_pence": 1500,
+                      "multiplier": null,
+                      "days": [
+                        "saturday",
+                        "sunday"
+                      ]
+                    }
+                  },
+                  "bank_holiday_premium": {
+                    "type": "object",
+                    "example": {
+                      "enabled": true,
+                      "type": "multiplier",
+                      "rate_pence": null,
+                      "multiplier": 2,
+                      "dates": [
+                        "2026-12-25",
+                        "2026-12-26"
+                      ]
+                    }
+                  },
+                  "blocking_exception_types": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "example": [
+                      "missing_clock_out",
+                      "system_generated_clock_out",
+                      "no_pay_rate"
+                    ]
+                  },
+                  "leave_pay_rules": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "example": [
+                      {
+                        "leave_type_id": "lt-annual",
+                        "is_paid": true
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "example": "Updated winter bank holidays and night premium"
+                  }
+                }
+              },
+              "example": {
+                "request_id": "req-payroll-settings-20261203-001",
+                "pay_frequency": "weekly",
+                "week_start_day": "monday",
+                "month_start_day": 1,
+                "timezone": "Europe/London",
+                "currency": "GBP",
+                "daily_pay_generation_time": "06:00",
+                "query_reopen_days": 7,
+                "block_approval_with_open_queries": false,
+                "overtime_mode": "after_scheduled_end",
+                "default_overtime": {
+                  "type": "multiplier",
+                  "rate_pence": null,
+                  "multiplier": 1.5
+                },
+                "night_premium": {
+                  "enabled": true,
+                  "type": "multiplier",
+                  "rate_pence": null,
+                  "multiplier": 1.25,
+                  "window_start": "22:00",
+                  "window_end": "06:00"
+                },
+                "weekend_premium": {
+                  "enabled": true,
+                  "type": "fixed",
+                  "rate_pence": 1500,
+                  "multiplier": null,
+                  "days": [
+                    "saturday",
+                    "sunday"
+                  ]
+                },
+                "bank_holiday_premium": {
+                  "enabled": true,
+                  "type": "multiplier",
+                  "rate_pence": null,
+                  "multiplier": 2,
+                  "dates": [
+                    "2026-12-25",
+                    "2026-12-26"
+                  ]
+                },
+                "blocking_exception_types": [
+                  "missing_clock_out",
+                  "system_generated_clock_out",
+                  "no_pay_rate"
+                ],
+                "reason": "Configured Q4 premiums"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Payroll settings updated successfully",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "ps-uuid-002",
+                    "version": 2,
+                    "pay_frequency": "weekly",
+                    "week_start_day": "monday",
+                    "timezone": "Europe/London",
+                    "currency": "GBP"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/payroll/leave-pay-rules": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "List leave pay rules (Admin only)",
+        "description": "Lists paid/unpaid configuration flags for each leave type.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Leave pay rules list",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": [
+                    {
+                      "id": "rule-uuid-1",
+                      "leave_type_id": "lt-annual",
+                      "leave_type_key": "annual",
+                      "leave_type_name": "Annual Leave",
+                      "is_paid": true
+                    },
+                    {
+                      "id": "rule-uuid-2",
+                      "leave_type_id": "lt-unpaid",
+                      "leave_type_key": "unpaid",
+                      "leave_type_name": "Unpaid Leave",
+                      "is_paid": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "Update leave pay rules (Admin only)",
+        "description": "Sets the paid or unpaid flag for leave types. Requires request_id for idempotency and creates an audit log entry.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "request_id",
+                  "rules"
+                ],
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-leave-rules-001"
+                  },
+                  "rules": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "leave_type_id": {
+                          "type": "string"
+                        },
+                        "is_paid": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "example": [
+                      {
+                        "leave_type_id": "lt-annual",
+                        "is_paid": true
+                      },
+                      {
+                        "leave_type_id": "lt-unpaid",
+                        "is_paid": false
+                      }
+                    ]
+                  }
+                }
+              },
+              "example": {
+                "request_id": "req-leave-rules-001",
+                "rules": [
+                  {
+                    "leave_type_id": "lt-annual",
+                    "is_paid": true
+                  },
+                  {
+                    "leave_type_id": "lt-unpaid",
+                    "is_paid": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Leave pay rules updated",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": [
+                    {
+                      "id": "rule-uuid-1",
+                      "leave_type_id": "lt-annual",
+                      "leave_type_key": "annual",
+                      "leave_type_name": "Annual Leave",
+                      "is_paid": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/payroll/rates": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "List employees with active rate cards and missing-rate flags (Admin only)",
+        "description": "Lists employees with their current active hourly rate (in pence), optional overtime override, active branch overrides, upcoming scheduled rate, and has_rate boolean.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by employee name, email, or position"
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by assigned branch ID"
+          },
+          {
+            "in": "query",
+            "name": "missing_rate_only",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "Return only employees who currently have no rate card"
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "schema": {
+              "type": "string",
+              "example": "2026-12-03"
+            },
+            "description": "Plain YYYY-MM-DD date used to evaluate active rate cards (defaults to today in company timezone)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Employee rate cards list retrieved successfully",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "as_of": "2026-12-03",
+                    "missing_rate_count": 1,
+                    "employees": [
+                      {
+                        "user_id": "user-guard-001",
+                        "name": "Ravi Patel",
+                        "email": "ravi@region.com",
+                        "role": "employee",
+                        "status": "active",
+                        "branch_id": "branch-1",
+                        "branch_name": "London HQ",
+                        "has_rate": true,
+                        "current_rate": {
+                          "id": "rate-uuid-001",
+                          "hourly_rate_pence": 1200,
+                          "overtime_type": "fixed",
+                          "overtime_rate_pence": 1800,
+                          "overtime_multiplier": null,
+                          "effective_from": "2026-12-01",
+                          "effective_to": null,
+                          "reason": "Annual pay review"
+                        },
+                        "active_branch_overrides": [],
+                        "upcoming_rate": null,
+                        "history_count": 1
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "Create a new employee rate card row (Admin only)",
+        "description": "Appends a new employee hourly rate (and optional overtime override) effective from a YYYY-MM-DD date with a mandatory reason. Never overwrites existing rate history. Money is stored in integer pence.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "request_id",
+                  "user_id",
+                  "hourly_rate_pence",
+                  "effective_from",
+                  "reason"
+                ],
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-rate-ravi-001"
+                  },
+                  "user_id": {
+                    "type": "string",
+                    "example": "user-guard-001"
+                  },
+                  "hourly_rate_pence": {
+                    "type": "integer",
+                    "example": 1200
+                  },
+                  "overtime_type": {
+                    "type": "string",
+                    "nullable": true,
+                    "enum": [
+                      "fixed",
+                      "multiplier"
+                    ],
+                    "example": "fixed"
+                  },
+                  "overtime_rate_pence": {
+                    "type": "integer",
+                    "nullable": true,
+                    "example": 1800
+                  },
+                  "overtime_multiplier": {
+                    "type": "number",
+                    "nullable": true,
+                    "example": null
+                  },
+                  "effective_from": {
+                    "type": "string",
+                    "example": "2026-12-01"
+                  },
+                  "effective_to": {
+                    "type": "string",
+                    "nullable": true,
+                    "example": null
+                  },
+                  "reason": {
+                    "type": "string",
+                    "example": "Initial SIA Door Supervisor pay rate"
+                  }
+                }
+              },
+              "example": {
+                "request_id": "req-rate-ravi-001",
+                "user_id": "user-guard-001",
+                "hourly_rate_pence": 1200,
+                "overtime_type": "fixed",
+                "overtime_rate_pence": 1800,
+                "overtime_multiplier": null,
+                "effective_from": "2026-12-01",
+                "effective_to": null,
+                "reason": "Initial SIA Door Supervisor pay rate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Employee rate card row created (history preserved)",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "rate-uuid-001",
+                    "user_id": "user-guard-001",
+                    "hourly_rate_pence": 1200,
+                    "overtime_type": "fixed",
+                    "overtime_rate_pence": 1800,
+                    "overtime_multiplier": null,
+                    "effective_from": "2026-12-01",
+                    "effective_to": null,
+                    "reason": "Initial SIA Door Supervisor pay rate",
+                    "request_id": "req-rate-ravi-001"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/payroll/rates/{userId}/history": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "Get full immutable rate card history for an employee (Admin only)",
+        "description": "Returns all historical, active, and upcoming rate cards and employee+branch overrides for the specified employee.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Employee user ID"
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "schema": {
+              "type": "string",
+              "example": "2026-12-03"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Employee rate history retrieved successfully",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "user": {
+                      "id": "user-guard-001",
+                      "name": "Ravi Patel",
+                      "email": "ravi@region.com"
+                    },
+                    "as_of": "2026-12-03",
+                    "current_rate": {
+                      "id": "rate-uuid-002",
+                      "hourly_rate_pence": 1350,
+                      "effective_from": "2026-12-01",
+                      "status": "active",
+                      "reason": "Annual review"
+                    },
+                    "employee_rates": [
+                      {
+                        "id": "rate-uuid-002",
+                        "hourly_rate_pence": 1350,
+                        "effective_from": "2026-12-01",
+                        "computed_effective_to": null,
+                        "status": "active",
+                        "reason": "Annual review"
+                      },
+                      {
+                        "id": "rate-uuid-001",
+                        "hourly_rate_pence": 1200,
+                        "effective_from": "2026-10-01",
+                        "computed_effective_to": "2026-11-30",
+                        "status": "superseded",
+                        "reason": "Initial rate"
+                      }
+                    ],
+                    "branch_overrides": []
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/payroll/branch-rates": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "List branch rate overrides (Admin only)",
+        "description": "Lists branch-wide and employee+branch rate overrides with effective dates and history status.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "branch_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "user_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "schema": {
+              "type": "string",
+              "example": "2026-12-03"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Branch rate overrides retrieved successfully",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "as_of": "2026-12-03",
+                    "branch_rates": [
+                      {
+                        "id": "br-uuid-001",
+                        "branch_id": "branch-1",
+                        "branch_name": "London HQ",
+                        "user_id": null,
+                        "hourly_rate_pence": null,
+                        "overtime_type": "multiplier",
+                        "overtime_rate_pence": null,
+                        "overtime_multiplier": 1.75,
+                        "effective_from": "2026-12-01",
+                        "status": "active",
+                        "reason": "Central London site overtime enhancement"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "Create a branch or employee+branch rate override (Admin only)",
+        "description": "Appends an immutable branch rate override (branch-wide overtime override when user_id is null, or employee+branch hourly/overtime override when user_id is set).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "request_id",
+                  "branch_id",
+                  "effective_from",
+                  "reason"
+                ],
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "example": "req-branch-rate-001"
+                  },
+                  "branch_id": {
+                    "type": "string",
+                    "example": "branch-1"
+                  },
+                  "user_id": {
+                    "type": "string",
+                    "nullable": true,
+                    "example": "user-guard-001"
+                  },
+                  "hourly_rate_pence": {
+                    "type": "integer",
+                    "nullable": true,
+                    "example": 1400
+                  },
+                  "overtime_type": {
+                    "type": "string",
+                    "nullable": true,
+                    "enum": [
+                      "fixed",
+                      "multiplier"
+                    ],
+                    "example": "multiplier"
+                  },
+                  "overtime_rate_pence": {
+                    "type": "integer",
+                    "nullable": true,
+                    "example": null
+                  },
+                  "overtime_multiplier": {
+                    "type": "number",
+                    "nullable": true,
+                    "example": 1.75
+                  },
+                  "effective_from": {
+                    "type": "string",
+                    "example": "2026-12-01"
+                  },
+                  "effective_to": {
+                    "type": "string",
+                    "nullable": true,
+                    "example": null
+                  },
+                  "reason": {
+                    "type": "string",
+                    "example": "High-security site uplift"
+                  }
+                }
+              },
+              "example": {
+                "request_id": "req-branch-rate-001",
+                "branch_id": "branch-1",
+                "user_id": "user-guard-001",
+                "hourly_rate_pence": 1400,
+                "overtime_type": "multiplier",
+                "overtime_rate_pence": null,
+                "overtime_multiplier": 1.75,
+                "effective_from": "2026-12-01",
+                "effective_to": null,
+                "reason": "High-security site uplift"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Branch rate override created successfully",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "id": "br-uuid-001",
+                    "branch_id": "branch-1",
+                    "user_id": "user-guard-001",
+                    "hourly_rate_pence": 1400,
+                    "overtime_type": "multiplier",
+                    "overtime_multiplier": 1.75,
+                    "effective_from": "2026-12-01",
+                    "reason": "High-security site uplift"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/payroll/calculate/dry-run": {
+      "post": {
+        "tags": [
+          "Payroll"
+        ],
+        "summary": "Run a read-only dry-run payroll calculation (Admin only)",
+        "description": "Collects attendance, shift, assignment, rate, settings, and approved leave inputs via the read-only data loader and runs the pure payroll calculation engine. Saves nothing to the database.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "from_date",
+                  "to_date"
+                ],
+                "properties": {
+                  "from_date": {
+                    "type": "string",
+                    "example": "2026-11-30"
+                  },
+                  "to_date": {
+                    "type": "string",
+                    "example": "2026-12-06"
+                  },
+                  "user_id": {
+                    "type": "string",
+                    "example": "user-guard-001"
+                  },
+                  "branch_id": {
+                    "type": "string",
+                    "example": "branch-1"
+                  }
+                }
+              },
+              "example": {
+                "from_date": "2026-11-30",
+                "to_date": "2026-12-06",
+                "branch_id": "branch-1"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Dry-run payroll calculation result (nothing persisted)",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "dry_run": true,
+                    "from_date": "2026-11-30",
+                    "to_date": "2026-12-06",
+                    "currency": "GBP",
+                    "input_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                    "warnings": [],
+                    "guards": [],
+                    "totals": {
+                      "guard_count": 1,
+                      "day_count": 7,
+                      "total_paid_minutes": 2170,
+                      "total_gross_pence": 42900,
+                      "exception_count": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "description": "Unprocessable Entity - Missing required source data (for example Leave planned_minutes)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "example": {
+                  "error": {
+                    "code": "LEAVE_PLANNED_MINUTES_MISSING",
+                    "message": "Approved leave request does not contain planned_minutes from the Leave plugin."
+                  }
+                }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
@@ -10025,6 +12684,129 @@
         }
       }
     },
+    "/leave/available-guards": {
+      "get": {
+        "tags": [
+          "Leave Management"
+        ],
+        "summary": "List guards without shifts on a given date (Manager)",
+        "description": "Returns active guards who do not have any scheduled shift assignment and are not on approved leave on the specified date.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "2026-11-26"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exclude_user_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of available guards without shifts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "List of available guards without shifts"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/leave/clash-check": {
+      "get": {
+        "tags": [
+          "Leave Management"
+        ],
+        "summary": "Check clashing shifts for a guard over a date range (Manager)",
+        "description": "Returns any shift assignments that clash with the specified date range for a guard.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start_date",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end_date",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of clashing shifts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "List of clashing shifts"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
     "/leave/requests/{id}": {
       "get": {
         "tags": [
@@ -10104,11 +12886,32 @@
                 "properties": {
                   "manager_note": {
                     "type": "string"
+                  },
+                  "replacements": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "assignment_id": {
+                          "type": "string"
+                        },
+                        "shift_id": {
+                          "type": "string"
+                        },
+                        "date": {
+                          "type": "string"
+                        },
+                        "replacement_user_id": {
+                          "type": "string"
+                        }
+                      }
+                    }
                   }
                 }
               },
               "example": {
-                "manager_note": "sample_string"
+                "manager_note": "sample_string",
+                "replacements": {}
               }
             }
           }
@@ -11865,7 +14668,7 @@
           "Client Portal"
         ],
         "summary": "Client executive dashboard",
-        "description": "Returns operational overview including guards on duty, hours delivered, patrol completion %, and open exceptions.",
+        "description": "Returns operational overview including live guards on duty (from attendance), approved hours delivered (strictly from approved or locked timesheets), separate pending_approval_hours (unapproved shifts/timesheets), branch_totals, branch_daily_hours, patrol completion %, and open exceptions. Omits all pay rates, correction reasons, leave/sick details, phone numbers, IDs, and licence details.\n",
         "security": [
           {
             "bearerAuth": []
@@ -11937,7 +14740,7 @@
           "Client Portal"
         ],
         "summary": "Attendance summary for client's branches",
-        "description": "Returns shift attendance logs. Scoped strictly to client's branches. Omits all pay rates and sensitive guard credentials.",
+        "description": "Returns approved shift delivery items (strictly from approved or locked timesheets), approved_hours, separate pending_approval_hours, branch_totals, and branch_daily_summary. Scoped strictly to client's branches (403 for another client's branch). Omits all pay rates, correction reasons, leave/sick details, phone numbers, IDs, and licence details.\n",
         "security": [
           {
             "bearerAuth": []
@@ -11971,7 +14774,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Attendance logs and total delivered hours",
+            "description": "Approved attendance summary, pending approval hours, and branch/day breakdown",
             "content": {
               "application/json": {
                 "schema": {
@@ -11979,7 +14782,7 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "Attendance logs and total delivered hours"
+                  "message": "Approved attendance summary, pending approval hours, and branch/day breakdown"
                 }
               }
             }
@@ -12085,6 +14888,26 @@
           {
             "in": "query",
             "name": "branch_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "critical"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
             "schema": {
               "type": "string"
             }
@@ -12221,7 +15044,7 @@
           "Client Portal"
         ],
         "summary": "Download executive monthly report (PDF or Excel)",
-        "description": "Generates monthly report for client branches. Saves access log.",
+        "description": "Generates executive monthly report for client branches using approved or locked timesheet hours only (labeled \"Approved hours only\"). Saves access log. Omits all pay rates, correction reasons, leave/sick details, phone numbers, IDs, and licence details.\n",
         "security": [
           {
             "bearerAuth": []
@@ -12251,7 +15074,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Report file stream (PDF or XLSX)",
+            "description": "Report file stream (PDF or XLSX, Approved hours only)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12259,7 +15082,7 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "Report file stream (PDF or XLSX)"
+                  "message": "Report file stream (PDF or XLSX, Approved hours only)"
                 }
               }
             }

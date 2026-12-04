@@ -192,6 +192,7 @@ export class AuthService {
         licence_number: user.licence_number ?? null,
         licence_expiry_date: user.licence_expiry_date ?? null,
         brp_expiry_date: user.brp_expiry_date ?? null,
+        break_minutes: user.break_minutes ?? null,
         branch: user.branch ?? null,
       },
     };

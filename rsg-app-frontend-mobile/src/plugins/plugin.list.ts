@@ -5,6 +5,7 @@ import { incidentsPlugin } from './incidents';
 import { occurrenceBookPlugin } from './occurrence-book';
 import { leavePlugin } from './leave';
 import { notificationsPlugin } from './notifications';
+import { permissionsPlugin } from './permissions';
 
 /**
  * ============================================================================
@@ -22,4 +23,5 @@ export const plugins: MobilePlugin[] = [
   occurrenceBookPlugin,
   leavePlugin,
   notificationsPlugin,
+  permissionsPlugin,
 ];

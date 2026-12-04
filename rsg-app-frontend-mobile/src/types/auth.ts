@@ -10,6 +10,7 @@ export interface User {
   managerial_access?: boolean;
   hourly_rate?: number;
   monthly_hours?: number;
+  break_minutes?: number | null;
   id_number?: string | null;
   photo_url?: string | null;
   position?: string | null;

@@ -6,6 +6,8 @@ import { clientPortalPlugin } from './client-portal';
 import { occurrenceBookPlugin } from './occurrence-book';
 import { leavePlugin } from './leave';
 import { timesheetsPlugin } from './timesheets';
+import { payrollPlugin } from './payroll';
+import { permissionsPlugin } from './permissions';
 
 /**
  * ============================================================================
@@ -24,4 +26,6 @@ export const plugins: BackendPlugin[] = [
   occurrenceBookPlugin,
   leavePlugin,
   timesheetsPlugin,
+  payrollPlugin,
+  permissionsPlugin,
 ];

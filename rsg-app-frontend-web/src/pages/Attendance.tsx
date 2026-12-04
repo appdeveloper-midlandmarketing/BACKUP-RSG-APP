@@ -308,14 +308,22 @@ export const Attendance: React.FC = () => {
     {
       key: 'payroll',
       header: 'Duration & Rules',
-      render: (row) => (
-        <div style={{ fontSize: '12px' }}>
-          <div><strong>{row.hours_worked ? `${row.hours_worked}h` : '-'}</strong> worked</div>
-          <div style={{ color: 'var(--color-text-muted)' }}>
-            OT: {row.overtime_hours ? `${row.overtime_hours}h` : '0h'} • Lunch: {row.lunch_deduction || 0}m • Break: {row.break_minutes || 0}m
+      render: (row) => {
+        const allowedBreak = row.user?.break_minutes;
+        const usedBreak = row.break_minutes || 0;
+        const breakExceeded = allowedBreak != null && usedBreak > allowedBreak;
+        return (
+          <div style={{ fontSize: '12px' }}>
+            <div><strong>{row.hours_worked ? `${row.hours_worked}h` : '-'}</strong> worked</div>
+            <div style={{ color: 'var(--color-text-muted)' }}>
+              OT: {row.overtime_hours ? `${row.overtime_hours}h` : '0h'} • Lunch: {row.lunch_deduction || 0}m •{' '}
+              <span style={breakExceeded ? { color: 'var(--color-warning)', fontWeight: 700 } : undefined}>
+                Break: {usedBreak}m{allowedBreak != null ? `/${allowedBreak}m` : ''}
+              </span>
+            </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       key: 'status',
@@ -416,9 +424,38 @@ export const Attendance: React.FC = () => {
     },
   ];
 
+  const exceededBreakRecords = attendanceList.filter(
+    (r: any) => r.user?.break_minutes != null && (r.break_minutes || 0) > r.user.break_minutes
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <ErrorBanner message={queryError ? (queryError as any).message : null} />
+      {exceededBreakRecords.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            padding: '12px 16px',
+            backgroundColor: 'var(--color-warning-bg)',
+            border: '1px solid var(--color-warning)',
+            borderRadius: 'var(--radius-md)',
+            color: 'var(--color-warning)',
+          }}
+        >
+          <AlertCircle size={18} style={{ flexShrink: 0 }} />
+          <div style={{ fontSize: '13px', fontWeight: 600 }}>
+            Break Time Warning: {exceededBreakRecords.length} attendance record
+            {exceededBreakRecords.length > 1 ? 's' : ''} exceeded the employee&apos;s allowed break time (
+            {exceededBreakRecords
+              .slice(0, 3)
+              .map((r: any) => `${r.user?.name || 'Officer'}: ${r.break_minutes || 0}m/${r.user?.break_minutes}m`)
+              .join(', ')}
+            {exceededBreakRecords.length > 3 ? ` +${exceededBreakRecords.length - 3} more` : ''}).
+          </div>
+        </div>
+      )}
       {/* Header */}
       <div
         style={{
