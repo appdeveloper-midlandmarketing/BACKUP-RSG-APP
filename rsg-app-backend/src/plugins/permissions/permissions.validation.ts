@@ -30,9 +30,13 @@ export const adminRejectPermissionSchema = z.object({
   admin_note: z.string().trim().min(2, 'Rejection reason is required').max(1000),
 });
 
+export const adminResolvePermissionSchema = z.object({
+  admin_note: z.string().max(1000).optional().nullable(),
+});
+
 export const listPermissionsQuerySchema = z.object({
   status: z
-    .enum(['all', 'pending_guard', 'needs_admin', 'assigned', 'rejected', 'cancelled'])
+    .enum(['all', 'pending_guard', 'needs_admin', 'assigned', 'resolved', 'rejected', 'cancelled'])
     .optional(),
   branch_id: z.string().optional(),
   permission_date: z.string().regex(dateRegex).optional(),

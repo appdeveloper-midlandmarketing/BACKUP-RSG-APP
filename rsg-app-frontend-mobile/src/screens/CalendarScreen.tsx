@@ -26,6 +26,11 @@ import { api } from '../services/api';
 import { RotaItem } from '../types/shift';
 import { AttendanceRecord } from '../types/attendance';
 import { leaveApi, LeaveDayEntry } from '../plugins/leave';
+import {
+  permissionsApi,
+  RequestPermissionModal,
+  type PermissionRequest,
+} from '../plugins/permissions';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = [
@@ -83,13 +88,17 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
   const [rotaItems, setRotaItems] = useState<RotaItem[]>([]);
   const [leaveDays, setLeaveDays] = useState<LeaveDayEntry[]>([]);
   const [attendanceList, setAttendanceList] = useState<AttendanceRecord[]>([]);
+  const [incomingPermissions, setIncomingPermissions] = useState<PermissionRequest[]>([]);
+  const [myPermissions, setMyPermissions] = useState<PermissionRequest[]>([]);
+  const [permModalVisible, setPermModalVisible] = useState<boolean>(false);
+  const [actingPermId, setActingPermId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
   const loadCalendarData = useCallback(async () => {
     setServerError(null);
     try {
-      const [rotaRes, attendance] = await Promise.all([
+      const [rotaRes, attendance, incPerms, ownPerms] = await Promise.all([
         leaveApi.getMyRotaWithLeave().catch(async () => {
           const rota = await api.getMyRota().catch(() => []);
           return { rota, leave_days: [] };
@@ -97,10 +106,14 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
         api
           .getMyAttendance({ userId: user?.id, limit: 100 })
           .catch(() => [] as AttendanceRecord[]),
+        permissionsApi.getIncomingRequests().catch(() => [] as PermissionRequest[]),
+        permissionsApi.getMyRequests().catch(() => [] as PermissionRequest[]),
       ]);
       setRotaItems(rotaRes.rota || []);
       setLeaveDays(rotaRes.leave_days || []);
       setAttendanceList(attendance);
+      setIncomingPermissions(incPerms);
+      setMyPermissions(ownPerms);
     } catch (err: any) {
       setServerError(err.message || 'Unable to refresh calendar data.');
     }
@@ -196,6 +209,50 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
     [leaveDays, selectedDate]
   );
 
+  const selectedIncomingPerms = useMemo(
+    () =>
+      incomingPermissions.filter(
+        (p) =>
+          p.permission_date === selectedDate ||
+          (p.status === 'pending_guard' && p.my_response_status === 'pending')
+      ),
+    [incomingPermissions, selectedDate]
+  );
+
+  const selectedMyPerms = useMemo(
+    () => myPermissions.filter((p) => p.permission_date === selectedDate),
+    [myPermissions, selectedDate]
+  );
+
+  const pendingIncomingCount = useMemo(
+    () =>
+      incomingPermissions.filter(
+        (p) => p.status === 'pending_guard' && p.my_response_status === 'pending'
+      ).length,
+    [incomingPermissions]
+  );
+
+  const handlePermissionRespond = async (
+    item: PermissionRequest,
+    action: 'accept' | 'decline'
+  ) => {
+    setActingPermId(item.id);
+    try {
+      await permissionsApi.respondToRequest(item.id, action);
+      await loadCalendarData();
+      Alert.alert(
+        action === 'accept' ? 'Overtime Assigned' : 'Declined',
+        action === 'accept'
+          ? `You are assigned to cover ${item.guard_name} (${item.start_time}–${item.end_time}) as overtime.`
+          : 'Your response was recorded. If all guards decline, Admin will resolve it.'
+      );
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Action failed');
+    } finally {
+      setActingPermId(null);
+    }
+  };
+
   const getStatusBadgeVariant = (status?: string) => {
     switch (status) {
       case 'present':
@@ -235,7 +292,18 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
           </Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Permissions')}
+            style={styles.overtimeHeaderBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Overtime and Permissions"
+            activeOpacity={0.85}
+          >
+            <MaterialCommunityIcons name="clock-plus-outline" size={17} color={theme.colors.textOnPrimary} style={{ marginRight: 5 }} />
+            <Text style={styles.myLeavesHeaderBtnText}>
+              Overtime{pendingIncomingCount > 0 ? ` (${pendingIncomingCount})` : ''}
+            </Text>
+          </TouchableOpacity>
           <TouchableOpacity
             onPress={() => navigation.navigate('MyLeaves')}
             style={styles.myLeavesHeaderBtn}
@@ -554,6 +622,116 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
             </Card>
           ))
         )}
+
+        {/* Overtime & Permission Request Section */}
+        <Card style={styles.detailCard}>
+          <View style={styles.otSectionHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.detailTitle}>Overtime & Permission Requests</Text>
+              <Text style={styles.detailSub}>
+                Ask a same-branch guard to cover your hours as overtime
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setPermModalVisible(true)}
+              style={styles.requestOtBtn}
+              activeOpacity={0.85}
+            >
+              <MaterialCommunityIcons name="plus" size={16} color={theme.colors.textOnPrimary} />
+              <Text style={styles.requestOtBtnText}>Request OT</Text>
+            </TouchableOpacity>
+          </View>
+
+          {selectedIncomingPerms.map((p) => {
+            const canAct = p.status === 'pending_guard' && p.my_response_status === 'pending';
+            return (
+              <View key={`inc-${p.id}`} style={styles.otItemBox}>
+                <View style={styles.detailTopRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.otItemTitle}>
+                      Cover Request: {p.guard_name}
+                    </Text>
+                    <Text style={styles.detailSub}>
+                      {p.permission_date} • {p.start_time}–{p.end_time} ({p.hours}h)
+                      {p.shift_name ? ` • ${p.shift_name}` : ''}
+                    </Text>
+                  </View>
+                  <Badge
+                    label={canAct ? 'Overtime Offer' : p.status.replace('_', ' ')}
+                    variant={canAct ? 'warning' : 'neutral'}
+                  />
+                </View>
+                <Text style={styles.otReasonText}>Reason: {p.reason}</Text>
+                {canAct && (
+                  <View style={styles.otActionsRow}>
+                    <TouchableOpacity
+                      style={styles.otDeclineBtn}
+                      disabled={actingPermId === p.id}
+                      onPress={() => handlePermissionRespond(p, 'decline')}
+                    >
+                      <Text style={styles.otDeclineText}>Reject</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.otAcceptBtn}
+                      disabled={actingPermId === p.id}
+                      onPress={() => handlePermissionRespond(p, 'accept')}
+                    >
+                      {actingPermId === p.id ? (
+                        <ActivityIndicator size="small" color={theme.colors.textOnPrimary} />
+                      ) : (
+                        <Text style={styles.otAcceptText}>Accept (Overtime)</Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            );
+          })}
+
+          {selectedMyPerms.map((p) => (
+            <View key={`my-${p.id}`} style={styles.otItemBox}>
+              <View style={styles.detailTopRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.otItemTitle}>
+                    My {p.duration_type === 'half_day' ? 'Half Day' : `${p.hours}h`} Request
+                  </Text>
+                  <Text style={styles.detailSub}>
+                    {p.start_time}–{p.end_time} • {p.request_number}
+                  </Text>
+                </View>
+                <Badge
+                  label={
+                    p.status === 'assigned'
+                      ? 'Covered'
+                      : p.status === 'needs_admin'
+                      ? 'Sent to Admin'
+                      : p.status === 'resolved'
+                      ? 'Resolved'
+                      : p.status.replace('_', ' ')
+                  }
+                  variant={
+                    p.status === 'assigned' || p.status === 'resolved'
+                      ? 'success'
+                      : p.status === 'needs_admin'
+                      ? 'danger'
+                      : 'warning'
+                  }
+                />
+              </View>
+              {p.assigned_guard_name && (
+                <Text style={styles.otCoveredText}>
+                  Covered by: {p.assigned_guard_name}
+                </Text>
+              )}
+            </View>
+          ))}
+
+          {selectedIncomingPerms.length === 0 && selectedMyPerms.length === 0 && (
+            <Text style={styles.otEmptyText}>
+              No overtime or permission requests for {selectedDate}. Tap "Request OT" to ask a branch guard.
+            </Text>
+          )}
+        </Card>
             </>
           );
 
@@ -574,6 +752,13 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
           );
         })()}
       </ScrollView>
+
+      <RequestPermissionModal
+        visible={permModalVisible}
+        defaultDate={selectedDate}
+        onClose={() => setPermModalVisible(false)}
+        onSubmitted={loadCalendarData}
+      />
     </SafeAreaView>
   );
 };
@@ -1084,5 +1269,90 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 14,
     fontWeight: '700',
+  },
+  overtimeHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.ink,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  otSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 10,
+  },
+  requestOtBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  requestOtBtnText: {
+    color: theme.colors.textOnPrimary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  otItemBox: {
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+    paddingTop: 10,
+    marginTop: 8,
+    gap: 6,
+  },
+  otItemTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: theme.colors.text,
+  },
+  otReasonText: {
+    fontSize: 12,
+    color: theme.colors.textMuted,
+  },
+  otActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+  },
+  otDeclineBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    alignItems: 'center',
+    backgroundColor: theme.colors.backgroundDarker,
+  },
+  otDeclineText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.text,
+  },
+  otAcceptBtn: {
+    flex: 1.4,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+    backgroundColor: theme.colors.primary,
+  },
+  otAcceptText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.textOnPrimary,
+  },
+  otCoveredText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.success,
+  },
+  otEmptyText: {
+    fontSize: 12,
+    color: theme.colors.textDim,
+    marginTop: 2,
   },
 });

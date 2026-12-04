@@ -143,6 +143,19 @@ export const Shifts: React.FC = () => {
   });
   const allActiveEmployees = employeesData?.items ?? [];
 
+  // Fetch permission / overtime cover requests for weekly roster cells
+  const { data: permissionsList = [] } = useQuery({
+    queryKey: ['rosterPermissions'],
+    queryFn: async () => {
+      try {
+        const res = await apiFetch<{ requests: any[] }>('/permissions/requests?limit=200');
+        return Array.isArray(res?.requests) ? res.requests : [];
+      } catch {
+        return [];
+      }
+    },
+  });
+
   // Fetch approved leave calendar entries for the Assign Shift modal date range
   const { data: assignLeaveCalendar = [] } = useQuery({
     queryKey: ['assignShiftLeaveCalendar', !!assignModalShift, startDate, endDate],
@@ -987,6 +1000,23 @@ export const Shifts: React.FC = () => {
                         const activeAssignments = (shift.shift_assignments || []).filter((a: any) =>
                           isAssignmentActiveOnDate(a, dStr, dayOfWeek)
                         );
+                        const cellPermissions = (permissionsList as any[]).filter(
+                          (p) =>
+                            p.permission_date === dStr &&
+                            p.status !== 'cancelled' &&
+                            p.status !== 'rejected' &&
+                            (p.shift_id === shift.id ||
+                              (!p.shift_id &&
+                                p.branch_id === shift.branch_id &&
+                                activeAssignments.some((a: any) => a.user_id === p.user_id)))
+                        );
+                        const cellOvertimeCovers = (permissionsList as any[]).filter(
+                          (p) =>
+                            p.permission_date === dStr &&
+                            p.status === 'assigned' &&
+                            p.shift_id !== shift.id &&
+                            activeAssignments.some((a: any) => a.user_id === p.assigned_guard_id)
+                        );
 
                         return (
                           <td
@@ -1088,6 +1118,83 @@ export const Shifts: React.FC = () => {
                                       }}
                                     >
                                       {shift.start_time} - {shift.end_time}
+                                    </div>
+                                  </div>
+                                ))}
+                                {cellPermissions.map((p: any) => {
+                                  const isAssigned = p.status === 'assigned';
+                                  const isNeedsAdmin = p.status === 'needs_admin';
+                                  const isResolved = p.status === 'resolved';
+                                  const badgeColor = isAssigned
+                                    ? 'var(--color-success)'
+                                    : isNeedsAdmin
+                                    ? 'var(--color-danger)'
+                                    : isResolved
+                                    ? 'var(--color-info)'
+                                    : 'var(--color-warning)';
+                                  const badgeBg = isAssigned
+                                    ? 'var(--color-success-bg)'
+                                    : isNeedsAdmin
+                                    ? 'var(--color-danger-bg)'
+                                    : isResolved
+                                    ? 'var(--color-info-bg)'
+                                    : 'var(--color-warning-bg)';
+                                  return (
+                                    <div
+                                      key={`perm-${p.id}`}
+                                      onClick={() => navigate('/permissions')}
+                                      title={`Permission (${p.request_number}): ${p.reason}`}
+                                      style={{
+                                        backgroundColor: badgeBg,
+                                        border: `1px solid ${badgeColor}`,
+                                        borderRadius: 'var(--radius-sm)',
+                                        padding: '4px 6px',
+                                        fontSize: '10px',
+                                        color: badgeColor,
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                        lineHeight: 1.35,
+                                      }}
+                                    >
+                                      <div>
+                                        Perm {p.start_time}-{p.end_time} ({p.hours}h)
+                                      </div>
+                                      <div style={{ color: 'var(--color-text)' }}>
+                                        {isAssigned
+                                          ? `Cover: ${p.assigned_guard_name || 'Assigned'}${
+                                              p.assignment_source === 'guard_accepted' ? ' (OT)' : ''
+                                            }`
+                                          : isNeedsAdmin
+                                          ? 'Needs Admin Assign'
+                                          : isResolved
+                                          ? 'Resolved by Admin'
+                                          : 'Awaiting Guard'}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                                {cellOvertimeCovers.map((p: any) => (
+                                  <div
+                                    key={`ot-${p.id}`}
+                                    onClick={() => navigate('/permissions')}
+                                    title={`Overtime cover for ${p.guard_name} (${p.request_number})`}
+                                    style={{
+                                      backgroundColor: 'var(--color-success-bg)',
+                                      border: '1px solid var(--color-success)',
+                                      borderRadius: 'var(--radius-sm)',
+                                      padding: '4px 6px',
+                                      fontSize: '10px',
+                                      color: 'var(--color-success)',
+                                      fontWeight: 600,
+                                      cursor: 'pointer',
+                                      lineHeight: 1.35,
+                                    }}
+                                  >
+                                    <div>
+                                      OT Cover {p.start_time}-{p.end_time}
+                                    </div>
+                                    <div style={{ color: 'var(--color-text)' }}>
+                                      For: {p.guard_name}
                                     </div>
                                   </div>
                                 ))}

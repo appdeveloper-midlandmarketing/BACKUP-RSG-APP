@@ -219,6 +219,26 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
           </TouchableOpacity>
         </View>
 
+        {/* Permission / Overtime Cover Option */}
+        <TouchableOpacity
+          onPress={() => navigation.navigate('Permissions')}
+          style={[styles.leaveBanner, { marginTop: -4 }]}
+          activeOpacity={0.85}
+        >
+          <View style={[styles.leaveBannerIconBox, { backgroundColor: theme.colors.ink }]}>
+            <MaterialCommunityIcons name="clock-alert-outline" size={22} color={theme.colors.textOnPrimary} />
+          </View>
+          <View style={styles.leaveBannerContent}>
+            <Text style={styles.leaveBannerTitle}>Permission & Overtime Cover</Text>
+            <Text style={styles.leaveBannerSubtitle}>
+              Ask a same-branch guard to cover 1h–4h or half day
+            </Text>
+          </View>
+          <View style={[styles.leaveBannerBtn, { backgroundColor: theme.colors.ink }]}>
+            <Text style={styles.leaveBannerBtnText}>Permission</Text>
+          </View>
+        </TouchableOpacity>
+
         {/* Pending Uploads Section (Offline Queue) */}
         {pendingUploads.length > 0 && (
           <Card style={styles.pendingQueueCard} highlightBorder>

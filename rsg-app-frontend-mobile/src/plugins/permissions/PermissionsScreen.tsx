@@ -39,9 +39,15 @@ function getStatusBadge(status: PermissionStatus): {
       };
     case 'assigned':
       return {
-        label: 'Covered / Assigned',
+        label: 'Assigned / Overtime',
         color: theme.colors.success,
         bg: theme.colors.successBg,
+      };
+    case 'resolved':
+      return {
+        label: 'Resolved by Admin',
+        color: theme.colors.info,
+        bg: theme.colors.infoBg,
       };
     case 'rejected':
       return {
@@ -151,16 +157,19 @@ export const PermissionsScreen: React.FC<{ navigation: any }> = ({ navigation })
   const list = activeTab === 'incoming' ? incoming : myRequests;
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
       <Header
-        title="Permissions & Cover"
+        title="Permissions"
+        subtitle="Overtime Cover & Requests"
         onPressBack={() => navigation.goBack()}
+        showProfileButton={false}
         rightAction={
           <TouchableOpacity
             style={styles.addBtn}
             onPress={() => setModalVisible(true)}
+            activeOpacity={0.85}
           >
-            <MaterialCommunityIcons name="plus" size={20} color={theme.colors.textOnPrimary} />
+            <MaterialCommunityIcons name="plus" size={18} color={theme.colors.textOnPrimary} />
             <Text style={styles.addBtnText}>Request</Text>
           </TouchableOpacity>
         }
@@ -315,7 +324,7 @@ export const PermissionsScreen: React.FC<{ navigation: any }> = ({ navigation })
                         {actingId === item.id ? (
                           <ActivityIndicator size="small" color={theme.colors.textOnPrimary} />
                         ) : (
-                          <Text style={styles.acceptBtnText}>Accept & Cover</Text>
+                          <Text style={styles.acceptBtnText}>Accept (Overtime)</Text>
                         )}
                       </TouchableOpacity>
                     </View>

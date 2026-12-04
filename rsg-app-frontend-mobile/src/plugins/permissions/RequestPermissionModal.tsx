@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -19,6 +19,7 @@ interface Props {
   visible: boolean;
   onClose: () => void;
   onSubmitted: () => void;
+  defaultDate?: string;
 }
 
 const HOUR_PRESETS = [1, 2, 3, 4];
@@ -36,15 +37,22 @@ export const RequestPermissionModal: React.FC<Props> = ({
   visible,
   onClose,
   onSubmitted,
+  defaultDate,
 }) => {
   const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const [durationType, setDurationType] = useState<PermissionDurationType>('hourly');
-  const [permissionDate, setPermissionDate] = useState(today);
+  const [permissionDate, setPermissionDate] = useState(defaultDate || today);
   const [startTime, setStartTime] = useState('22:00');
   const [hours, setHours] = useState(2);
   const [halfDayPeriod, setHalfDayPeriod] = useState<HalfDayPeriod>('first_half');
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (visible && defaultDate) {
+      setPermissionDate(defaultDate);
+    }
+  }, [visible, defaultDate]);
 
   const computedEndTime = useMemo(() => {
     const hrs = durationType === 'half_day' ? 4 : hours;

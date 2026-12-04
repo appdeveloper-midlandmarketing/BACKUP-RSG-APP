@@ -5,6 +5,7 @@ import { permissionsService } from './permissions.service';
 import {
   adminAssignGuardSchema,
   adminRejectPermissionSchema,
+  adminResolvePermissionSchema,
   createPermissionRequestSchema,
   listPermissionsQuerySchema,
   respondPermissionSchema,
@@ -425,6 +426,70 @@ permissionsRouter.post(
         res,
         err.code || 'INTERNAL_ERROR',
         err.message || 'Failed to assign guard',
+        err.statusCode || 500
+      );
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /permissions/requests/{id}/resolve:
+ *   post:
+ *     tags:
+ *       - Permissions
+ *     summary: Resolve/approve a permission request for the requested hour(s) without assigning a replacement (Manager / Admin)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               admin_note:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Permission request resolved
+ */
+permissionsRouter.post(
+  '/requests/:id/resolve',
+  authenticate,
+  requireRole('manager'),
+  async (req: Request, res: Response) => {
+    try {
+      const parsed = adminResolvePermissionSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return sendError(
+          res,
+          'VALIDATION_ERROR',
+          parsed.error.issues.map((i) => i.message).join(', '),
+          400
+        );
+      }
+      const updated = await permissionsService.adminResolvePermission(
+        req.params.id,
+        {
+          id: req.user!.id,
+          name: req.user!.name,
+          role: req.user!.role,
+          branch_id: req.user!.branch_id,
+        },
+        parsed.data.admin_note
+      );
+      return sendSuccess(res, updated);
+    } catch (err: any) {
+      return sendError(
+        res,
+        err.code || 'INTERNAL_ERROR',
+        err.message || 'Failed to resolve permission request',
         err.statusCode || 500
       );
     }

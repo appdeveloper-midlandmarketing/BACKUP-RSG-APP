@@ -134,6 +134,54 @@ async function getBranchManagersAndAdmins(branchId: string | null): Promise<stri
   return managers.map((m) => m.id);
 }
 
+async function escalateToLeaveRequestIfEnabled(perm: {
+  id: string;
+  request_number: string;
+  user_id: string;
+  branch_id: string | null;
+  permission_date: string;
+  start_time: string;
+  end_time: string;
+  hours: number;
+  reason: string;
+}): Promise<void> {
+  try {
+    const types = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
+      `SELECT id FROM leave_types WHERE is_active = TRUE ORDER BY CASE WHEN \`key\` = 'casual' THEN 0 ELSE 1 END, sort_order ASC LIMIT 1`
+    );
+    if (!types.length) return;
+    const leaveReqId = `PRM-LV-${perm.request_number}`;
+    const existing = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
+      `SELECT id FROM leave_requests WHERE request_number = ? LIMIT 1`,
+      leaveReqId
+    );
+    if (existing.length > 0) return;
+
+    await prisma.$executeRawUnsafe(
+      `
+      INSERT INTO leave_requests (
+        id, request_number, user_id, branch_id, leave_type_id,
+        start_date, end_date, is_half_day, half_day_period, days_count,
+        reason, status, request_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, 'pending', ?)
+      `,
+      crypto.randomUUID(),
+      leaveReqId,
+      perm.user_id,
+      perm.branch_id,
+      types[0].id,
+      perm.permission_date,
+      perm.permission_date,
+      `${perm.start_time}-${perm.end_time}`,
+      0.5,
+      `[Permission ${perm.hours}h: ${perm.start_time}-${perm.end_time}] ${perm.reason}`,
+      `esc-${perm.id}`
+    );
+  } catch {
+    // Leave plugin tables may not exist if leave plugin is disabled; ignore safely
+  }
+}
+
 function mapRow(row: any): PermissionRequest {
   return {
     id: row.id,
@@ -315,10 +363,19 @@ export const permissionsService = {
     if (branchId) {
       const branchGuards = await prisma.user.findMany({
         where: {
-          branch_id: branchId,
           status: 'active',
           role: 'employee',
           id: { not: userId },
+          OR: [
+            { branch_id: branchId },
+            {
+              shift_assignments: {
+                some: {
+                  shift: { branch_id: branchId, is_active: true, deleted_at: null },
+                },
+              },
+            },
+          ],
         },
         include: {
           shift_assignments: {
@@ -332,8 +389,13 @@ export const permissionsService = {
           const shiftsOnDate = guard.shift_assignments.filter((a) =>
             isAssignmentActiveOnDate(a, input.permission_date)
           );
-          // Exclude guards who are already working during the exact permission window
-          const hasOverlap = shiftsOnDate.some((a) =>
+          // Exclude guards already on the exact same shift on this date;
+          // guards on other shifts (e.g., Night Shift vs Morning Shift) or off-duty are eligible for overtime cover.
+          if (shiftId) {
+            const onSameShift = shiftsOnDate.some((a) => a.shift_id === shiftId);
+            return !onSameShift;
+          }
+          const hasFullOverlap = shiftsOnDate.some((a) =>
             windowsOverlap(
               a.shift.start_time,
               a.shift.end_time,
@@ -341,7 +403,7 @@ export const permissionsService = {
               input.end_time
             )
           );
-          return !hasOverlap;
+          return !hasFullOverlap;
         })
         .map((g) => g.id);
     }
@@ -399,8 +461,8 @@ export const permissionsService = {
 
       await notifyUsers(
         eligibleGuardIds,
-        'Permission Cover Request',
-        `${requester.name}${shiftLabel} requested ${durationLabel} permission on ${input.permission_date} at ${branchLabel}. Accept to cover or decline.`,
+        'Overtime Cover Request',
+        `${requester.name}${shiftLabel} requested ${durationLabel} permission on ${input.permission_date} at ${branchLabel}. You can cover this as overtime — Accept or Reject.`,
         'permission_request',
         {
           permission_id: id,
@@ -414,7 +476,18 @@ export const permissionsService = {
         }
       );
     } else {
-      // No eligible same-branch guard found -> escalate straight to admin
+      // No eligible same-branch guard found -> escalate straight to admin & leave queue
+      await escalateToLeaveRequestIfEnabled({
+        id,
+        request_number: requestNumber,
+        user_id: userId,
+        branch_id: branchId,
+        permission_date: input.permission_date,
+        start_time: input.start_time,
+        end_time: input.end_time,
+        hours,
+        reason: input.reason,
+      });
       const managerIds = await getBranchManagersAndAdmins(branchId);
       await notifyUsers(
         managerIds,
@@ -590,8 +663,8 @@ export const permissionsService = {
       const managerIds = await getBranchManagersAndAdmins(perm.branch_id);
       await notifyUsers(
         managerIds,
-        'Permission Covered by Guard',
-        `${guard.name} accepted ${perm.guard_name}'s permission (${perm.request_number}) on ${perm.permission_date} (${perm.start_time}-${perm.end_time}).`,
+        'Overtime Cover Accepted',
+        `${guard.name} accepted ${perm.guard_name}'s permission (${perm.request_number}) as overtime on ${perm.permission_date} (${perm.start_time}-${perm.end_time}).`,
         'permission_assigned',
         {
           permission_id: permissionId,
@@ -631,6 +704,18 @@ export const permissionsService = {
           `,
           permissionId
         );
+
+        await escalateToLeaveRequestIfEnabled({
+          id: permissionId,
+          request_number: perm.request_number,
+          user_id: perm.user_id,
+          branch_id: perm.branch_id,
+          permission_date: perm.permission_date,
+          start_time: perm.start_time,
+          end_time: perm.end_time,
+          hours: perm.hours,
+          reason: perm.reason,
+        });
 
         const managerIds = await getBranchManagersAndAdmins(perm.branch_id);
         await notifyUsers(
@@ -749,7 +834,20 @@ export const permissionsService = {
         status: 'active',
         role: 'employee',
         id: { not: perm.user_id },
-        ...(perm.branch_id ? { branch_id: perm.branch_id } : {}),
+        ...(perm.branch_id
+          ? {
+              OR: [
+                { branch_id: perm.branch_id },
+                {
+                  shift_assignments: {
+                    some: {
+                      shift: { branch_id: perm.branch_id, is_active: true, deleted_at: null },
+                    },
+                  },
+                },
+              ],
+            }
+          : {}),
       },
       include: {
         branch: { select: { name: true } },
@@ -884,6 +982,71 @@ export const permissionsService = {
         request_number: perm.request_number,
         assigned_guard_id: targetGuard.id,
         assigned_guard_name: targetGuard.name,
+      }
+    );
+
+    const updated = await this.getById(permissionId);
+    if (!updated) {
+      throw new AppError('INTERNAL_ERROR', 'Failed to reload permission request', 500);
+    }
+    return updated;
+  },
+
+  async adminResolvePermission(
+    permissionId: string,
+    admin: { id: string; name: string; role: string; branch_id: string | null },
+    adminNote?: string | null
+  ): Promise<PermissionRequest> {
+    const perm = await this.getById(permissionId, false);
+    if (!perm) {
+      throw new AppError('NOT_FOUND', 'Permission request not found', 404);
+    }
+
+    if (admin.role !== 'admin' && admin.branch_id && perm.branch_id !== admin.branch_id) {
+      throw new AppError('FORBIDDEN', 'Access denied for this branch', 403);
+    }
+
+    if (perm.status !== 'needs_admin' && perm.status !== 'pending_guard') {
+      throw new AppError(
+        'CONFLICT',
+        `Cannot resolve when status is ${perm.status}`,
+        409
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(
+        `
+        UPDATE permission_requests
+        SET status = 'resolved',
+            admin_note = ?,
+            reviewed_by = ?,
+            reviewed_at = UTC_TIMESTAMP()
+        WHERE id = ?
+        `,
+        adminNote ?? 'Resolved by admin for requested permission hour(s)',
+        admin.id,
+        permissionId
+      );
+
+      await tx.$executeRawUnsafe(
+        `
+        UPDATE permission_responses
+        SET status = 'expired'
+        WHERE permission_id = ? AND status = 'pending'
+        `,
+        permissionId
+      );
+    });
+
+    await notifyUsers(
+      [perm.user_id],
+      'Permission Request Resolved',
+      `Admin (${admin.name}) approved/resolved your permission request (${perm.request_number}) for ${perm.permission_date} (${perm.start_time}-${perm.end_time}).`,
+      'permission_resolved',
+      {
+        permission_id: permissionId,
+        request_number: perm.request_number,
       }
     );
 

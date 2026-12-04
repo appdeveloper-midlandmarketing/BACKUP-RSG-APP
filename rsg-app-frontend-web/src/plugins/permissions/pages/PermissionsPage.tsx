@@ -27,9 +27,14 @@ const STATUS_BADGE: Record<
     bg: 'var(--color-warning-bg)',
   },
   assigned: {
-    label: 'Assigned / Covered',
+    label: 'Assigned / Overtime',
     color: 'var(--color-success)',
     bg: 'var(--color-success-bg)',
+  },
+  resolved: {
+    label: 'Resolved by Admin',
+    color: 'var(--color-info)',
+    bg: 'var(--color-info-bg)',
   },
   rejected: {
     label: 'Rejected',
@@ -60,6 +65,10 @@ export const PermissionsPage: React.FC = () => {
   // Reject modal state
   const [rejectTarget, setRejectTarget] = useState<PermissionRequest | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+
+  // Resolve modal state
+  const [resolveTarget, setResolveTarget] = useState<PermissionRequest | null>(null);
+  const [resolveNote, setResolveNote] = useState('');
 
   const loadRequests = useCallback(async () => {
     setLoading(true);
@@ -131,6 +140,22 @@ export const PermissionsPage: React.FC = () => {
       await loadRequests();
     } catch (err: any) {
       setError(err?.message || 'Failed to reject request');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResolve = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resolveTarget) return;
+    setSubmitting(true);
+    try {
+      await permissionsApi.resolveRequest(resolveTarget.id, resolveNote.trim());
+      setResolveTarget(null);
+      setResolveNote('');
+      await loadRequests();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to resolve request');
     } finally {
       setSubmitting(false);
     }
@@ -245,6 +270,7 @@ export const PermissionsPage: React.FC = () => {
           { key: 'needs_admin', label: 'Needs Admin Assign' },
           { key: 'pending_guard', label: 'Pending Guard' },
           { key: 'assigned', label: 'Assigned' },
+          { key: 'resolved', label: 'Resolved' },
           { key: 'rejected', label: 'Rejected' },
         ].map((tab) => {
           const active = statusFilter === tab.key;
@@ -395,6 +421,28 @@ export const PermissionsPage: React.FC = () => {
                       </button>
                       <button
                         onClick={() => {
+                          setResolveTarget(req);
+                          setResolveNote('');
+                        }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          backgroundColor: 'var(--color-info-bg)',
+                          color: 'var(--color-info)',
+                          border: '1px solid var(--color-info)',
+                          borderRadius: 'var(--radius-md)',
+                          padding: '8px 12px',
+                          fontWeight: 600,
+                          fontSize: '13px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <CheckCircle2 size={15} />
+                        Resolve Hour
+                      </button>
+                      <button
+                        onClick={() => {
                           setRejectTarget(req);
                           setRejectReason('');
                         }}
@@ -440,7 +488,7 @@ export const PermissionsPage: React.FC = () => {
                     <span style={{ color: 'var(--color-success)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <UserCheck size={15} />
                       Covered by: {req.assigned_guard_name} (
-                      {req.assignment_source === 'guard_accepted' ? 'Guard Accepted' : 'Admin Assigned'}
+                      {req.assignment_source === 'guard_accepted' ? 'Guard Accepted — Overtime' : 'Admin Assigned'}
                       )
                     </span>
                   )}
@@ -595,6 +643,87 @@ export const PermissionsPage: React.FC = () => {
                   }}
                 >
                   {submitting ? 'Assigning...' : 'Confirm Assignment'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Resolve Modal */}
+      {resolveTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0,0,0,0.65)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '16px',
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: 'var(--color-surface)',
+              border: '1px solid var(--color-border)',
+              borderRadius: 'var(--radius-lg)',
+              width: '100%',
+              maxWidth: '460px',
+              padding: '20px',
+            }}
+          >
+            <h2 style={{ margin: '0 0 8px', fontSize: '18px' }}>Resolve Permission Hour</h2>
+            <p style={{ fontSize: '13px', color: 'var(--color-text-muted)', marginTop: 0 }}>
+              Approve/resolve <strong>{resolveTarget.guard_name}</strong>'s permission for{' '}
+              <strong>{resolveTarget.permission_date}</strong> ({resolveTarget.start_time} – {resolveTarget.end_time}).
+            </p>
+            <form onSubmit={handleResolve}>
+              <textarea
+                rows={3}
+                value={resolveNote}
+                onChange={(e) => setResolveNote(e.target.value)}
+                placeholder="Optional admin resolution note..."
+                style={{
+                  width: '100%',
+                  padding: '10px',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'var(--color-input-bg)',
+                  color: 'var(--color-text)',
+                  border: '1px solid var(--color-border)',
+                  marginBottom: '14px',
+                }}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                <button
+                  type="button"
+                  onClick={() => setResolveTarget(null)}
+                  style={{
+                    padding: '9px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--color-bg-darker)',
+                    color: 'var(--color-text)',
+                    border: '1px solid var(--color-border)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  style={{
+                    padding: '9px 16px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--color-primary)',
+                    color: 'var(--color-text-on-primary)',
+                    border: 'none',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {submitting ? 'Resolving...' : 'Confirm Resolve'}
                 </button>
               </div>
             </form>

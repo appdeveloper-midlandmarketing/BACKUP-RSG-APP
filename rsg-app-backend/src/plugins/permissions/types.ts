@@ -6,6 +6,7 @@ export type PermissionStatus =
   | 'pending_guard'
   | 'needs_admin'
   | 'assigned'
+  | 'resolved'
   | 'rejected'
   | 'cancelled';
 

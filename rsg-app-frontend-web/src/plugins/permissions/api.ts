@@ -33,6 +33,13 @@ export const permissionsApi = {
     });
   },
 
+  resolveRequest: (permissionId: string, adminNote?: string) => {
+    return apiFetch<PermissionRequest>(`/permissions/requests/${permissionId}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ admin_note: adminNote || '' }),
+    });
+  },
+
   rejectRequest: (permissionId: string, adminNote: string) => {
     return apiFetch<PermissionRequest>(`/permissions/requests/${permissionId}/reject`, {
       method: 'POST',
