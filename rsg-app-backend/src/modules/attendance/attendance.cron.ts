@@ -6,6 +6,7 @@ import { recordAuditLog } from '../../utils/audit';
 import {
   roundTimeToMinutes,
   getShiftScheduledMinutes,
+  getWallClockInfo,
 } from './attendance.service';
 
 /**
@@ -111,12 +112,11 @@ export const runAutoAbsentJob = async (): Promise<{ markedAbsent: number; alerts
 };
 
 /**
- * Scan for active shifts where user has auto_checkout enabled and shift end time has passed.
+ * Scan for active shifts where user has auto_checkout enabled, overtime is NOT enabled on the shift,
+ * and the scheduled shift end time has passed.
  */
 export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> => {
   const now = new Date();
-  const [currentH, currentM] = [now.getUTCHours(), now.getUTCMinutes()];
-  const currentTotalMinutes = currentH * 60 + currentM;
 
   // Find all active check-ins where user has auto_checkout flag
   const activeRecords = await prisma.attendance.findMany({
@@ -128,7 +128,7 @@ export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> 
     },
     include: {
       user: true,
-      shift: true,
+      shift: { include: { branch: true } },
     },
   });
 
@@ -137,21 +137,34 @@ export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> 
   for (const record of activeRecords) {
     if (!record.shift || !record.check_in_at) continue;
 
+    // Keep the guard clocked in if the shift allows overtime duties
+    if (record.shift.overtime_enabled) {
+      continue;
+    }
+
     const [endH, endM] = record.shift.end_time.split(':').map(Number);
-    const [startH, startM] = record.shift.start_time.split(':').map(Number);
+    const shiftEndMinutes = endH * 60 + endM;
     const isOvernight = record.shift.end_time < record.shift.start_time;
+
+    const tz = record.shift.branch?.timezone;
+    const nowWall = getWallClockInfo(now, undefined, tz);
+    const checkInWall = getWallClockInfo(record.check_in_at, undefined, tz);
 
     let shouldCheckout = false;
     if (!isOvernight) {
-      const shiftEndMinutes = endH * 60 + endM;
-      if (currentTotalMinutes >= shiftEndMinutes) {
+      if (checkInWall.dateStr < nowWall.dateStr) {
+        shouldCheckout = true;
+      } else if (
+        checkInWall.dateStr === nowWall.dateStr &&
+        nowWall.minutesFromMidnight >= shiftEndMinutes
+      ) {
         shouldCheckout = true;
       }
-    } else {
-      // Overnight shift: end time is in the morning
-      const shiftEndMinutes = endH * 60 + endM;
-      // If current time is morning past end time
-      if (currentTotalMinutes >= shiftEndMinutes && currentTotalMinutes < startH * 60 + startM) {
+    } else if (checkInWall.dateStr < nowWall.dateStr) {
+      const checkInDayMs = Date.parse(`${checkInWall.dateStr}T00:00:00Z`);
+      const nowDayMs = Date.parse(`${nowWall.dateStr}T00:00:00Z`);
+      const daysDiff = Math.round((nowDayMs - checkInDayMs) / (24 * 60 * 60 * 1000));
+      if (daysDiff >= 2 || (daysDiff === 1 && nowWall.minutesFromMidnight >= shiftEndMinutes)) {
         shouldCheckout = true;
       }
     }

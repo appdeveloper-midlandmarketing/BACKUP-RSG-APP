@@ -536,6 +536,73 @@ describe('RSG Core Attendance Engine', () => {
       const checkoutReport = await runAutoCheckoutJob();
       expect(checkoutReport).toHaveProperty('autoCheckedOut');
     });
+
+    it('should auto check out past-end non-overtime shifts and keep overtime-enabled shifts clocked in', async () => {
+      const otShift = await prisma.shift.create({
+        data: {
+          branch_id: testBranchId,
+          name: 'Overtime Eligible Shift',
+          start_time: '00:00',
+          end_time: '00:01',
+          check_type: CheckType.gps,
+          overtime_enabled: true,
+          overtime_limit_hours: 4,
+          is_active: true,
+        },
+      });
+      const regularShift = await prisma.shift.create({
+        data: {
+          branch_id: testBranchId,
+          name: 'Regular Ended Shift',
+          start_time: '00:00',
+          end_time: '00:01',
+          check_type: CheckType.gps,
+          overtime_enabled: false,
+          is_active: true,
+        },
+      });
+
+      const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const otAtt = await prisma.attendance.create({
+        data: {
+          user_id: standardGuardId,
+          shift_id: otShift.id,
+          check_in_at: yesterday,
+          method: 'gps',
+          status: 'checked_in',
+          request_id: 'req-auto-ot-stay-in-001',
+          device_time: yesterday,
+          server_time: yesterday,
+        },
+      });
+      const regAtt = await prisma.attendance.create({
+        data: {
+          user_id: standardGuardId,
+          shift_id: regularShift.id,
+          check_in_at: yesterday,
+          method: 'gps',
+          status: 'checked_in',
+          request_id: 'req-auto-reg-checkout-001',
+          device_time: yesterday,
+          server_time: yesterday,
+        },
+      });
+
+      const report = await runAutoCheckoutJob();
+      expect(report.autoCheckedOut).toBeGreaterThanOrEqual(1);
+
+      const updatedOt = await prisma.attendance.findUnique({ where: { id: otAtt.id } });
+      const updatedReg = await prisma.attendance.findUnique({ where: { id: regAtt.id } });
+
+      expect(updatedOt?.status).toBe('checked_in');
+      expect(updatedOt?.check_out_at).toBeNull();
+      expect(updatedReg?.status).toBe('present');
+      expect(updatedReg?.check_out_at).not.toBeNull();
+      expect(updatedReg?.system_generated).toBe(true);
+
+      await prisma.attendance.deleteMany({ where: { id: { in: [otAtt.id, regAtt.id] } } });
+      await prisma.shift.deleteMany({ where: { id: { in: [otShift.id, regularShift.id] } } });
+    });
   });
 
   describe('9. Break Time Tracking & Calculation', () => {

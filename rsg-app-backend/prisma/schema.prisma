@@ -148,7 +148,7 @@ model User {
   licence_number       String?
   id_number            String?
   restrict_early_start Boolean           @default(true)
-  auto_checkout        Boolean           @default(false)
+  auto_checkout        Boolean           @default(true)
   managerial_access    Boolean           @default(false)
   created_at           DateTime          @default(now())
   updated_at           DateTime          @updatedAt

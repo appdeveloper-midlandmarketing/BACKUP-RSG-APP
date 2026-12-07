@@ -21,8 +21,23 @@ import { leaveApi } from './api';
 import { leaveStorage } from './storage';
 import { leaveSyncManager } from './syncManager';
 import type { LeaveType, LocalLeaveAttachment, HalfDayPeriod } from './types';
+import {
+  permissionsApi,
+  type PermissionDurationType,
+  type HalfDayPeriod as PermHalfDayPeriod,
+} from '../permissions';
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB limit
+const HOUR_PRESETS = [1, 2, 3, 4];
+
+function addHoursToTime(start: string, hrs: number): string {
+  const [h, m] = start.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return start;
+  const total = (h * 60 + m + Math.round(hrs * 60)) % (24 * 60);
+  const eh = String(Math.floor(total / 60)).padStart(2, '0');
+  const em = String(total % 60).padStart(2, '0');
+  return `${eh}:${em}`;
+}
 
 interface ApplyLeaveModalProps {
   visible: boolean;
@@ -56,9 +71,26 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
   const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [formError, setFormError] = useState<string | null>(null);
 
+  // Mode toggle: Leave vs Permission & Overtime Cover
+  const [requestMode, setRequestMode] = useState<'leave' | 'permission'>('leave');
+  const [permDurationType, setPermDurationType] = useState<PermissionDurationType>('hourly');
+  const [permDate, setPermDate] = useState<string>(initialStartDate || todayStr);
+  const [permStartTime, setPermStartTime] = useState<string>('22:00');
+  const [permHours, setPermHours] = useState<number>(2);
+  const [permHalfDayPeriod, setPermHalfDayPeriod] = useState<PermHalfDayPeriod>('first_half');
+  const [permReason, setPermReason] = useState<string>('');
+
+  const permComputedEndTime = useMemo(() => {
+    const hrs = permDurationType === 'half_day' ? 4 : permHours;
+    return addHoursToTime(permStartTime, hrs);
+  }, [permDurationType, permStartTime, permHours]);
+
   useEffect(() => {
     if (visible) {
-      if (initialStartDate) setStartDate(initialStartDate);
+      if (initialStartDate) {
+        setStartDate(initialStartDate);
+        setPermDate(initialStartDate);
+      }
       if (initialEndDate) setEndDate(initialEndDate);
       setFormError(null);
       setUploadProgress(0);
@@ -307,8 +339,52 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
     setReason('');
     setAttachment(null);
     setIsHalfDay(false);
+    setPermReason('');
     setFormError(null);
     setUploadProgress(0);
+  };
+
+  const handlePermissionSubmit = async () => {
+    setFormError(null);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(permDate.trim())) {
+      setFormError('Please enter permission date as YYYY-MM-DD');
+      return;
+    }
+    if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(permStartTime.trim())) {
+      setFormError('Please enter start time as HH:mm (24-hour, e.g. 22:00)');
+      return;
+    }
+    if (permReason.trim().length < 3) {
+      setFormError('Please enter a brief reason (at least 3 characters).');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const requestId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      await permissionsApi.createRequest({
+        duration_type: permDurationType,
+        permission_date: permDate.trim(),
+        start_time: permStartTime.trim(),
+        end_time: permComputedEndTime,
+        hours: permDurationType === 'half_day' ? 4 : permHours,
+        half_day_period: permDurationType === 'half_day' ? permHalfDayPeriod : null,
+        reason: permReason.trim(),
+        request_id: requestId,
+      });
+
+      Alert.alert(
+        'Permission Requested',
+        'Same-branch guards have been notified to cover your permission time.'
+      );
+      resetForm();
+      onSuccess();
+      onClose();
+    } catch (err: any) {
+      setFormError(err?.message || 'Failed to submit permission request.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -332,11 +408,21 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
           <View style={styles.modalHeader}>
             <View style={styles.modalTitleGroup}>
               <View style={styles.modalIconBadge}>
-                <MaterialCommunityIcons name="calendar-plus" size={20} color="#ffffff" />
+                <MaterialCommunityIcons
+                  name={requestMode === 'leave' ? 'calendar-plus' : 'clock-alert-outline'}
+                  size={20}
+                  color="#ffffff"
+                />
               </View>
               <View>
-                <Text style={styles.modalTitle}>Apply for Leave</Text>
-                <Text style={styles.modalSubtitle}>Submit request to branch manager</Text>
+                <Text style={styles.modalTitle}>
+                  {requestMode === 'leave' ? 'Apply for Leave' : 'Request Permission'}
+                </Text>
+                <Text style={styles.modalSubtitle}>
+                  {requestMode === 'leave'
+                    ? 'Submit request to branch manager'
+                    : 'Ask a same-branch guard to cover your hours'}
+                </Text>
               </View>
             </View>
             <TouchableOpacity
@@ -345,6 +431,47 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
               accessibilityLabel="Close apply leave modal"
             >
               <MaterialCommunityIcons name="close" size={20} color={theme.colors.text} />
+            </TouchableOpacity>
+          </View>
+
+          {/* Request Mode Toggle: Leave vs Permission & Cover */}
+          <View style={styles.modeToggleRow}>
+            <TouchableOpacity
+              onPress={() => {
+                setRequestMode('leave');
+                setFormError(null);
+              }}
+              style={[styles.modeToggleBtn, requestMode === 'leave' && styles.modeToggleBtnActive]}
+              activeOpacity={0.8}
+            >
+              <Text
+                style={[
+                  styles.modeToggleText,
+                  requestMode === 'leave' && styles.modeToggleTextActive,
+                ]}
+              >
+                Leave
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => {
+                setRequestMode('permission');
+                setFormError(null);
+              }}
+              style={[
+                styles.modeToggleBtn,
+                requestMode === 'permission' && styles.modeToggleBtnActive,
+              ]}
+              activeOpacity={0.8}
+            >
+              <Text
+                style={[
+                  styles.modeToggleText,
+                  requestMode === 'permission' && styles.modeToggleTextActive,
+                ]}
+              >
+                Permission (1h–4h / Half Day)
+              </Text>
             </TouchableOpacity>
           </View>
 
@@ -365,6 +492,202 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
           )}
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
+            {requestMode === 'permission' ? (
+              <>
+                <Text style={styles.fieldLabel}>Permission Type</Text>
+                <View style={styles.permChipRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.permChip,
+                      permDurationType === 'hourly' && styles.permChipActive,
+                    ]}
+                    onPress={() => setPermDurationType('hourly')}
+                  >
+                    <Text
+                      style={[
+                        styles.permChipText,
+                        permDurationType === 'hourly' && styles.permChipTextActive,
+                      ]}
+                    >
+                      Hourly Permission
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.permChip,
+                      permDurationType === 'half_day' && styles.permChipActive,
+                    ]}
+                    onPress={() => setPermDurationType('half_day')}
+                  >
+                    <Text
+                      style={[
+                        styles.permChipText,
+                        permDurationType === 'half_day' && styles.permChipTextActive,
+                      ]}
+                    >
+                      Half Day (4h)
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.dateInputsRow}>
+                  <View style={styles.dateInputCol}>
+                    <Text style={styles.fieldLabel}>Date (YYYY-MM-DD)</Text>
+                    <View style={styles.inputWrapper}>
+                      <MaterialCommunityIcons
+                        name="calendar-outline"
+                        size={16}
+                        color={theme.colors.textDim}
+                        style={{ marginRight: 6 }}
+                      />
+                      <TextInput
+                        style={styles.textInput}
+                        value={permDate}
+                        onChangeText={setPermDate}
+                        placeholder="YYYY-MM-DD"
+                        placeholderTextColor={theme.colors.textDim}
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.dateInputCol}>
+                    <Text style={styles.fieldLabel}>Start Time (24h HH:mm)</Text>
+                    <View style={styles.inputWrapper}>
+                      <MaterialCommunityIcons
+                        name="clock-outline"
+                        size={16}
+                        color={theme.colors.textDim}
+                        style={{ marginRight: 6 }}
+                      />
+                      <TextInput
+                        style={styles.textInput}
+                        value={permStartTime}
+                        onChangeText={setPermStartTime}
+                        placeholder="22:00"
+                        placeholderTextColor={theme.colors.textDim}
+                      />
+                    </View>
+                  </View>
+                </View>
+
+                {permDurationType === 'hourly' ? (
+                  <>
+                    <Text style={styles.fieldLabel}>Duration (Hours)</Text>
+                    <View style={styles.permChipRow}>
+                      {HOUR_PRESETS.map((h) => (
+                        <TouchableOpacity
+                          key={h}
+                          style={[styles.permPresetBtn, permHours === h && styles.permChipActive]}
+                          onPress={() => setPermHours(h)}
+                        >
+                          <Text
+                            style={[
+                              styles.permChipText,
+                              permHours === h && styles.permChipTextActive,
+                            ]}
+                          >
+                            {h}h
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.fieldLabel}>Half Day Period</Text>
+                    <View style={styles.permChipRow}>
+                      <TouchableOpacity
+                        style={[
+                          styles.permChip,
+                          permHalfDayPeriod === 'first_half' && styles.permChipActive,
+                        ]}
+                        onPress={() => setPermHalfDayPeriod('first_half')}
+                      >
+                        <Text
+                          style={[
+                            styles.permChipText,
+                            permHalfDayPeriod === 'first_half' && styles.permChipTextActive,
+                          ]}
+                        >
+                          First Half
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[
+                          styles.permChip,
+                          permHalfDayPeriod === 'second_half' && styles.permChipActive,
+                        ]}
+                        onPress={() => setPermHalfDayPeriod('second_half')}
+                      >
+                        <Text
+                          style={[
+                            styles.permChipText,
+                            permHalfDayPeriod === 'second_half' && styles.permChipTextActive,
+                          ]}
+                        >
+                          Second Half
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </>
+                )}
+
+                <View style={styles.permPreviewBox}>
+                  <MaterialCommunityIcons
+                    name="clock-outline"
+                    size={18}
+                    color={theme.colors.primary}
+                  />
+                  <Text style={styles.permPreviewText}>
+                    Cover Window: {permStartTime} – {permComputedEndTime} (
+                    {permDurationType === 'half_day' ? 4 : permHours}h)
+                  </Text>
+                </View>
+
+                <Text style={styles.fieldLabel}>Reason</Text>
+                <TextInput
+                  style={styles.textAreaInput}
+                  value={permReason}
+                  onChangeText={setPermReason}
+                  placeholder="Reason for permission..."
+                  placeholderTextColor={theme.colors.textDim}
+                  multiline
+                  numberOfLines={3}
+                  textAlignVertical="top"
+                />
+
+                <View style={styles.modalActions}>
+                  <TouchableOpacity
+                    onPress={onClose}
+                    style={styles.cancelBtn}
+                    disabled={isSubmitting}
+                  >
+                    <Text style={styles.cancelBtnText}>Cancel</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={handlePermissionSubmit}
+                    style={[styles.submitBtn, isSubmitting && styles.submitBtnDisabled]}
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? (
+                      <ActivityIndicator size="small" color="#ffffff" />
+                    ) : (
+                      <>
+                        <MaterialCommunityIcons
+                          name="send"
+                          size={16}
+                          color="#ffffff"
+                          style={{ marginRight: 6 }}
+                        />
+                        <Text style={styles.submitBtnText}>Submit Permission</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </>
+            ) : (
+              <>
             {/* Leave Type Selector with Server Remaining Balances */}
             <Text style={styles.fieldLabel}>Leave Type & Entitlement</Text>
             {isLoadingTypes && leaveTypes.length === 0 ? (
@@ -660,6 +983,8 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
                 )}
               </TouchableOpacity>
             </View>
+              </>
+            )}
           </ScrollView>
         </View>
       </View>
@@ -1036,5 +1361,86 @@ const styles = StyleSheet.create({
     color: theme.colors.textOnPrimary,
     fontSize: 14,
     fontWeight: '700',
+  },
+  modeToggleRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+    backgroundColor: theme.colors.backgroundDarker,
+    padding: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  modeToggleBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  modeToggleBtnActive: {
+    backgroundColor: theme.colors.primary,
+  },
+  modeToggleText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.textMuted,
+  },
+  modeToggleTextActive: {
+    color: theme.colors.textOnPrimary,
+    fontWeight: '700',
+  },
+  permChipRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 6,
+    marginBottom: 4,
+  },
+  permChip: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    alignItems: 'center',
+    backgroundColor: theme.colors.backgroundDarker,
+  },
+  permPresetBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    alignItems: 'center',
+    backgroundColor: theme.colors.backgroundDarker,
+  },
+  permChipActive: {
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary,
+  },
+  permChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.text,
+  },
+  permChipTextActive: {
+    color: theme.colors.textOnPrimary,
+    fontWeight: '700',
+  },
+  permPreviewBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: theme.colors.backgroundDarker,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  permPreviewText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.text,
   },
 });

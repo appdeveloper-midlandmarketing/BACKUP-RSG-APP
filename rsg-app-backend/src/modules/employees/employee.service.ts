@@ -178,7 +178,7 @@ export class EmployeeService {
         status: input.status || UserStatus.active,
         managerial_access: input.managerial_access || false,
         restrict_early_start: input.restrict_early_start ?? true,
-        auto_checkout: input.auto_checkout || false,
+        auto_checkout: input.auto_checkout ?? true,
 
         // Documents
         documents:

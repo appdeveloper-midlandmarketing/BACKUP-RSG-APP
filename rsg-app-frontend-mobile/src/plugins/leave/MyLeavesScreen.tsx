@@ -21,6 +21,32 @@ import { leaveStorage } from './storage';
 import { leaveSyncManager } from './syncManager';
 import { ApplyLeaveModal } from './ApplyLeaveModal';
 import type { LeaveType, LeaveRequest, LeavePendingUpload, LeaveStatus } from './types';
+import {
+  permissionsApi,
+  type PermissionRequest,
+  type PermissionStatus,
+} from '../permissions';
+
+function getPermissionStatusBadge(status: PermissionStatus): {
+  label: string;
+  color: string;
+  bg: string;
+} {
+  switch (status) {
+    case 'pending_guard':
+      return { label: 'Awaiting Guard', color: theme.colors.warning, bg: theme.colors.warningBg };
+    case 'needs_admin':
+      return { label: 'Escalated to Admin', color: theme.colors.danger, bg: theme.colors.dangerBg };
+    case 'assigned':
+      return { label: 'Assigned / Overtime', color: theme.colors.success, bg: theme.colors.successBg };
+    case 'resolved':
+      return { label: 'Resolved by Admin', color: theme.colors.info, bg: theme.colors.infoBg };
+    case 'rejected':
+      return { label: 'Rejected', color: theme.colors.textMuted, bg: theme.colors.surfaceHover };
+    case 'cancelled':
+      return { label: 'Cancelled', color: theme.colors.textDim, bg: theme.colors.surfaceHover };
+  }
+}
 
 const STATUS_FILTERS: Array<{ id: 'all' | LeaveStatus; label: string }> = [
   { id: 'all', label: 'All' },
@@ -51,18 +77,28 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
   // Cancelling request ID
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
+  // Permissions & Overtime Cover state
+  const [permTab, setPermTab] = useState<'incoming' | 'mine'>('incoming');
+  const [incomingPerms, setIncomingPerms] = useState<PermissionRequest[]>([]);
+  const [myPerms, setMyPerms] = useState<PermissionRequest[]>([]);
+  const [actingPermId, setActingPermId] = useState<string | null>(null);
+
   const loadData = useCallback(async () => {
     setServerError(null);
     try {
-      const [typesRes, requestsRes, offlineList] = await Promise.all([
+      const [typesRes, requestsRes, offlineList, incPermsRes, myPermsRes] = await Promise.all([
         leaveApi.getLeaveTypes().catch(async () => await leaveStorage.getCachedLeaveTypes()),
         leaveApi.getMyLeaveRequests().catch(async () => await leaveStorage.getCachedLeaveRequests()),
         leaveStorage.getPendingUploads(),
+        permissionsApi.getIncomingRequests().catch(() => [] as PermissionRequest[]),
+        permissionsApi.getMyRequests().catch(() => [] as PermissionRequest[]),
       ]);
 
       setLeaveTypes(typesRes);
       setRequests(requestsRes);
       setPendingUploads(offlineList);
+      setIncomingPerms(incPermsRes);
+      setMyPerms(myPermsRes);
 
       await Promise.all([
         leaveStorage.cacheLeaveTypes(typesRes),
@@ -153,6 +189,68 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
     }
   };
 
+  const pendingIncomingPermCount = useMemo(
+    () =>
+      incomingPerms.filter(
+        (r) => r.status === 'pending_guard' && r.my_response_status === 'pending'
+      ).length,
+    [incomingPerms]
+  );
+
+  const handlePermissionRespond = (item: PermissionRequest, action: 'accept' | 'decline') => {
+    const title = action === 'accept' ? 'Accept Cover Request?' : 'Decline Cover Request?';
+    const msg =
+      action === 'accept'
+        ? `You will be assigned to cover ${item.guard_name} on ${item.permission_date} (${item.start_time}–${item.end_time}).`
+        : 'If all notified guards decline, this will be escalated to Admin to assign another guard.';
+
+    Alert.alert(title, msg, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: action === 'accept' ? 'Accept & Assign Me' : 'Decline',
+        style: action === 'accept' ? 'default' : 'destructive',
+        onPress: async () => {
+          setActingPermId(item.id);
+          try {
+            await permissionsApi.respondToRequest(item.id, action);
+            await loadData();
+            Alert.alert(
+              action === 'accept' ? 'Assigned' : 'Declined',
+              action === 'accept'
+                ? 'You are now assigned to cover this permission.'
+                : 'Your response has been recorded.'
+            );
+          } catch (err: any) {
+            Alert.alert('Error', err?.message || 'Action failed');
+          } finally {
+            setActingPermId(null);
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleCancelPermission = (item: PermissionRequest) => {
+    Alert.alert('Cancel Permission?', 'Cancel this permission request?', [
+      { text: 'No', style: 'cancel' },
+      {
+        text: 'Yes, Cancel',
+        style: 'destructive',
+        onPress: async () => {
+          setActingPermId(item.id);
+          try {
+            await permissionsApi.cancelRequest(item.id);
+            await loadData();
+          } catch (err: any) {
+            Alert.alert('Error', err?.message || 'Failed to cancel');
+          } finally {
+            setActingPermId(null);
+          }
+        },
+      },
+    ]);
+  };
+
   const getStatusBadge = (status: LeaveStatus) => {
     switch (status) {
       case 'approved':
@@ -206,7 +304,8 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
             <Text style={styles.leaveBannerTitle}>Leave & Time Off</Text>
             <Text style={styles.leaveBannerSubtitle}>
               {requests.filter((r) => r.status === 'pending').length} pending •{' '}
-              {requests.filter((r) => r.status === 'approved').length} approved
+              {requests.filter((r) => r.status === 'approved').length} approved •{' '}
+              {myPerms.length} permission{myPerms.length === 1 ? '' : 's'}
             </Text>
           </View>
           <TouchableOpacity
@@ -218,26 +317,6 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
             <Text style={styles.leaveBannerBtnText}>Apply</Text>
           </TouchableOpacity>
         </View>
-
-        {/* Permission / Overtime Cover Option */}
-        <TouchableOpacity
-          onPress={() => navigation.navigate('Permissions')}
-          style={[styles.leaveBanner, { marginTop: -4 }]}
-          activeOpacity={0.85}
-        >
-          <View style={[styles.leaveBannerIconBox, { backgroundColor: theme.colors.ink }]}>
-            <MaterialCommunityIcons name="clock-alert-outline" size={22} color={theme.colors.textOnPrimary} />
-          </View>
-          <View style={styles.leaveBannerContent}>
-            <Text style={styles.leaveBannerTitle}>Permission & Overtime Cover</Text>
-            <Text style={styles.leaveBannerSubtitle}>
-              Ask a same-branch guard to cover 1h–4h or half day
-            </Text>
-          </View>
-          <View style={[styles.leaveBannerBtn, { backgroundColor: theme.colors.ink }]}>
-            <Text style={styles.leaveBannerBtnText}>Permission</Text>
-          </View>
-        </TouchableOpacity>
 
         {/* Pending Uploads Section (Offline Queue) */}
         {pendingUploads.length > 0 && (
@@ -522,6 +601,168 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                         <>
                           <MaterialCommunityIcons name="close" size={15} color="#eb0505" />
                           <Text style={styles.cancelRequestBtnText}>Cancel Request</Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </Card>
+            );
+          })
+        )}
+
+        {/* Permissions & Overtime Cover Data (merged from PermissionsScreen) */}
+        <View style={[styles.sectionHeader, { marginTop: 18 }]}>
+          <Text style={styles.sectionTitle}>Permissions & Overtime Cover</Text>
+          <Text style={styles.sectionSub}>Hourly (1h–4h) & Half-Day Cover Requests</Text>
+        </View>
+
+        <View style={styles.permTabs}>
+          <TouchableOpacity
+            style={[styles.permTab, permTab === 'incoming' && styles.permTabActive]}
+            onPress={() => setPermTab('incoming')}
+          >
+            <Text style={[styles.permTabText, permTab === 'incoming' && styles.permTabTextActive]}>
+              Cover Requests {pendingIncomingPermCount > 0 ? `(${pendingIncomingPermCount})` : ''}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.permTab, permTab === 'mine' && styles.permTabActive]}
+            onPress={() => setPermTab('mine')}
+          >
+            <Text style={[styles.permTabText, permTab === 'mine' && styles.permTabTextActive]}>
+              My Permissions ({myPerms.length})
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {(permTab === 'incoming' ? incomingPerms : myPerms).length === 0 ? (
+          <Card style={styles.emptyCard}>
+            <MaterialCommunityIcons
+              name="clock-check-outline"
+              size={38}
+              color={theme.colors.textDim}
+            />
+            <Text style={styles.emptyTitle}>
+              {permTab === 'incoming'
+                ? 'No Cover Requests Found'
+                : 'No Permission Requests Found'}
+            </Text>
+            <Text style={styles.emptySub}>
+              {permTab === 'incoming'
+                ? 'No cover requests from same-branch guards.'
+                : 'Tap "+ Apply" above and switch to Permission to request cover.'}
+            </Text>
+          </Card>
+        ) : (
+          (permTab === 'incoming' ? incomingPerms : myPerms).map((item) => {
+            const badge = getPermissionStatusBadge(item.status);
+            const canRespond =
+              permTab === 'incoming' &&
+              item.status === 'pending_guard' &&
+              item.my_response_status === 'pending';
+            const canCancelPerm =
+              permTab === 'mine' &&
+              (item.status === 'pending_guard' || item.status === 'needs_admin');
+
+            return (
+              <Card key={`perm-${item.id}`} style={styles.requestCard}>
+                <View style={styles.requestCardTop}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.requestNumber}>#{item.request_number}</Text>
+                    <Text style={styles.requestTypeTitle}>
+                      {permTab === 'incoming'
+                        ? `${item.guard_name} needs cover`
+                        : item.duration_type === 'half_day'
+                        ? 'Half Day Permission'
+                        : `${item.hours}h Hourly Permission`}
+                    </Text>
+                    {item.shift_name ? (
+                      <Text style={styles.sectionSub}>{item.shift_name}</Text>
+                    ) : null}
+                  </View>
+                  <View style={[styles.permBadge, { backgroundColor: badge.bg }]}>
+                    <Text style={[styles.permBadgeText, { color: badge.color }]}>{badge.label}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.requestDatesRow}>
+                  <MaterialCommunityIcons name="calendar-clock" size={16} color={theme.colors.primary} />
+                  <Text style={styles.requestDatesText}>
+                    {item.permission_date} • {item.start_time} – {item.end_time} ({item.hours}h)
+                  </Text>
+                </View>
+
+                {item.branch_name ? (
+                  <View style={styles.permMetaRow}>
+                    <MaterialCommunityIcons
+                      name="map-marker-outline"
+                      size={15}
+                      color={theme.colors.textMuted}
+                    />
+                    <Text style={styles.permMetaText}>{item.branch_name}</Text>
+                  </View>
+                ) : null}
+
+                <View style={styles.reasonBox}>
+                  <Text style={styles.reasonLabel}>Reason:</Text>
+                  <Text style={styles.reasonText}>{item.reason}</Text>
+                </View>
+
+                {item.assigned_guard_name ? (
+                  <View style={styles.permAssignedBox}>
+                    <MaterialCommunityIcons
+                      name="account-check"
+                      size={16}
+                      color={theme.colors.success}
+                    />
+                    <Text style={styles.permAssignedText}>
+                      Covered by: {item.assigned_guard_name} (
+                      {item.assignment_source === 'guard_accepted'
+                        ? 'Accepted'
+                        : 'Admin Assigned'}
+                      )
+                    </Text>
+                  </View>
+                ) : null}
+
+                {canRespond && (
+                  <View style={styles.permActionsRow}>
+                    <TouchableOpacity
+                      style={styles.permDeclineBtn}
+                      disabled={actingPermId === item.id}
+                      onPress={() => handlePermissionRespond(item, 'decline')}
+                    >
+                      <Text style={styles.permDeclineText}>Decline</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.permAcceptBtn}
+                      disabled={actingPermId === item.id}
+                      onPress={() => handlePermissionRespond(item, 'accept')}
+                    >
+                      {actingPermId === item.id ? (
+                        <ActivityIndicator size="small" color={theme.colors.textOnPrimary} />
+                      ) : (
+                        <Text style={styles.permAcceptText}>Accept (Overtime)</Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {canCancelPerm && (
+                  <View style={styles.cardActionsRow}>
+                    <TouchableOpacity
+                      onPress={() => handleCancelPermission(item)}
+                      style={styles.cancelRequestBtn}
+                      disabled={actingPermId === item.id}
+                      activeOpacity={0.7}
+                    >
+                      {actingPermId === item.id ? (
+                        <ActivityIndicator size="small" color={theme.colors.primary} />
+                      ) : (
+                        <>
+                          <MaterialCommunityIcons name="close" size={15} color={theme.colors.primary} />
+                          <Text style={styles.cancelRequestBtnText}>Cancel Permission</Text>
                         </>
                       )}
                     </TouchableOpacity>
@@ -1011,5 +1252,96 @@ const styles = StyleSheet.create({
     color: theme.colors.textOnPrimary,
     fontWeight: '700',
     fontSize: 14,
+  },
+  permTabs: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  permTab: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    alignItems: 'center',
+  },
+  permTabActive: {
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary,
+  },
+  permTabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: theme.colors.textMuted,
+  },
+  permTabTextActive: {
+    color: theme.colors.textOnPrimary,
+    fontWeight: '700',
+  },
+  permBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  permBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  permMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  permMetaText: {
+    fontSize: 12,
+    color: theme.colors.textMuted,
+  },
+  permAssignedBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    padding: 8,
+    borderRadius: 8,
+    backgroundColor: theme.colors.successBg,
+    marginTop: 4,
+  },
+  permAssignedText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.success,
+  },
+  permActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 10,
+  },
+  permDeclineBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    alignItems: 'center',
+    backgroundColor: theme.colors.backgroundDarker,
+  },
+  permDeclineText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: theme.colors.text,
+  },
+  permAcceptBtn: {
+    flex: 1.4,
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+    backgroundColor: theme.colors.primary,
+  },
+  permAcceptText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: theme.colors.textOnPrimary,
   },
 });

@@ -34,7 +34,7 @@ const timeToMinutes = (timeStr: string): number => {
  * Resolve local wall-clock date string (YYYY-MM-DD) and minutes from midnight
  * using either the client's UTC offset (minutes) or the branch's IANA timezone.
  */
-const getWallClockInfo = (
+export const getWallClockInfo = (
   date: Date,
   tzOffsetMinutes?: number,
   timeZone?: string
@@ -385,18 +385,7 @@ export class AttendanceService {
     const shift = activeRecord.shift;
     const deviceDate = new Date(input.device_time);
 
-    // 3. GPS Accuracy check on check-out (allow check-out even outside geofence)
-    if (shift && (shift.check_type === 'gps' || input.method === 'gps')) {
-      if (input.accuracy_m > env.MAX_GPS_ACCURACY_METERS) {
-        throw new AppError(
-          'POOR_GPS_ACCURACY',
-          `GPS signal accuracy is too weak (±${Math.round(input.accuracy_m)}m).`,
-          400
-        );
-      }
-    }
-
-    // 4. Rule 7: Round clock time to 5 minutes
+    // 3. Rule 7: Round clock time to 5 minutes (check-out allowed regardless of geofence/GPS accuracy)
     const roundedCheckOut = roundTimeToMinutes(
       deviceDate,
       env.ATTENDANCE_ROUNDING_MINUTES

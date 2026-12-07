@@ -184,6 +184,8 @@ export class AuthService {
         branch_id: user.branch_id,
         branch_name: user.branch?.name ?? null,
         managerial_access: user.managerial_access,
+        restrict_early_start: user.restrict_early_start,
+        auto_checkout: user.auto_checkout,
         photo_url: user.photo_url ?? null,
         id_number: user.id_number ?? null,
         position: user.position ?? null,

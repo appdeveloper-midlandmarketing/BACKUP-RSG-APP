@@ -265,6 +265,27 @@ export const Attendance: React.FC = () => {
     link.remove();
   };
 
+  const formatBreakDuration = (row: any) => {
+    let totalSeconds = Number(row.break_seconds || 0);
+    if (row.is_on_break && row.break_started_at) {
+      const elapsed = Math.max(
+        0,
+        Math.floor((Date.now() - new Date(row.break_started_at).getTime()) / 1000)
+      );
+      totalSeconds += elapsed;
+    }
+    if (totalSeconds > 0) {
+      const hrs = Math.floor(totalSeconds / 3600);
+      const mins = Math.floor((totalSeconds % 3600) / 60);
+      const secs = totalSeconds % 60;
+      if (hrs > 0) return `${hrs}h ${mins}m`;
+      if (mins > 0) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+      return `${secs}s`;
+    }
+    const mins = Number(row.break_minutes || 0);
+    return `${mins}m`;
+  };
+
   const columns: Column<any>[] = [
     {
       key: 'officer',
@@ -308,19 +329,45 @@ export const Attendance: React.FC = () => {
     {
       key: 'payroll',
       header: 'Duration & Rules',
+      render: (row) => (
+        <div style={{ fontSize: '12px' }}>
+          <div><strong>{row.hours_worked ? `${row.hours_worked}h` : '-'}</strong> worked</div>
+          <div style={{ color: 'var(--color-text-muted)' }}>
+            OT: {row.overtime_hours ? `${row.overtime_hours}h` : '0h'} • Lunch: {row.lunch_deduction || 0}m
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'break_time',
+      header: 'Break Time',
       render: (row) => {
         const allowedBreak = row.user?.break_minutes;
         const usedBreak = row.break_minutes || 0;
         const breakExceeded = allowedBreak != null && usedBreak > allowedBreak;
+        const formatted = formatBreakDuration(row);
         return (
           <div style={{ fontSize: '12px' }}>
-            <div><strong>{row.hours_worked ? `${row.hours_worked}h` : '-'}</strong> worked</div>
-            <div style={{ color: 'var(--color-text-muted)' }}>
-              OT: {row.overtime_hours ? `${row.overtime_hours}h` : '0h'} • Lunch: {row.lunch_deduction || 0}m •{' '}
-              <span style={breakExceeded ? { color: 'var(--color-warning)', fontWeight: 700 } : undefined}>
-                Break: {usedBreak}m{allowedBreak != null ? `/${allowedBreak}m` : ''}
-              </span>
+            <div
+              style={{
+                fontWeight: 700,
+                color: breakExceeded ? 'var(--color-warning)' : 'var(--color-text)',
+              }}
+            >
+              {formatted}
+              {allowedBreak != null ? (
+                <span style={{ fontWeight: 400, color: 'var(--color-text-muted)' }}>
+                  {' '}/ {allowedBreak}m
+                </span>
+              ) : null}
             </div>
+            {row.is_on_break ? (
+              <span className="badge badge-warning" style={{ marginTop: '4px', display: 'inline-block' }}>
+                On Break
+              </span>
+            ) : breakExceeded ? (
+              <span style={{ fontSize: '11px', color: 'var(--color-warning)' }}>Exceeded</span>
+            ) : null}
           </div>
         );
       },

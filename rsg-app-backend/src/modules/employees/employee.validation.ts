@@ -96,7 +96,7 @@ export const createEmployeeSchema = z
     status: z.nativeEnum(UserStatus).default(UserStatus.active),
     managerial_access: z.boolean().default(false),
     restrict_early_start: z.boolean().default(true),
-    auto_checkout: z.boolean().default(false),
+    auto_checkout: z.boolean().default(true),
   })
   .refine(
     (data: any) => data.hourly_rate !== undefined || data.pay_rate !== undefined,

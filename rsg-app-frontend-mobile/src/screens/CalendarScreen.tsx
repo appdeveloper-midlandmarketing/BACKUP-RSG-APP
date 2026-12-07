@@ -28,7 +28,6 @@ import { AttendanceRecord } from '../types/attendance';
 import { leaveApi, LeaveDayEntry } from '../plugins/leave';
 import {
   permissionsApi,
-  RequestPermissionModal,
   type PermissionRequest,
 } from '../plugins/permissions';
 
@@ -90,7 +89,6 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
   const [attendanceList, setAttendanceList] = useState<AttendanceRecord[]>([]);
   const [incomingPermissions, setIncomingPermissions] = useState<PermissionRequest[]>([]);
   const [myPermissions, setMyPermissions] = useState<PermissionRequest[]>([]);
-  const [permModalVisible, setPermModalVisible] = useState<boolean>(false);
   const [actingPermId, setActingPermId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -233,6 +231,14 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
           (!user?.id || p.assigned_guard_id === user.id)
       ),
     [incomingPermissions, selectedDate, user?.id]
+  );
+
+  const assignedOvertime = useMemo(
+    () =>
+      incomingPermissions.filter(
+        (p) => p.status === 'assigned' && (!user?.id || p.assigned_guard_id === user.id)
+      ),
+    [incomingPermissions, user?.id]
   );
 
   const pendingIncomingCount = useMemo(
@@ -582,7 +588,9 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
         {selectedShifts.length === 0 &&
         selectedAttendance.length === 0 &&
         selectedLeaves.length === 0 &&
-        selectedOvertimeShifts.length === 0 ? (
+        selectedOvertimeShifts.length === 0 &&
+        selectedIncomingPerms.length === 0 &&
+        selectedMyPerms.length === 0 ? (
           <Card style={styles.emptyCard}>
             <MaterialCommunityIcons
               name="calendar-blank-outline"
@@ -676,115 +684,197 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
           </Card>
         ))}
 
-        {/* Overtime & Permission Request Section */}
-        <Card style={styles.detailCard}>
-          <View style={styles.otSectionHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.detailTitle}>Overtime & Permission Requests</Text>
-              <Text style={styles.detailSub}>
-                Ask a same-branch guard to cover your hours as overtime
-              </Text>
-            </View>
-            <TouchableOpacity
-              onPress={() => setPermModalVisible(true)}
-              style={styles.requestOtBtn}
-              activeOpacity={0.85}
-            >
-              <MaterialCommunityIcons name="plus" size={16} color={theme.colors.textOnPrimary} />
-              <Text style={styles.requestOtBtnText}>Request OT</Text>
-            </TouchableOpacity>
-          </View>
-
-          {selectedIncomingPerms.map((p) => {
-            const canAct = p.status === 'pending_guard' && p.my_response_status === 'pending';
-            return (
-              <View key={`inc-${p.id}`} style={styles.otItemBox}>
-                <View style={styles.detailTopRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.otItemTitle}>
-                      Cover Request: {p.guard_name}
-                    </Text>
-                    <Text style={styles.detailSub}>
-                      {p.permission_date} • {p.start_time}–{p.end_time} ({p.hours}h)
-                      {p.shift_name ? ` • ${p.shift_name}` : ''}
-                    </Text>
-                  </View>
-                  <Badge
-                    label={canAct ? 'Overtime Offer' : p.status.replace('_', ' ')}
-                    variant={canAct ? 'warning' : 'neutral'}
-                  />
-                </View>
-                <Text style={styles.otReasonText}>Reason: {p.reason}</Text>
-                {canAct && (
-                  <View style={styles.otActionsRow}>
-                    <TouchableOpacity
-                      style={styles.otDeclineBtn}
-                      disabled={actingPermId === p.id}
-                      onPress={() => handlePermissionRespond(p, 'decline')}
-                    >
-                      <Text style={styles.otDeclineText}>Reject</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.otAcceptBtn}
-                      disabled={actingPermId === p.id}
-                      onPress={() => handlePermissionRespond(p, 'accept')}
-                    >
-                      {actingPermId === p.id ? (
-                        <ActivityIndicator size="small" color={theme.colors.textOnPrimary} />
-                      ) : (
-                        <Text style={styles.otAcceptText}>Accept (Overtime)</Text>
-                      )}
-                    </TouchableOpacity>
-                  </View>
-                )}
-              </View>
-            );
-          })}
-
-          {selectedMyPerms.map((p) => (
-            <View key={`my-${p.id}`} style={styles.otItemBox}>
+        {/* Incoming Cover / Overtime Requests (styled like shift info cards) */}
+        {selectedIncomingPerms.map((p) => {
+          const canAct = p.status === 'pending_guard' && p.my_response_status === 'pending';
+          return (
+            <Card key={`inc-${p.id}`} style={styles.detailCard}>
               <View style={styles.detailTopRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.otItemTitle}>
-                    My {p.duration_type === 'half_day' ? 'Half Day' : `${p.hours}h`} Request
+                  <Text style={styles.detailTitle}>
+                    Cover Request: {p.guard_name}
                   </Text>
                   <Text style={styles.detailSub}>
-                    {p.start_time}–{p.end_time} • {p.request_number}
+                    {p.shift_name || 'Branch Shift'} • {p.permission_date}
                   </Text>
                 </View>
                 <Badge
-                  label={
-                    p.status === 'assigned'
-                      ? 'Covered'
-                      : p.status === 'needs_admin'
-                      ? 'Sent to Admin'
-                      : p.status === 'resolved'
-                      ? 'Resolved'
-                      : p.status.replace('_', ' ')
-                  }
-                  variant={
-                    p.status === 'assigned' || p.status === 'resolved'
-                      ? 'success'
-                      : p.status === 'needs_admin'
-                      ? 'danger'
-                      : 'warning'
-                  }
+                  label={canAct ? 'Overtime Offer' : p.status.replace('_', ' ')}
+                  variant={canAct ? 'warning' : 'neutral'}
                 />
               </View>
-              {p.assigned_guard_name && (
-                <Text style={styles.otCoveredText}>
-                  Covered by: {p.assigned_guard_name}
-                </Text>
-              )}
-            </View>
-          ))}
 
-          {selectedIncomingPerms.length === 0 && selectedMyPerms.length === 0 && (
-            <Text style={styles.otEmptyText}>
-              No overtime or permission requests for {selectedDate}. Tap "Request OT" to ask a branch guard.
-            </Text>
+              <View style={styles.shiftMetaRow}>
+                <View style={styles.metaChip}>
+                  <MaterialCommunityIcons
+                    name="clock-outline"
+                    size={15}
+                    color={theme.colors.primary}
+                  />
+                  <Text style={styles.metaChipText}>
+                    {p.start_time} - {p.end_time}
+                  </Text>
+                </View>
+
+                <View style={styles.metaChip}>
+                  <MaterialCommunityIcons
+                    name="timer-outline"
+                    size={15}
+                    color={theme.colors.ink}
+                  />
+                  <Text style={styles.metaChipText}>{p.hours}h</Text>
+                </View>
+              </View>
+
+              {!!p.reason && (
+                <Text style={styles.otReasonText}>Reason: {p.reason}</Text>
+              )}
+
+              {canAct && (
+                <View style={styles.otActionsRow}>
+                  <TouchableOpacity
+                    style={styles.otDeclineBtn}
+                    disabled={actingPermId === p.id}
+                    onPress={() => handlePermissionRespond(p, 'decline')}
+                  >
+                    <Text style={styles.otDeclineText}>Reject</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.otAcceptBtn}
+                    disabled={actingPermId === p.id}
+                    onPress={() => handlePermissionRespond(p, 'accept')}
+                  >
+                    {actingPermId === p.id ? (
+                      <ActivityIndicator size="small" color={theme.colors.textOnPrimary} />
+                    ) : (
+                      <Text style={styles.otAcceptText}>Accept (Overtime)</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              )}
+            </Card>
+          );
+        })}
+
+        {/* My Permission / Overtime Requests (styled like shift info cards) */}
+        {selectedMyPerms.map((p) => (
+          <Card key={`my-${p.id}`} style={styles.detailCard}>
+            <View style={styles.detailTopRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.detailTitle}>
+                  My {p.duration_type === 'half_day' ? 'Half Day' : `${p.hours}h`} Request
+                </Text>
+                <Text style={styles.detailSub}>
+                  {p.request_number}
+                  {p.assigned_guard_name ? ` • Covered by ${p.assigned_guard_name}` : ''}
+                </Text>
+              </View>
+              <Badge
+                label={
+                  p.status === 'assigned'
+                    ? 'Covered'
+                    : p.status === 'needs_admin'
+                    ? 'Sent to Admin'
+                    : p.status === 'resolved'
+                    ? 'Resolved'
+                    : p.status.replace('_', ' ')
+                }
+                variant={
+                  p.status === 'assigned' || p.status === 'resolved'
+                    ? 'success'
+                    : p.status === 'needs_admin'
+                    ? 'danger'
+                    : 'warning'
+                }
+              />
+            </View>
+
+            <View style={styles.shiftMetaRow}>
+              <View style={styles.metaChip}>
+                <MaterialCommunityIcons
+                  name="clock-outline"
+                  size={15}
+                  color={theme.colors.primary}
+                />
+                <Text style={styles.metaChipText}>
+                  {p.start_time} - {p.end_time}
+                </Text>
+              </View>
+
+              <View style={styles.metaChip}>
+                <MaterialCommunityIcons
+                  name="timer-outline"
+                  size={15}
+                  color={theme.colors.ink}
+                />
+                <Text style={styles.metaChipText}>{p.hours}h</Text>
+              </View>
+            </View>
+          </Card>
+        ))}
+
+        {/* Assigned Overtime Shifts (copy from OvertimeDetailsScreen) */}
+        <View style={styles.assignedOtSection}>
+          <Text style={styles.assignedOtTitle}>Assigned Overtime Shifts</Text>
+          {assignedOvertime.length === 0 ? (
+            <Card style={styles.emptyCard}>
+              <MaterialCommunityIcons
+                name="clock-check-outline"
+                size={38}
+                color={theme.colors.textDim}
+              />
+              <Text style={styles.emptyTitle}>No overtime shifts assigned yet</Text>
+              <Text style={styles.emptySubtitle}>
+                Accepted overtime cover requests will appear here and on your Calendar below your regular shift.
+              </Text>
+            </Card>
+          ) : (
+            assignedOvertime.map((item) => (
+              <Card key={`ot-assigned-${item.id}`} style={styles.detailCard}>
+                <View style={styles.detailTopRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.detailTitle}>
+                      Overtime Shift{item.shift_name ? ` (${item.shift_name})` : ''}
+                    </Text>
+                    <Text style={styles.detailSub}>
+                      {item.branch_name || 'Site Assignment'} • Covering {item.guard_name}
+                    </Text>
+                  </View>
+                  <Badge label="Overtime" variant="success" />
+                </View>
+
+                <View style={styles.shiftMetaRow}>
+                  <View style={styles.metaChip}>
+                    <MaterialCommunityIcons
+                      name="calendar-outline"
+                      size={15}
+                      color={theme.colors.primary}
+                    />
+                    <Text style={styles.metaChipText}>{item.permission_date}</Text>
+                  </View>
+                  <View style={styles.metaChip}>
+                    <MaterialCommunityIcons
+                      name="clock-outline"
+                      size={15}
+                      color={theme.colors.primary}
+                    />
+                    <Text style={styles.metaChipText}>
+                      {item.start_time} - {item.end_time}
+                    </Text>
+                  </View>
+                  <View style={styles.metaChip}>
+                    <MaterialCommunityIcons
+                      name="timer-outline"
+                      size={15}
+                      color={theme.colors.ink}
+                    />
+                    <Text style={styles.metaChipText}>{item.hours}h OT</Text>
+                  </View>
+                </View>
+              </Card>
+            ))
           )}
-        </Card>
+        </View>
             </>
           );
 
@@ -805,13 +895,6 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
           );
         })()}
       </ScrollView>
-
-      <RequestPermissionModal
-        visible={permModalVisible}
-        defaultDate={selectedDate}
-        onClose={() => setPermModalVisible(false)}
-        onSubmitted={loadCalendarData}
-      />
     </SafeAreaView>
   );
 };
@@ -1331,46 +1414,15 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 8,
   },
-  otSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 10,
-  },
-  requestOtBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: theme.colors.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  requestOtBtnText: {
-    color: theme.colors.textOnPrimary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  otItemBox: {
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
-    paddingTop: 10,
-    marginTop: 8,
-    gap: 6,
-  },
-  otItemTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: theme.colors.text,
-  },
   otReasonText: {
     fontSize: 12,
     color: theme.colors.textMuted,
+    marginTop: 8,
   },
   otActionsRow: {
     flexDirection: 'row',
     gap: 8,
-    marginTop: 4,
+    marginTop: 10,
   },
   otDeclineBtn: {
     flex: 1,
@@ -1398,14 +1450,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: theme.colors.textOnPrimary,
   },
-  otCoveredText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: theme.colors.success,
+  assignedOtSection: {
+    marginTop: 6,
+    gap: 10,
   },
-  otEmptyText: {
-    fontSize: 12,
-    color: theme.colors.textDim,
-    marginTop: 2,
+  assignedOtTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: theme.colors.text,
   },
 });

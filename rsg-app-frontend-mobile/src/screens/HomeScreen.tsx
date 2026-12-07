@@ -146,6 +146,27 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     return nowMinutes < startMinutes;
   }, [activeShift, nowMinutes, user?.restrict_early_start]);
 
+  const lastAutoRefreshMinuteRef = useRef<number>(-1);
+  useEffect(() => {
+    if (!isClockedIn || !activeShift?.end_time || !user?.auto_checkout || activeShift.overtime_enabled) {
+      return;
+    }
+    const [sh, sm] = (activeShift.start_time || '00:00').split(':').map(Number);
+    const [eh, em] = activeShift.end_time.split(':').map(Number);
+    if (Number.isNaN(eh) || Number.isNaN(em)) return;
+    const startMinutes = sh * 60 + sm;
+    const endMinutes = eh * 60 + em;
+    const isOvernight = endMinutes < startMinutes;
+    const pastShiftEnd = isOvernight
+      ? nowMinutes >= endMinutes && nowMinutes < startMinutes
+      : nowMinutes >= endMinutes;
+
+    if (pastShiftEnd && lastAutoRefreshMinuteRef.current !== nowMinutes) {
+      lastAutoRefreshMinuteRef.current = nowMinutes;
+      loadShiftData();
+    }
+  }, [isClockedIn, activeShift, nowMinutes, user?.auto_checkout]);
+
   // 5-day horizontal date strip centered near today (matching reference UI)
   const dateStrip = useMemo(() => {
     const base = new Date();
@@ -646,16 +667,26 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
     setIsActionLoading(true);
     try {
-      const loc = await locationService.getCurrentPosition({ requireStrictAccuracy: true });
-      setLocationSnapshot(loc);
-      setLocationError(null);
-      setLocationErrorType(null);
+      let loc: LocationSnapshot;
+      try {
+        loc = await locationService.getCurrentPosition({ requireStrictAccuracy: false });
+        setLocationSnapshot(loc);
+        setLocationError(null);
+        setLocationErrorType(null);
+      } catch {
+        loc = locationSnapshot || {
+          lat: 0,
+          lng: 0,
+          accuracy_m: 1,
+          device_time: new Date().toISOString(),
+        };
+      }
 
       const targetBranch: Branch | undefined =
         targetShift?.branch ||
         (user?.branch ? { ...user.branch, is_active: user.branch.is_active ?? true } : undefined);
 
-      if (targetBranch) {
+      if (targetBranch && loc.lat !== 0 && loc.lng !== 0) {
         const geofence = locationService.checkGeofence(loc, targetBranch);
         setGeofenceResult(geofence);
       }

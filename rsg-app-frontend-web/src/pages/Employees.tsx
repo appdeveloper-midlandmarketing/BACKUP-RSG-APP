@@ -76,6 +76,7 @@ export const Employees: React.FC = () => {
   const [licenceNumber, setLicenceNumber] = useState('');
   const [managerialAccess, setManagerialAccess] = useState(false);
   const [restrictEarlyStart, setRestrictEarlyStart] = useState(true);
+  const [autoCheckout, setAutoCheckout] = useState(true);
 
   // ─── Edit Form State ─────────────────────────────────────────────────────────
   const [editData, setEditData] = useState<any>({});
@@ -228,6 +229,7 @@ export const Employees: React.FC = () => {
     setLicenceNumber('');
     setManagerialAccess(false);
     setRestrictEarlyStart(true);
+    setAutoCheckout(true);
     setFormError(null);
   };
 
@@ -371,7 +373,7 @@ export const Employees: React.FC = () => {
       licence_number: licenceNumber.trim(),
       managerial_access: managerialAccess,
       restrict_early_start: restrictEarlyStart,
-      auto_checkout: false,
+      auto_checkout: autoCheckout,
     });
   };
 
@@ -425,6 +427,7 @@ export const Employees: React.FC = () => {
       licence_number: editData.licence_number?.trim(),
       documents: editDocuments,
       restrict_early_start: Boolean(editData.restrict_early_start),
+      auto_checkout: Boolean(editData.auto_checkout),
     };
 
     if (editPassword && editPassword.trim().length >= 8) {
@@ -1083,6 +1086,19 @@ export const Employees: React.FC = () => {
                 Restrict Early Check-In (Block check-in before scheduled shift start time)
               </label>
             </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+              <input
+                type="checkbox"
+                id="autoCheckoutCreate"
+                checked={autoCheckout}
+                onChange={(e) => setAutoCheckout(e.target.checked)}
+                style={{ width: '16px', height: '16px', accentColor: 'var(--color-primary)' }}
+              />
+              <label htmlFor="autoCheckoutCreate" style={{ fontSize: '13px', color: 'var(--color-text)' }}>
+                Auto Check-Out (Automatically clock out when shift ends unless overtime is enabled)
+              </label>
+            </div>
           </div>
 
           {/* Form Error Banner at bottom if scrolled */}
@@ -1368,6 +1384,19 @@ export const Employees: React.FC = () => {
                 />
                 <label htmlFor="restrictEarlyStartEdit" style={{ fontSize: '13px', color: 'var(--color-text)' }}>
                   Restrict Early Check-In (Block check-in before scheduled shift start time)
+                </label>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
+                <input
+                  type="checkbox"
+                  id="autoCheckoutEdit"
+                  checked={Boolean(editData.auto_checkout)}
+                  onChange={(e) => setEditData({ ...editData, auto_checkout: e.target.checked })}
+                  style={{ width: '16px', height: '16px', accentColor: 'var(--color-primary)' }}
+                />
+                <label htmlFor="autoCheckoutEdit" style={{ fontSize: '13px', color: 'var(--color-text)' }}>
+                  Auto Check-Out (Automatically clock out when shift ends unless overtime is enabled)
                 </label>
               </div>
             </div>
