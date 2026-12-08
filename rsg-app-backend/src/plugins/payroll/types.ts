@@ -98,6 +98,7 @@ export interface BranchRateOverride {
   id: string;
   branch_id: string;
   branch_name?: string | null;
+  branch_client_name?: string | null;
   user_id: string | null;
   user_name?: string | null;
   hourly_rate_pence: number | null;
@@ -115,6 +116,12 @@ export interface BranchRateOverride {
   created_at: string;
 }
 
+export interface EmployeeBranchSummary {
+  id: string;
+  name: string;
+  client_name: string | null;
+}
+
 export interface EmployeeRateSummary {
   user_id: string;
   name: string;
@@ -124,6 +131,7 @@ export interface EmployeeRateSummary {
   position: string | null;
   branch_id: string | null;
   branch_name: string | null;
+  current_branches: EmployeeBranchSummary[];
   has_rate: boolean;
   current_rate: EmployeeRateCard | null;
   active_branch_overrides: BranchRateOverride[];

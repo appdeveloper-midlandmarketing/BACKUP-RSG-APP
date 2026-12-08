@@ -2,7 +2,10 @@ import request from 'supertest';
 import { Role, UserStatus } from '@prisma/client';
 
 interface MockPayrollStore {
+  clients: any[];
   branches: any[];
+  shifts: any[];
+  shiftAssignments: any[];
   users: any[];
   leaveTypes: any[];
   payrollSettings: any[];
@@ -13,9 +16,82 @@ interface MockPayrollStore {
 }
 
 const store: MockPayrollStore = {
+  clients: [
+    { id: 'client-1', name: 'Acme Retail' },
+    { id: 'client-2', name: 'Beta Logistics' },
+  ],
   branches: [
-    { id: 'branch-1', name: 'London HQ', timezone: 'Europe/London' },
-    { id: 'branch-2', name: 'Manchester Site', timezone: 'Europe/London' },
+    {
+      id: 'branch-1',
+      name: 'London HQ',
+      client_id: 'client-1',
+      client: { id: 'client-1', name: 'Acme Retail' },
+      deleted_at: null,
+      timezone: 'Europe/London',
+    },
+    {
+      id: 'branch-2',
+      name: 'Manchester Site',
+      client_id: 'client-2',
+      client: { id: 'client-2', name: 'Beta Logistics' },
+      deleted_at: null,
+      timezone: 'Europe/London',
+    },
+    {
+      id: 'branch-3',
+      name: 'Heathrow Gate',
+      client_id: 'client-1',
+      client: { id: 'client-1', name: 'Acme Retail' },
+      deleted_at: null,
+      timezone: 'Europe/London',
+    },
+    {
+      id: 'branch-4',
+      name: 'Leeds Depot',
+      client_id: 'client-2',
+      client: { id: 'client-2', name: 'Beta Logistics' },
+      deleted_at: null,
+      timezone: 'Europe/London',
+    },
+  ],
+  shifts: [
+    { id: 'shift-1', branch_id: 'branch-1', deleted_at: null },
+    { id: 'shift-2', branch_id: 'branch-2', deleted_at: null },
+    { id: 'shift-3', branch_id: 'branch-3', deleted_at: null },
+    { id: 'shift-4', branch_id: 'branch-4', deleted_at: null },
+  ],
+  shiftAssignments: [
+    // guard-1 currently works at branch-1 (Acme Retail) AND branch-2 (Beta Logistics)
+    {
+      id: 'sa-1',
+      user_id: 'guard-1',
+      shift_id: 'shift-1',
+      start_date: new Date('2026-11-01T00:00:00.000Z'),
+      end_date: null,
+    },
+    {
+      id: 'sa-2',
+      user_id: 'guard-1',
+      shift_id: 'shift-2',
+      start_date: new Date('2026-11-15T00:00:00.000Z'),
+      end_date: null,
+    },
+    // guard-2 worked at branch-3 (Acme Retail) 15 days ago (ended 2026-11-18, within 30 days of 2026-12-03), not currently active
+    {
+      id: 'sa-3',
+      user_id: 'guard-2',
+      shift_id: 'shift-3',
+      start_date: new Date('2026-11-01T00:00:00.000Z'),
+      end_date: new Date('2026-11-18T00:00:00.000Z'),
+    },
+    // guard-2 worked at branch-4 (Beta Logistics) 45 days ago (ended 2026-10-19, outside 30-day window of 2026-12-03)
+    {
+      id: 'sa-4',
+      user_id: 'guard-2',
+      shift_id: 'shift-4',
+      start_date: new Date('2026-10-01T00:00:00.000Z'),
+      end_date: new Date('2026-10-19T00:00:00.000Z'),
+    },
   ],
   users: [
     {
@@ -25,9 +101,9 @@ const store: MockPayrollStore = {
       role: Role.admin,
       status: UserStatus.active,
       position: 'Director',
-      branch_id: 'branch-1',
+      branch_id: null,
       managerial_access: true,
-      branch: { id: 'branch-1', name: 'London HQ', timezone: 'Europe/London' },
+      branch: null,
     },
     {
       id: 'manager-1',
@@ -36,9 +112,9 @@ const store: MockPayrollStore = {
       role: Role.manager,
       status: UserStatus.active,
       position: 'Operations Manager',
-      branch_id: 'branch-1',
+      branch_id: null,
       managerial_access: true,
-      branch: { id: 'branch-1', name: 'London HQ', timezone: 'Europe/London' },
+      branch: null,
     },
     {
       id: 'guard-1',
@@ -47,9 +123,9 @@ const store: MockPayrollStore = {
       role: Role.employee,
       status: UserStatus.active,
       position: 'SIA Guard',
-      branch_id: 'branch-1',
+      branch_id: null,
       managerial_access: false,
-      branch: { id: 'branch-1', name: 'London HQ', timezone: 'Europe/London' },
+      branch: null,
     },
     {
       id: 'guard-2',
@@ -58,9 +134,9 @@ const store: MockPayrollStore = {
       role: Role.employee,
       status: UserStatus.active,
       position: 'Control Room Operator',
-      branch_id: 'branch-2',
+      branch_id: null,
       managerial_access: false,
-      branch: { id: 'branch-2', name: 'Manchester Site', timezone: 'Europe/London' },
+      branch: null,
     },
     {
       id: 'admin-suspended',
@@ -69,9 +145,9 @@ const store: MockPayrollStore = {
       role: Role.admin,
       status: UserStatus.suspended,
       position: 'Former Admin',
-      branch_id: 'branch-1',
+      branch_id: null,
       managerial_access: true,
-      branch: { id: 'branch-1', name: 'London HQ', timezone: 'Europe/London' },
+      branch: null,
     },
   ],
   leaveTypes: [
@@ -208,7 +284,13 @@ jest.mock('../../config/prisma', () => {
           const b = store.branches.find((x) => x.id === r.branch_id);
           const tu = r.user_id ? store.users.find((x) => x.id === r.user_id) : null;
           const cu = r.created_by ? store.users.find((x) => x.id === r.created_by) : null;
-          return { ...r, branch_name: b?.name || null, user_name: tu?.name || null, created_by_name: cu?.name || null };
+          return {
+            ...r,
+            branch_name: b?.name || null,
+            branch_client_name: b?.client?.name || null,
+            user_name: tu?.name || null,
+            created_by_name: cu?.name || null,
+          };
         });
     }
     if (q.includes('FROM payroll_branch_rates pbr') && q.includes('WHERE pbr.id = ?')) {
@@ -219,7 +301,13 @@ jest.mock('../../config/prisma', () => {
           const b = store.branches.find((x) => x.id === r.branch_id);
           const tu = r.user_id ? store.users.find((x) => x.id === r.user_id) : null;
           const cu = r.created_by ? store.users.find((x) => x.id === r.created_by) : null;
-          return { ...r, branch_name: b?.name || null, user_name: tu?.name || null, created_by_name: cu?.name || null };
+          return {
+            ...r,
+            branch_name: b?.name || null,
+            branch_client_name: b?.client?.name || null,
+            user_name: tu?.name || null,
+            created_by_name: cu?.name || null,
+          };
         });
     }
     if (q.includes('FROM payroll_branch_rates pbr') && q.includes('WHERE pbr.user_id = ?')) {
@@ -229,7 +317,13 @@ jest.mock('../../config/prisma', () => {
           const b = store.branches.find((x) => x.id === r.branch_id);
           const tu = r.user_id ? store.users.find((x) => x.id === r.user_id) : null;
           const cu = r.created_by ? store.users.find((x) => x.id === r.created_by) : null;
-          return { ...r, branch_name: b?.name || null, user_name: tu?.name || null, created_by_name: cu?.name || null };
+          return {
+            ...r,
+            branch_name: b?.name || null,
+            branch_client_name: b?.client?.name || null,
+            user_name: tu?.name || null,
+            created_by_name: cu?.name || null,
+          };
         });
     }
     if (q.includes('FROM payroll_branch_rates pbr') && q.includes('WHERE pbr.user_id IS NOT NULL')) {
@@ -253,7 +347,13 @@ jest.mock('../../config/prisma', () => {
           const b = store.branches.find((x) => x.id === r.branch_id);
           const tu = r.user_id ? store.users.find((x) => x.id === r.user_id) : null;
           const cu = r.created_by ? store.users.find((x) => x.id === r.created_by) : null;
-          return { ...r, branch_name: b?.name || null, user_name: tu?.name || null, created_by_name: cu?.name || null };
+          return {
+            ...r,
+            branch_name: b?.name || null,
+            branch_client_name: b?.client?.name || null,
+            user_name: tu?.name || null,
+            created_by_name: cu?.name || null,
+          };
         });
     }
     if (q.startsWith('SELECT * FROM payroll_branch_rates WHERE branch_id = ? AND user_id = ?')) {
@@ -536,6 +636,29 @@ jest.mock('../../config/prisma', () => {
       },
       branch: {
         findUnique: async ({ where }: any) => store.branches.find((b) => b.id === where.id) || null,
+      },
+      shiftAssignment: {
+        findMany: async ({ where }: any) =>
+          store.shiftAssignments
+            .map((a) => {
+              const s = store.shifts.find((sh) => sh.id === a.shift_id);
+              const b = s ? store.branches.find((br) => br.id === s.branch_id) : null;
+              return {
+                ...a,
+                shift: s ? { ...s, branch: b || null } : null,
+              };
+            })
+            .filter((a) => {
+              if (!a.shift || a.shift.deleted_at !== null) return false;
+              const lte = where?.start_date?.lte;
+              if (lte && a.start_date > lte) return false;
+              const orCond = where?.OR;
+              if (Array.isArray(orCond)) {
+                const gte = orCond.find((c: any) => c.end_date?.gte)?.end_date?.gte;
+                if (gte && a.end_date !== null && a.end_date < gte) return false;
+              }
+              return true;
+            }),
       },
       auditLog: {
         create: async ({ data }: any) => {
@@ -951,6 +1074,56 @@ describe('Payroll Plugin — Phase A (Settings, Rates & Rules)', () => {
       expect(rMissing.missing_rate).toBe(true);
       expect(rMissing.hourly_rate_pence).toBeNull();
       expect(rMissing.hourly_rate_source).toBe('none');
+      expect(listBr.body.data.branch_rates[0].branch_client_name).toBeTruthy();
+    });
+
+    it('filters rate cards by branch via shift_assignments (currently or last 30 days) across two clients and shows current branches', async () => {
+      // Unfiltered: Ravi shows both currently assigned branches across two clients; Alice shows no current branches
+      const allRes = await request(app)
+        .get('/payroll/rates?as_of=2026-12-03')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(allRes.status).toBe(200);
+
+      const ravi = allRes.body.data.employees.find((e: any) => e.user_id === 'guard-1');
+      expect(ravi.current_branches).toEqual([
+        { id: 'branch-1', name: 'London HQ', client_name: 'Acme Retail' },
+        { id: 'branch-2', name: 'Manchester Site', client_name: 'Beta Logistics' },
+      ]);
+      expect(ravi.branch_name).toBe('London HQ (Acme Retail), Manchester Site (Beta Logistics)');
+
+      const alice = allRes.body.data.employees.find((e: any) => e.user_id === 'guard-2');
+      expect(alice.current_branches).toEqual([]);
+      expect(alice.branch_name).toBeNull();
+
+      // Filter by branch-1 (Client 1): returns Ravi (currently assigned)
+      const b1Res = await request(app)
+        .get('/payroll/rates?as_of=2026-12-03&branch_id=branch-1')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(b1Res.status).toBe(200);
+      expect(b1Res.body.data.employees.map((e: any) => e.user_id)).toEqual(['guard-1']);
+
+      // Filter by branch-2 (Client 2): returns Ravi (currently assigned to both clients)
+      const b2Res = await request(app)
+        .get('/payroll/rates?as_of=2026-12-03&branch_id=branch-2')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(b2Res.status).toBe(200);
+      expect(b2Res.body.data.employees.map((e: any) => e.user_id)).toEqual(['guard-1']);
+
+      // Filter by branch-3 (Client 1, Heathrow Gate): Alice worked there 15 days ago (within last 30 days)
+      const b3Res = await request(app)
+        .get('/payroll/rates?as_of=2026-12-03&branch_id=branch-3')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(b3Res.status).toBe(200);
+      expect(b3Res.body.data.employees.map((e: any) => e.user_id)).toEqual(['guard-2']);
+      // Alice has no CURRENT branch on 2026-12-03, so current_branches is empty (table shows "-")
+      expect(b3Res.body.data.employees[0].current_branches).toEqual([]);
+
+      // Filter by branch-4 (Client 2, Leeds Depot): Alice's assignment ended 45 days ago -> excluded!
+      const b4Res = await request(app)
+        .get('/payroll/rates?as_of=2026-12-03&branch_id=branch-4')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(b4Res.status).toBe(200);
+      expect(b4Res.body.data.employees).toEqual([]);
     });
   });
 

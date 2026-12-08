@@ -1,5 +1,6 @@
-import { apiFetch } from '../../api/client';
+import { api, apiFetch } from '../../api/client';
 import type {
+  BranchOption,
   BranchRateOverride,
   EmployeeRateCard,
   EmployeeRateHistoryResponse,
@@ -113,4 +114,44 @@ export const payrollApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  listAllBranches: async (): Promise<BranchOption[]> => {
+    const collected: any[] = [];
+    const limit = 100;
+    let page = 1;
+    let totalPages = 1;
+
+    do {
+      const res: any = await api.getBranches({ page, limit });
+      const items: any[] = Array.isArray(res)
+        ? res
+        : Array.isArray(res?.items)
+        ? res.items
+        : [];
+      collected.push(...items);
+
+      if (Array.isArray(res) || !res?.pagination?.totalPages) {
+        break;
+      }
+      totalPages = Number(res.pagination.totalPages) || 1;
+      page += 1;
+    } while (page <= totalPages);
+
+    const byId = new Map<string, BranchOption>();
+    for (const b of collected) {
+      if (!b?.id || byId.has(b.id)) continue;
+      const clientName = b.client?.name ? String(b.client.name) : null;
+      const label = clientName ? `${b.name} (${clientName})` : String(b.name);
+      byId.set(b.id, {
+        id: String(b.id),
+        name: String(b.name),
+        client_id: b.client_id ?? b.client?.id ?? null,
+        client_name: clientName,
+        label,
+        is_active: b.is_active !== false,
+      });
+    }
+
+    return Array.from(byId.values()).sort((a, b) => a.label.localeCompare(b.label));
+  },
 };

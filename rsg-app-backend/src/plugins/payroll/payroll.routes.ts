@@ -443,7 +443,7 @@ payrollRouter.put('/leave-pay-rules', async (req: Request, res: Response) => {
  *         name: branch_id
  *         schema:
  *           type: string
- *         description: Filter by assigned branch ID
+ *         description: Filter to employees assigned to shifts at this branch (currently or in the last 30 days)
  *       - in: query
  *         name: missing_rate_only
  *         schema:

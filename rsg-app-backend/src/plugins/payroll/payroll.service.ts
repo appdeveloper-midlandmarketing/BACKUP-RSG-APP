@@ -10,6 +10,7 @@ import {
 } from './payroll.db';
 import type {
   BranchRateOverride,
+  EmployeeBranchSummary,
   EmployeeRateCard,
   EmployeeRateHistoryResponse,
   EmployeeRateSummary,
@@ -81,11 +82,13 @@ export const getTodayInTimeZone = (timezone = 'Europe/London'): string => {
   }
 };
 
-const subtractOneDay = (ymd: string): string => {
+const subtractDays = (ymd: string, days: number): string => {
   const dt = new Date(`${ymd}T00:00:00.000Z`);
-  dt.setUTCDate(dt.getUTCDate() - 1);
+  dt.setUTCDate(dt.getUTCDate() - days);
   return dt.toISOString().slice(0, 10);
 };
+
+const subtractOneDay = (ymd: string): string => subtractDays(ymd, 1);
 
 export const computeMultiplierRatePence = (
   hourlyRatePence: number,
@@ -174,6 +177,7 @@ export class PayrollService {
       id: row.id,
       branch_id: row.branch_id,
       branch_name: row.branch_name ?? null,
+      branch_client_name: row.branch_client_name ?? null,
       user_id: row.user_id ?? null,
       user_name: row.user_name ?? null,
       hourly_rate_pence: toIntOrNull(row.hourly_rate_pence),
@@ -481,11 +485,12 @@ export class PayrollService {
   }> {
     const settings = await this.getSettings();
     const asOf = query.as_of || getTodayInTimeZone(settings.timezone);
+    const windowStartDate = subtractDays(asOf, 30);
+    const windowStartUtc = new Date(`${windowStartDate}T00:00:00.000Z`);
+    const asOfStartUtc = new Date(`${asOf}T00:00:00.000Z`);
+    const asOfEndUtc = new Date(`${asOf}T23:59:59.999Z`);
 
     const where: any = {};
-    if (query.branch_id) {
-      where.branch_id = query.branch_id;
-    }
     if (query.search) {
       where.OR = [
         { name: { contains: query.search } },
@@ -503,13 +508,77 @@ export class PayrollService {
         role: true,
         status: true,
         position: true,
-        branch_id: true,
-        branch: {
-          select: { id: true, name: true },
-        },
       },
       orderBy: [{ name: 'asc' }],
     });
+
+    // Determine branch associations strictly from shift_assignments (currently or in the last 30 days)
+    const assignmentRows = await prisma.shiftAssignment.findMany({
+      where: {
+        shift: { deleted_at: null },
+        start_date: { lte: asOfEndUtc },
+        OR: [{ end_date: null }, { end_date: { gte: windowStartUtc } }],
+      },
+      select: {
+        user_id: true,
+        start_date: true,
+        end_date: true,
+        shift: {
+          select: {
+            branch_id: true,
+            branch: {
+              select: {
+                id: true,
+                name: true,
+                deleted_at: true,
+                client: { select: { name: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const recentBranchIdsByUser = new Map<string, Set<string>>();
+    const currentBranchesByUser = new Map<string, Map<string, EmployeeBranchSummary>>();
+
+    for (const a of assignmentRows) {
+      const branch = a.shift?.branch;
+      if (!branch || branch.deleted_at !== null) continue;
+
+      const startDt = a.start_date instanceof Date ? a.start_date : new Date(a.start_date);
+      const endDt = a.end_date ? (a.end_date instanceof Date ? a.end_date : new Date(a.end_date)) : null;
+
+      if (startDt > asOfEndUtc) continue;
+      if (endDt && endDt < windowStartUtc) continue;
+
+      let recentSet = recentBranchIdsByUser.get(a.user_id);
+      if (!recentSet) {
+        recentSet = new Set<string>();
+        recentBranchIdsByUser.set(a.user_id, recentSet);
+      }
+      recentSet.add(branch.id);
+
+      // Active currently on asOf
+      if (!endDt || endDt >= asOfStartUtc) {
+        let curMap = currentBranchesByUser.get(a.user_id);
+        if (!curMap) {
+          curMap = new Map<string, EmployeeBranchSummary>();
+          currentBranchesByUser.set(a.user_id, curMap);
+        }
+        if (!curMap.has(branch.id)) {
+          curMap.set(branch.id, {
+            id: branch.id,
+            name: branch.name,
+            client_name: branch.client?.name ?? null,
+          });
+        }
+      }
+    }
+
+    const filteredUsers = query.branch_id
+      ? users.filter((u) => recentBranchIdsByUser.get(u.id)?.has(query.branch_id!) ?? false)
+      : users;
 
     const empRateRows: any[] = await prisma.$queryRawUnsafe(
       `SELECT per.*, u.name AS created_by_name
@@ -519,9 +588,10 @@ export class PayrollService {
     );
 
     const branchRateRows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT pbr.*, b.name AS branch_name, u.name AS created_by_name
+      `SELECT pbr.*, b.name AS branch_name, c.name AS branch_client_name, u.name AS created_by_name
        FROM payroll_branch_rates pbr
        LEFT JOIN branches b ON b.id = pbr.branch_id
+       LEFT JOIN clients c ON c.id = b.client_id
        LEFT JOIN users u ON u.id = pbr.created_by
        WHERE pbr.user_id IS NOT NULL
        ORDER BY pbr.effective_from DESC, pbr.created_at DESC`
@@ -544,7 +614,7 @@ export class PayrollService {
       branchOverridesByUser.set(formatted.user_id, list);
     }
 
-    let employees: EmployeeRateSummary[] = users.map((u) => {
+    let employees: EmployeeRateSummary[] = filteredUsers.map((u) => {
       const userRates = annotateRateHistory(ratesByUser.get(u.id) || [], asOf);
       const currentRate = userRates.find((r) => r.status === 'active') || null;
       const upcomingRate =
@@ -561,6 +631,17 @@ export class PayrollService {
         Boolean(currentRate) ||
         userBranchOverrides.some((o) => o.hourly_rate_pence !== null);
 
+      const currentBranches = Array.from(
+        currentBranchesByUser.get(u.id)?.values() ?? []
+      ).sort((a, b) => a.name.localeCompare(b.name));
+
+      const formattedBranchLabel =
+        currentBranches.length > 0
+          ? currentBranches
+              .map((b) => (b.client_name ? `${b.name} (${b.client_name})` : b.name))
+              .join(', ')
+          : null;
+
       return {
         user_id: u.id,
         name: u.name,
@@ -568,8 +649,9 @@ export class PayrollService {
         role: u.role,
         status: u.status,
         position: u.position,
-        branch_id: u.branch_id,
-        branch_name: u.branch?.name ?? null,
+        branch_id: currentBranches[0]?.id ?? null,
+        branch_name: formattedBranchLabel,
+        current_branches: currentBranches,
         has_rate: hasEmployeeOrBranchHourly,
         current_rate: currentRate,
         active_branch_overrides: userBranchOverrides,
@@ -706,9 +788,10 @@ export class PayrollService {
     );
 
     const branchRows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT pbr.*, b.name AS branch_name, u.name AS created_by_name, tu.name AS user_name
+      `SELECT pbr.*, b.name AS branch_name, c.name AS branch_client_name, u.name AS created_by_name, tu.name AS user_name
        FROM payroll_branch_rates pbr
        LEFT JOIN branches b ON b.id = pbr.branch_id
+       LEFT JOIN clients c ON c.id = b.client_id
        LEFT JOIN users u ON u.id = pbr.created_by
        LEFT JOIN users tu ON tu.id = pbr.user_id
        WHERE pbr.user_id = ?
@@ -764,9 +847,10 @@ export class PayrollService {
     const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const rows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT pbr.*, b.name AS branch_name, tu.name AS user_name, cu.name AS created_by_name
+      `SELECT pbr.*, b.name AS branch_name, c.name AS branch_client_name, tu.name AS user_name, cu.name AS created_by_name
        FROM payroll_branch_rates pbr
        LEFT JOIN branches b ON b.id = pbr.branch_id
+       LEFT JOIN clients c ON c.id = b.client_id
        LEFT JOIN users tu ON tu.id = pbr.user_id
        LEFT JOIN users cu ON cu.id = pbr.created_by
        ${whereSql}
@@ -809,9 +893,10 @@ export class PayrollService {
   ): Promise<BranchRateOverride> {
     // Idempotency check
     const existing: any[] = await prisma.$queryRawUnsafe(
-      `SELECT pbr.*, b.name AS branch_name, tu.name AS user_name, cu.name AS created_by_name
+      `SELECT pbr.*, b.name AS branch_name, c.name AS branch_client_name, tu.name AS user_name, cu.name AS created_by_name
        FROM payroll_branch_rates pbr
        LEFT JOIN branches b ON b.id = pbr.branch_id
+       LEFT JOIN clients c ON c.id = b.client_id
        LEFT JOIN users tu ON tu.id = pbr.user_id
        LEFT JOIN users cu ON cu.id = pbr.created_by
        WHERE pbr.request_id = ?
@@ -888,9 +973,10 @@ export class PayrollService {
     });
 
     const createdRows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT pbr.*, b.name AS branch_name, tu.name AS user_name, cu.name AS created_by_name
+      `SELECT pbr.*, b.name AS branch_name, c.name AS branch_client_name, tu.name AS user_name, cu.name AS created_by_name
        FROM payroll_branch_rates pbr
        LEFT JOIN branches b ON b.id = pbr.branch_id
+       LEFT JOIN clients c ON c.id = b.client_id
        LEFT JOIN users tu ON tu.id = pbr.user_id
        LEFT JOIN users cu ON cu.id = pbr.created_by
        WHERE pbr.id = ?

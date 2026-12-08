@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
-import { api } from '../../../api/client';
 import { Card } from '../../../components/common/Card';
 import { Button } from '../../../components/common/Button';
 import { ErrorBanner } from '../../../components/common/ErrorBanner';
-import { Lock, PoundSterling, RefreshCw, Settings, Users } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Lock, PoundSterling, RefreshCw, Settings, Users } from 'lucide-react';
 import { payrollApi } from '../api';
 import { SettingsTab } from '../components/SettingsTab';
 import { RateCardsTab } from '../components/RateCardsTab';
 import type {
+  BranchOption,
   BranchRateOverride,
   EmployeeRateSummary,
   PayrollSettings,
@@ -18,12 +19,29 @@ import type {
 export const RatesAndRulesPage: React.FC = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const location = useLocation();
+  const navigate = useNavigate();
 
-  const [activeTab, setActiveTab] = useState<'settings' | 'rates'>('settings');
+  const isSettingsView = location.hash === '#settings';
+
+  const openSettingsView = () => {
+    if (!isSettingsView) {
+      navigate(`${location.pathname}${location.search}#settings`);
+    }
+  };
+
+  const openRateCardsView = () => {
+    if (isSettingsView) {
+      navigate(`${location.pathname}${location.search}`);
+    }
+  };
+
   const [settings, setSettings] = useState<PayrollSettings | null>(null);
   const [employees, setEmployees] = useState<EmployeeRateSummary[]>([]);
   const [branchRates, setBranchRates] = useState<BranchRateOverride[]>([]);
-  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  const [branches, setBranches] = useState<BranchOption[]>([]);
+  const [branchesLoading, setBranchesLoading] = useState(false);
+  const [branchesError, setBranchesError] = useState<string | null>(null);
   const [asOf, setAsOf] = useState<string>(new Date().toISOString().slice(0, 10));
   const [missingRateCount, setMissingRateCount] = useState<number>(0);
 
@@ -33,6 +51,21 @@ export const RatesAndRulesPage: React.FC = () => {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const loadBranches = useCallback(async () => {
+    if (!isAdmin) return;
+    setBranchesLoading(true);
+    setBranchesError(null);
+    try {
+      const list = await payrollApi.listAllBranches();
+      setBranches(list);
+    } catch (err: any) {
+      setBranches([]);
+      setBranchesError(err?.message || 'Failed to load branches.');
+    } finally {
+      setBranchesLoading(false);
+    }
+  }, [isAdmin]);
 
   const loadSettings = useCallback(async () => {
     const s = await payrollApi.getSettings();
@@ -62,20 +95,13 @@ export const RatesAndRulesPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [branchList] = await Promise.all([
-        api.getBranches().catch(() => []),
-        loadSettings(),
-        loadRates(),
-      ]);
-      if (Array.isArray(branchList)) {
-        setBranches(branchList);
-      }
+      await Promise.all([loadBranches(), loadSettings(), loadRates()]);
     } catch (err: any) {
       setError(err?.message || 'Failed to load payroll rates and rules.');
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, loadSettings, loadRates]);
+  }, [isAdmin, loadBranches, loadSettings, loadRates]);
 
   useEffect(() => {
     loadAll();
@@ -157,106 +183,154 @@ export const RatesAndRulesPage: React.FC = () => {
           </div>
         </div>
 
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<RefreshCw size={15} />}
-          onClick={loadAll}
-          isLoading={loading}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            flexShrink: 0,
+          }}
         >
-          Refresh
-        </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<RefreshCw size={15} />}
+            onClick={loadAll}
+            isLoading={loading}
+          >
+            Refresh
+          </Button>
+
+          <button
+            type="button"
+            onClick={openSettingsView}
+            title="Payroll settings"
+            aria-label="Payroll settings"
+            aria-pressed={isSettingsView}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '36px',
+              height: '36px',
+              borderRadius: 'var(--radius-md)',
+              border: `1px solid ${isSettingsView ? 'var(--color-primary)' : 'var(--color-border)'}`,
+              backgroundColor: isSettingsView ? 'var(--color-primary)' : 'var(--color-surface)',
+              color: isSettingsView ? 'var(--color-text-on-primary)' : 'var(--color-text)',
+              boxShadow: isSettingsView ? 'var(--shadow-sm)' : 'none',
+              cursor: 'pointer',
+              transition: 'all var(--transition-fast)',
+              flexShrink: 0,
+            }}
+          >
+            <Settings size={17} />
+          </button>
+        </div>
       </div>
 
       {error && <ErrorBanner message={error} />}
 
-      {/* Tab Switcher */}
-      <div
-        style={{
-          display: 'flex',
-          gap: '8px',
-          borderBottom: '1px solid var(--color-border)',
-          paddingBottom: '12px',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setActiveTab('settings')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '9px 18px',
-            borderRadius: 'var(--radius-md)',
-            fontSize: '14px',
-            fontWeight: 600,
-            backgroundColor: activeTab === 'settings' ? 'var(--color-primary)' : 'var(--color-surface)',
-            color: activeTab === 'settings' ? 'var(--color-text-on-primary)' : 'var(--color-text-muted)',
-            border: `1px solid ${activeTab === 'settings' ? 'var(--color-primary)' : 'var(--color-border)'}`,
-            transition: 'all var(--transition-fast)',
-          }}
-        >
-          <Settings size={16} />
-          Settings & Rules
-        </button>
+      {isSettingsView ? (
+        <>
+          {/* Settings View Top Bar */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              paddingBottom: '12px',
+              borderBottom: '1px solid var(--color-border)',
+            }}
+          >
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<ArrowLeft size={15} />}
+              onClick={openRateCardsView}
+            >
+              Back to Rate Cards
+            </Button>
+            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--color-text-muted)' }}>
+              Payroll Settings &amp; Rules
+            </span>
+          </div>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('rates')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '9px 18px',
-            borderRadius: 'var(--radius-md)',
-            fontSize: '14px',
-            fontWeight: 600,
-            backgroundColor: activeTab === 'rates' ? 'var(--color-primary)' : 'var(--color-surface)',
-            color: activeTab === 'rates' ? 'var(--color-text-on-primary)' : 'var(--color-text-muted)',
-            border: `1px solid ${activeTab === 'rates' ? 'var(--color-primary)' : 'var(--color-border)'}`,
-            transition: 'all var(--transition-fast)',
-          }}
-        >
-          <Users size={16} />
-          Rate Cards
-          {missingRateCount > 0 && (
-            <span
+          <SettingsTab settings={settings} loading={loading} onSave={handleSaveSettings} />
+        </>
+      ) : (
+        <>
+          {/* Rate Cards Header Bar (Settings & Rules tab button removed; warning badge kept visible) */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              borderBottom: '1px solid var(--color-border)',
+              paddingBottom: '12px',
+            }}
+          >
+            <div
               style={{
-                padding: '1px 7px',
-                borderRadius: 'var(--radius-full)',
-                fontSize: '11px',
-                fontWeight: 700,
-                backgroundColor:
-                  activeTab === 'rates' ? 'rgba(255, 255, 255, 0.25)' : 'var(--color-warning-bg)',
-                color: activeTab === 'rates' ? 'var(--color-text-on-primary)' : 'var(--color-warning)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '9px 18px',
+                borderRadius: 'var(--radius-md)',
+                fontSize: '14px',
+                fontWeight: 600,
+                backgroundColor: 'var(--color-primary)',
+                color: 'var(--color-text-on-primary)',
+                border: '1px solid var(--color-primary)',
               }}
             >
-              {missingRateCount} missing
-            </span>
-          )}
-        </button>
-      </div>
+              <Users size={16} />
+              <span>Rate Cards</span>
+              {missingRateCount > 0 && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '2px 8px',
+                    borderRadius: 'var(--radius-full)',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    backgroundColor: 'var(--color-bg-darker)',
+                    color: 'var(--color-warning)',
+                    border: '1px solid var(--color-warning)',
+                  }}
+                >
+                  <AlertTriangle size={12} />
+                  {missingRateCount} missing
+                </span>
+              )}
+            </div>
+          </div>
 
-      {/* Tab Body */}
-      {activeTab === 'settings' ? (
-        <SettingsTab settings={settings} loading={loading} onSave={handleSaveSettings} />
-      ) : (
-        <RateCardsTab
-          employees={employees}
-          branchRates={branchRates}
-          branches={branches}
-          settings={settings}
-          asOf={asOf}
-          missingRateCount={missingRateCount}
-          loading={loading}
-          search={search}
-          branchFilter={branchFilter}
-          missingOnly={missingOnly}
-          onSearchChange={setSearch}
-          onBranchFilterChange={setBranchFilter}
-          onMissingOnlyChange={setMissingOnly}
-          onRefresh={loadRates}
-        />
+          <RateCardsTab
+            employees={employees}
+            branchRates={branchRates}
+            branches={branches}
+            branchesLoading={branchesLoading}
+            branchesError={branchesError}
+            settings={settings}
+            asOf={asOf}
+            missingRateCount={missingRateCount}
+            loading={loading}
+            search={search}
+            branchFilter={branchFilter}
+            missingOnly={missingOnly}
+            onSearchChange={setSearch}
+            onBranchFilterChange={setBranchFilter}
+            onMissingOnlyChange={setMissingOnly}
+            onRetryBranches={loadBranches}
+            onRefresh={loadRates}
+          />
+        </>
       )}
     </div>
   );

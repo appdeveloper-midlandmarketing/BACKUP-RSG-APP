@@ -20,6 +20,7 @@ import {
   poundsStringToPence,
 } from '../api';
 import type {
+  BranchOption,
   BranchRateOverride,
   EmployeeRateHistoryResponse,
   EmployeeRateSummary,
@@ -30,7 +31,9 @@ import type {
 interface RateCardsTabProps {
   employees: EmployeeRateSummary[];
   branchRates: BranchRateOverride[];
-  branches: { id: string; name: string }[];
+  branches: BranchOption[];
+  branchesLoading: boolean;
+  branchesError: string | null;
   settings: PayrollSettings | null;
   asOf: string;
   missingRateCount: number;
@@ -41,6 +44,7 @@ interface RateCardsTabProps {
   onSearchChange: (v: string) => void;
   onBranchFilterChange: (v: string) => void;
   onMissingOnlyChange: (v: boolean) => void;
+  onRetryBranches: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -70,6 +74,8 @@ export const RateCardsTab: React.FC<RateCardsTabProps> = ({
   employees,
   branchRates,
   branches,
+  branchesLoading,
+  branchesError,
   settings,
   asOf,
   missingRateCount,
@@ -80,6 +86,7 @@ export const RateCardsTab: React.FC<RateCardsTabProps> = ({
   onSearchChange,
   onBranchFilterChange,
   onMissingOnlyChange,
+  onRetryBranches,
   onRefresh,
 }) => {
   const currency = settings?.currency || 'GBP';
@@ -413,9 +420,21 @@ export const RateCardsTab: React.FC<RateCardsTabProps> = ({
     {
       key: 'branch_name',
       header: 'Branch',
-      render: (emp) => (
-        <span style={{ color: 'var(--color-text-muted)' }}>{emp.branch_name || 'Unassigned'}</span>
-      ),
+      render: (emp) => {
+        const activeBranches = emp.current_branches || [];
+        if (activeBranches.length === 0) {
+          return <span style={{ color: 'var(--color-text-dim)' }}>-</span>;
+        }
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            {activeBranches.map((b) => (
+              <span key={b.id} style={{ color: 'var(--color-text-muted)', fontSize: '13px' }}>
+                {b.client_name ? `${b.name} (${b.client_name})` : b.name}
+              </span>
+            ))}
+          </div>
+        );
+      },
     },
     {
       key: 'hourly_rate',
@@ -481,7 +500,12 @@ export const RateCardsTab: React.FC<RateCardsTabProps> = ({
     {
       key: 'branch_name',
       header: 'Branch',
-      render: (br) => <span style={{ fontWeight: 600 }}>{br.branch_name || br.branch_id}</span>,
+      render: (br) => {
+        const display = br.branch_client_name
+          ? `${br.branch_name || br.branch_id} (${br.branch_client_name})`
+          : br.branch_name || br.branch_id;
+        return <span style={{ fontWeight: 600 }}>{display}</span>;
+      },
     },
     {
       key: 'scope',
@@ -602,18 +626,38 @@ export const RateCardsTab: React.FC<RateCardsTabProps> = ({
               />
             </div>
 
-            <div style={{ minWidth: '180px' }}>
+            <div style={{ minWidth: '220px' }}>
               <select
+                aria-label="Filter by branch"
                 value={branchFilter}
+                disabled={branchesLoading || Boolean(branchesError)}
                 onChange={(e) => onBranchFilterChange(e.target.value)}
-                style={selectStyle}
+                style={{
+                  ...selectStyle,
+                  opacity: branchesLoading || branchesError ? 0.7 : 1,
+                }}
               >
-                <option value="">All Branches</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
+                {branchesLoading ? (
+                  <option value="">Loading branches...</option>
+                ) : branchesError ? (
+                  <option value="">Failed to load branches</option>
+                ) : branches.length === 0 ? (
+                  <>
+                    <option value="">All Branches</option>
+                    <option value="__empty" disabled>
+                      No branches available
+                    </option>
+                  </>
+                ) : (
+                  <>
+                    <option value="">All Branches</option>
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.label}
+                      </option>
+                    ))}
+                  </>
+                )}
               </select>
             </div>
 
@@ -650,6 +694,42 @@ export const RateCardsTab: React.FC<RateCardsTabProps> = ({
             Add Branch Override
           </Button>
         </div>
+
+        {branchesError && (
+          <div
+            style={{
+              marginTop: '12px',
+              padding: '10px 14px',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: 'var(--color-danger-bg)',
+              border: '1px solid var(--color-danger)',
+              color: 'var(--color-danger)',
+              fontSize: '13px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span>Failed to load branches: {branchesError}</span>
+            <Button size="sm" variant="secondary" onClick={onRetryBranches}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {!branchesLoading && !branchesError && branches.length === 0 && (
+          <div
+            style={{
+              marginTop: '12px',
+              fontSize: '12px',
+              color: 'var(--color-text-muted)',
+            }}
+          >
+            No branches found. Create branches under Clients &gt; Branches to filter or configure branch overrides.
+          </div>
+        )}
       </Card>
 
       {/* Employee Rate Cards Table */}
@@ -981,18 +1061,53 @@ export const RateCardsTab: React.FC<RateCardsTabProps> = ({
 
           <div>
             <label style={labelStyle}>Branch *</label>
-            <select
-              value={brBranchId}
-              onChange={(e) => setBrBranchId(e.target.value)}
-              style={selectStyle}
-            >
-              <option value="">Select branch...</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+            {branchesError ? (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'var(--color-danger-bg)',
+                  border: '1px solid var(--color-danger)',
+                  color: 'var(--color-danger)',
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                }}
+              >
+                <span>{branchesError}</span>
+                <Button size="sm" variant="secondary" type="button" onClick={onRetryBranches}>
+                  Retry
+                </Button>
+              </div>
+            ) : (
+              <select
+                aria-label="Branch for override"
+                value={brBranchId}
+                disabled={branchesLoading || branches.length === 0}
+                onChange={(e) => setBrBranchId(e.target.value)}
+                style={{
+                  ...selectStyle,
+                  opacity: branchesLoading || branches.length === 0 ? 0.7 : 1,
+                }}
+              >
+                {branchesLoading ? (
+                  <option value="">Loading branches...</option>
+                ) : branches.length === 0 ? (
+                  <option value="">No branches available</option>
+                ) : (
+                  <>
+                    <option value="">Select branch...</option>
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.label}
+                      </option>
+                    ))}
+                  </>
+                )}
+              </select>
+            )}
           </div>
 
           <div>
