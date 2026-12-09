@@ -419,6 +419,55 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ managerial_access }),
     }),
+  exportEmployeesExcel: (params?: {
+    branch_id?: string;
+    client_id?: string;
+    status?: string;
+    role?: string;
+    position?: string;
+    search?: string;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.branch_id) q.set('branch_id', params.branch_id);
+    if (params?.client_id) q.set('client_id', params.client_id);
+    if (params?.status) q.set('status', params.status);
+    if (params?.role) q.set('role', params.role);
+    if (params?.position) q.set('position', params.position);
+    if (params?.search) q.set('search', params.search);
+    const qs = q.toString();
+    return apiFetch<Blob>(`/employees/export${qs ? `?${qs}` : ''}`);
+  },
+  downloadEmployeeTemplate: () => apiFetch<Blob>('/employees/template'),
+  importEmployeesExcel: (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append(
+      'request_id',
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `emp-import-${Date.now()}`
+    );
+    return apiFetch<{
+      totalRows: number;
+      importedCount: number;
+      failedCount: number;
+      created: Array<{
+        row: number;
+        id: string;
+        name: string;
+        email: string;
+        username: string | null;
+        role: string;
+        status: string;
+      }>;
+      errors: Array<{
+        row: number;
+        name?: string;
+        email?: string;
+        errors: string[];
+      }>;
+    }>('/employees/import', { method: 'POST', body: fd });
+  },
 
   // ── Shifts ───────────────────────────────────────────────────────────────
   getShifts: (params?: {

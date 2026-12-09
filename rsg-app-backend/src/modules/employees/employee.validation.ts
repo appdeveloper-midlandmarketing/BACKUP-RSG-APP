@@ -201,3 +201,14 @@ export const listEmployeesQuerySchema = z.object({
 });
 
 export type ListEmployeesQuery = z.infer<typeof listEmployeesQuerySchema>;
+
+export const exportEmployeesQuerySchema = z.object({
+  search: z.string().trim().optional(),
+  branch_id: z.string().trim().optional(),
+  client_id: z.string().trim().optional(),
+  status: z.nativeEnum(UserStatus).optional(),
+  role: z.nativeEnum(Role).optional(),
+  position: z.string().trim().optional(),
+});
+
+export type ExportEmployeesQuery = z.infer<typeof exportEmployeesQuerySchema>;

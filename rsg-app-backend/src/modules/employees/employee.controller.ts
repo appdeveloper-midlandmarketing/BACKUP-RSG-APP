@@ -1,5 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
 import { employeeService } from './employee.service';
+import {
+  exportEmployeesExcel,
+  generateEmployeeTemplate,
+  importEmployeesFromExcel,
+} from './employee.excel';
 import { sendSuccess } from '../../utils/response';
 import { AppError } from '../../middleware/errorHandler';
 import {
@@ -9,6 +14,7 @@ import {
   updateManagerialAccessSchema,
   resetEmployeePasswordSchema,
   listEmployeesQuerySchema,
+  exportEmployeesQuerySchema,
   employeeDocumentSchema,
 } from './employee.validation';
 import { z } from 'zod';
@@ -287,6 +293,87 @@ export const deleteDocumentHandler = async (
       req
     );
     return sendSuccess(res, result, 200);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Export filtered employee records as an Excel (.xlsx) workbook.
+ */
+export const exportEmployeesHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const query = exportEmployeesQuerySchema.parse(req.query);
+    const { buffer, filename } = await exportEmployeesExcel(query, req.user!.id, req);
+
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Download pre-formatted Excel (.xlsx) template for bulk employee upload.
+ */
+export const downloadEmployeeTemplateHandler = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const buffer = await generateEmployeeTemplate();
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="employees-import-template.xlsx"'
+    );
+    res.send(buffer);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Bulk-import employees from an uploaded Excel (.xlsx / .xls) file.
+ */
+export const importEmployeesHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<Response | void> => {
+  try {
+    if (!req.file) {
+      throw new AppError(
+        'MISSING_FILE',
+        'Please select an Excel (.xlsx or .xls) file to upload',
+        400
+      );
+    }
+
+    const requestId =
+      (typeof req.body?.request_id === 'string' && req.body.request_id.trim()) ||
+      (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id'].trim()) ||
+      undefined;
+
+    const report = await importEmployeesFromExcel(
+      req.file.buffer,
+      req.user!.id,
+      req,
+      requestId
+    );
+    return sendSuccess(res, report, 200);
   } catch (error) {
     next(error);
   }

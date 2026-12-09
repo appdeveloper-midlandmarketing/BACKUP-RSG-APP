@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -22,6 +22,10 @@ import {
   ExternalLink,
   KeyRound,
   CheckCircle2,
+  Download,
+  Upload,
+  FileSpreadsheet,
+  X,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { Card } from '../components/common/Card';
@@ -50,6 +54,36 @@ export const Employees: React.FC = () => {
   const [editEmployee, setEditEmployee] = useState<any | null>(null);
   const [viewEmployee, setViewEmployee] = useState<any | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // ─── Excel Export & Bulk Import State ────────────────────────────────────────
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
+  const [selectedExcelFile, setSelectedExcelFile] = useState<File | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importReport, setImportReport] = useState<{
+    totalRows: number;
+    importedCount: number;
+    failedCount: number;
+    created: Array<{
+      row: number;
+      id: string;
+      name: string;
+      email: string;
+      username: string | null;
+      role: string;
+      status: string;
+    }>;
+    errors: Array<{
+      row: number;
+      name?: string;
+      email?: string;
+      errors: string[];
+    }>;
+  } | null>(null);
+  const excelFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // ─── Create Form State ───────────────────────────────────────────────────────
   // 1. Personal Details
@@ -208,6 +242,95 @@ export const Employees: React.FC = () => {
       api.setManagerialAccess(id, access),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['employees'] }),
   });
+
+  // ─── Excel Export / Template / Bulk Import Handlers ──────────────────────────
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  };
+
+  const handleExportExcel = async () => {
+    setExportError(null);
+    setIsExporting(true);
+    try {
+      const blob = await api.exportEmployeesExcel({
+        search: search || undefined,
+        branch_id: branchFilter || undefined,
+        client_id: clientFilter || undefined,
+        status: statusFilter || undefined,
+      });
+      const today = new Date().toISOString().slice(0, 10);
+      triggerBlobDownload(blob, `employees-${today}.xlsx`);
+    } catch (err: any) {
+      setExportError(err?.message || 'Failed to export employee spreadsheet.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleDownloadTemplate = async () => {
+    setImportError(null);
+    setIsDownloadingTemplate(true);
+    try {
+      const blob = await api.downloadEmployeeTemplate();
+      triggerBlobDownload(blob, 'employees-import-template.xlsx');
+    } catch (err: any) {
+      setImportError(err?.message || 'Failed to download Excel template.');
+    } finally {
+      setIsDownloadingTemplate(false);
+    }
+  };
+
+  const importEmployeesMutation = useMutation({
+    mutationFn: (file: File) => api.importEmployeesExcel(file),
+    onSuccess: (report) => {
+      setImportReport(report);
+      setImportError(null);
+      setSelectedExcelFile(null);
+      if (excelFileInputRef.current) {
+        excelFileInputRef.current.value = '';
+      }
+      if (report.importedCount > 0) {
+        queryClient.invalidateQueries({ queryKey: ['employees'] });
+      }
+    },
+    onError: (err: any) => {
+      setImportError(err?.message || 'Failed to import employees from Excel.');
+    },
+  });
+
+  const handleSelectExcelFile = (file: File | null) => {
+    setImportError(null);
+    setImportReport(null);
+    if (!file) {
+      setSelectedExcelFile(null);
+      return;
+    }
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.xlsx') && !lower.endsWith('.xls')) {
+      setImportError('Please select a valid Excel file (.xlsx or .xls).');
+      setSelectedExcelFile(null);
+      return;
+    }
+    setSelectedExcelFile(file);
+  };
+
+  const closeImportModal = () => {
+    setImportModalOpen(false);
+    setSelectedExcelFile(null);
+    setImportReport(null);
+    setImportError(null);
+    setIsDraggingFile(false);
+    if (excelFileInputRef.current) {
+      excelFileInputRef.current.value = '';
+    }
+  };
 
   const resetCreateForm = () => {
     setPhotoUrl(null);
@@ -693,7 +816,7 @@ export const Employees: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <ErrorBanner message={queryError ? (queryError as any).message : null} />
+      <ErrorBanner message={exportError || (queryError ? (queryError as any).message : null)} />
 
       {/* Page Header */}
       <div
@@ -714,16 +837,42 @@ export const Employees: React.FC = () => {
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          leftIcon={<Plus size={16} />}
-          onClick={() => {
-            resetCreateForm();
-            setCreateModalOpen(true);
-          }}
-        >
-          Add Employee
-        </Button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
+          <Button
+            variant="secondary"
+            leftIcon={<Download size={16} />}
+            isLoading={isExporting}
+            onClick={handleExportExcel}
+            title="Download employee data as Excel (.xlsx) matching active filters"
+          >
+            Export Excel
+          </Button>
+
+          <Button
+            variant="secondary"
+            leftIcon={<FileSpreadsheet size={16} />}
+            onClick={() => {
+              setImportError(null);
+              setImportReport(null);
+              setSelectedExcelFile(null);
+              setImportModalOpen(true);
+            }}
+            title="Bulk upload and add employees from an Excel (.xlsx) spreadsheet"
+          >
+            Import Excel
+          </Button>
+
+          <Button
+            variant="primary"
+            leftIcon={<Plus size={16} />}
+            onClick={() => {
+              resetCreateForm();
+              setCreateModalOpen(true);
+            }}
+          >
+            Add Employee
+          </Button>
+        </div>
       </div>
 
       {/* Filter / Search Bar */}
@@ -1612,6 +1761,284 @@ export const Employees: React.FC = () => {
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* ────────────────────────────────────────────────────────────────────────── */}
+      {/* Bulk Import Employees from Excel Modal                                     */}
+      {/* ────────────────────────────────────────────────────────────────────────── */}
+      <Modal
+        isOpen={importModalOpen}
+        onClose={closeImportModal}
+        title="Bulk Upload Employees from Excel (.xlsx)"
+        maxWidth="660px"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Step 1: Download Template */}
+          <div
+            style={{
+              padding: '16px',
+              backgroundColor: 'var(--color-bg-darker)',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--color-border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ flex: 1, minWidth: '220px' }}>
+              <div style={{ fontWeight: 700, fontSize: '14px', color: 'var(--color-text)' }}>
+                1. Download Employee Template
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '3px' }}>
+                Includes sample rows and an Instructions sheet listing your active Clients &amp; Branches.
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              leftIcon={<Download size={14} />}
+              isLoading={isDownloadingTemplate}
+              onClick={handleDownloadTemplate}
+            >
+              Template (.xlsx)
+            </Button>
+          </div>
+
+          {/* Step 2: Upload Filled Spreadsheet */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingFile(true);
+            }}
+            onDragLeave={() => setIsDraggingFile(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDraggingFile(false);
+              const dropped = e.dataTransfer.files?.[0] || null;
+              handleSelectExcelFile(dropped);
+            }}
+            style={{
+              border: `2px dashed ${isDraggingFile ? 'var(--color-primary)' : 'var(--color-border)'}`,
+              borderRadius: 'var(--radius-lg)',
+              padding: '28px 16px',
+              textAlign: 'center',
+              backgroundColor: isDraggingFile ? 'var(--color-primary-muted)' : 'var(--color-bg-darker)',
+              transition: 'border-color 0.15s ease, background-color 0.15s ease',
+            }}
+          >
+            <Upload size={32} style={{ color: 'var(--color-primary)', margin: '0 auto 10px auto' }} />
+            <div style={{ fontWeight: 700, fontSize: '14px', color: 'var(--color-text)', marginBottom: '4px' }}>
+              2. Upload your Excel spreadsheet (.xlsx or .xls)
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginBottom: '12px' }}>
+              Drag &amp; drop a file here or click to browse (max 10 MB, up to 500 rows)
+            </div>
+
+            <input
+              ref={excelFileInputRef}
+              type="file"
+              accept=".xlsx,.xls"
+              onChange={(e) => handleSelectExcelFile(e.target.files?.[0] || null)}
+              style={{ display: 'none' }}
+            />
+
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => excelFileInputRef.current?.click()}
+            >
+              Choose File
+            </Button>
+
+            {selectedExcelFile && (
+              <div
+                style={{
+                  marginTop: '14px',
+                  padding: '8px 12px',
+                  backgroundColor: 'var(--color-surface)',
+                  border: '1px solid var(--color-border)',
+                  borderRadius: 'var(--radius-md)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontSize: '13px',
+                  color: 'var(--color-text)',
+                }}
+              >
+                <FileSpreadsheet size={15} style={{ color: 'var(--color-primary)', flexShrink: 0 }} />
+                <span style={{ fontWeight: 600 }}>{selectedExcelFile.name}</span>
+                <span style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
+                  ({(selectedExcelFile.size / 1024).toFixed(1)} KB)
+                </span>
+                <button
+                  type="button"
+                  aria-label="Remove selected file"
+                  onClick={() => {
+                    setSelectedExcelFile(null);
+                    if (excelFileInputRef.current) {
+                      excelFileInputRef.current.value = '';
+                    }
+                  }}
+                  style={{
+                    color: 'var(--color-text-muted)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    padding: '2px',
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Required Columns Hint */}
+          <div
+            style={{
+              padding: '10px 12px',
+              backgroundColor: 'var(--color-surface)',
+              border: '1px solid var(--color-border)',
+              borderRadius: 'var(--radius-md)',
+              fontSize: '12px',
+              color: 'var(--color-text-muted)',
+              lineHeight: 1.5,
+            }}
+          >
+            <strong style={{ color: 'var(--color-text)' }}>Required columns:</strong>{' '}
+            <code>name</code>, <code>email</code>, <code>phone</code>, <code>password</code> (min 8 chars),{' '}
+            <code>pay_rate</code>. Valid rows are created immediately; any invalid or duplicate rows are skipped and listed below.
+          </div>
+
+          {/* Upload Error */}
+          {importError && (
+            <div
+              style={{
+                padding: '12px 14px',
+                backgroundColor: 'var(--color-danger-bg)',
+                border: '1px solid var(--color-danger)',
+                color: 'var(--color-danger)',
+                borderRadius: 'var(--radius-md)',
+                fontSize: '13px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+              <span>{importError}</span>
+            </div>
+          )}
+
+          {/* Import Result Report */}
+          {importReport && (
+            <div
+              style={{
+                padding: '16px',
+                backgroundColor: 'var(--color-bg-darker)',
+                border: '1px solid var(--color-border)',
+                borderRadius: 'var(--radius-md)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '14px', color: 'var(--color-text)' }}>
+                  <CheckCircle2
+                    size={18}
+                    style={{ color: importReport.importedCount > 0 ? 'var(--color-success)' : 'var(--color-warning)' }}
+                  />
+                  <span>Import Summary</span>
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <span className="badge badge-neutral">Total: {importReport.totalRows}</span>
+                  <span className="badge badge-success">Added: {importReport.importedCount}</span>
+                  {importReport.failedCount > 0 && (
+                    <span className="badge badge-danger">Failed: {importReport.failedCount}</span>
+                  )}
+                </div>
+              </div>
+
+              {importReport.importedCount > 0 && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    backgroundColor: 'var(--color-success-bg)',
+                    border: '1px solid var(--color-success)',
+                    borderRadius: 'var(--radius-sm)',
+                    color: 'var(--color-success)',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                  }}
+                >
+                  Successfully added {importReport.importedCount} new employee
+                  {importReport.importedCount === 1 ? '' : 's'}. The employee list has been refreshed.
+                </div>
+              )}
+
+              {importReport.errors.length > 0 && (
+                <div>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--color-danger)', marginBottom: '6px' }}>
+                    Skipped Rows ({importReport.errors.length}):
+                  </div>
+                  <div
+                    style={{
+                      maxHeight: '200px',
+                      overflowY: 'auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                      paddingRight: '4px',
+                    }}
+                  >
+                    {importReport.errors.map((err, idx) => (
+                      <div
+                        key={`${err.row}-${idx}`}
+                        style={{
+                          padding: '8px 10px',
+                          backgroundColor: 'var(--color-danger-bg)',
+                          border: '1px solid var(--color-danger)',
+                          borderRadius: 'var(--radius-sm)',
+                          fontSize: '12px',
+                          color: 'var(--color-text)',
+                        }}
+                      >
+                        <div style={{ fontWeight: 700, color: 'var(--color-danger)' }}>
+                          Row {err.row}
+                          {err.name || err.email ? ` — ${[err.name, err.email].filter(Boolean).join(' • ')}` : ''}
+                        </div>
+                        <div style={{ color: 'var(--color-text-muted)', marginTop: '2px' }}>
+                          {err.errors.join('; ')}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Footer Actions */}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '4px' }}>
+            <Button type="button" variant="secondary" onClick={closeImportModal}>
+              Close
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={!selectedExcelFile || importEmployeesMutation.isPending}
+              isLoading={importEmployeesMutation.isPending}
+              leftIcon={<Upload size={14} />}
+              onClick={() => selectedExcelFile && importEmployeesMutation.mutate(selectedExcelFile)}
+            >
+              Upload &amp; Import
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

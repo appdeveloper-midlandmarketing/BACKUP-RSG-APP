@@ -109,3 +109,96 @@ if (fs.existsSync(targetFile)) {
   fs.writeFileSync(targetFile, content, 'utf8');
   console.log('[patch-watcher] Successfully applied SMB polling patch to FallbackWatcher.js.');
 }
+
+// Patch @expo/cli Windows browser opener so URLs containing '&' (like OAuth login) do not crash cmd.exe
+const expoOpenFile = path.join(
+  __dirname,
+  '..',
+  'node_modules',
+  'expo',
+  'node_modules',
+  '@expo',
+  'cli',
+  'build',
+  'src',
+  'utils',
+  'open.js'
+);
+
+if (fs.existsSync(expoOpenFile)) {
+  let openContent = fs.readFileSync(expoOpenFile, 'utf8');
+  if (!openContent.includes('EXPO_OPEN_TARGET')) {
+    const oldWinStart = `async function spawnWindowsStartAsync(target, browserApp, browserArgs) {
+    // Windows preserves env var case in Node, but the OS variable is \`SystemRoot\`.
+    const systemRoot = process.env.SYSTEMROOT ?? process.env.SystemRoot ?? 'C:\\\\Windows';
+    const cmd = _path().default.join(systemRoot, 'System32', 'cmd.exe');
+    // \`start ""\` — the empty quoted string is the window title, so the URL isn't
+    // interpreted as a title argument.
+    const startArgs = [
+        '/c',
+        'start',
+        '""'
+    ];
+    if (browserApp) startArgs.push(browserApp);
+    startArgs.push(target, ...browserArgs);
+    await (0, _spawnasync().default)(cmd, startArgs, {
+        stdio: 'ignore'
+    });
+}`;
+    const newWinStart = `async function spawnWindowsStartAsync(target, browserApp, browserArgs) {
+    // Use PowerShell Start-Process with env vars so '&' in URLs (e.g. OAuth login)
+    // is never split or mangled by cmd.exe /c start.
+    const systemRoot = process.env.SYSTEMROOT ?? process.env.SystemRoot ?? 'C:\\\\Windows';
+    const powershell = _path().default.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const psScript = browserApp
+        ? 'Start-Process -FilePath $env:EXPO_OPEN_BROWSER -ArgumentList $env:EXPO_OPEN_TARGET'
+        : 'Start-Process -FilePath $env:EXPO_OPEN_TARGET';
+    await (0, _spawnasync().default)(powershell, [
+        '-NoProfile',
+        '-NonInteractive',
+        '-WindowStyle',
+        'Hidden',
+        '-Command',
+        psScript
+    ], {
+        stdio: 'ignore',
+        env: {
+            ...process.env,
+            EXPO_OPEN_TARGET: target,
+            ...(browserApp ? { EXPO_OPEN_BROWSER: browserApp } : {})
+        }
+    });
+}`;
+    if (openContent.includes(oldWinStart)) {
+      openContent = openContent.replace(oldWinStart, newWinStart);
+      fs.writeFileSync(expoOpenFile, openContent, 'utf8');
+      console.log('[patch-watcher] Patched @expo/cli open.js for Windows URL handling.');
+    }
+  }
+}
+
+const expoSsoFile = path.join(
+  __dirname,
+  '..',
+  'node_modules',
+  'expo',
+  'node_modules',
+  '@expo',
+  'cli',
+  'build',
+  'src',
+  'api',
+  'user',
+  'expoSsoLauncher.js'
+);
+
+if (fs.existsSync(expoSsoFile)) {
+  let ssoContent = fs.readFileSync(expoSsoFile, 'utf8');
+  const oldCall = '(0, _open.openBrowserAsync)(authorizeUrl);';
+  const newCall = '(0, _open.openBrowserAsync)(authorizeUrl).catch(()=>{});';
+  if (ssoContent.includes(oldCall)) {
+    ssoContent = ssoContent.replace(oldCall, newCall);
+    fs.writeFileSync(expoSsoFile, ssoContent, 'utf8');
+    console.log('[patch-watcher] Patched @expo/cli expoSsoLauncher.js to catch browser-open errors.');
+  }
+}

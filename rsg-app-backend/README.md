@@ -855,3 +855,21 @@ Covers:
 - Client updating with audit logging
 - Client archiving (`status: 'archived'`)
 - Branch attachment to clients and legacy branch preservation on default client
+
+---
+
+## Employee Excel Export & Bulk Upload
+
+Managers can export employee records to `.xlsx`, download a pre-formatted Excel template (with an Instructions sheet listing active clients & branches), and bulk-create employees by uploading an `.xlsx` / `.xls` spreadsheet.
+
+### Endpoints (Manager role required)
+- `GET /employees/export` — Downloads matching employees as `employees-YYYY-MM-DD.xlsx` (supports `search`, `branch_id`, `client_id`, `status`, `role`, `position` query filters; excludes admin accounts and never exports passwords).
+- `GET /employees/template` — Downloads `employees-import-template.xlsx` with sample rows and an `Instructions` sheet.
+- `POST /employees/import` — Accepts `multipart/form-data` with field `file` (`.xlsx`/`.xls`, up to 10 MB, max 500 rows) and optional `request_id`. Validates rows individually, hashes passwords with bcrypt, creates valid employees, and returns a summary with row-by-row error details.
+
+### Running & Testing
+1. From `rsg-app-backend/`, run the automated integration tests:
+   ```bash
+   npx jest src/__tests__/employees_excel.test.ts
+   ```
+2. In the Management Web Portal (`http://localhost:5173/employees`), use **Export Excel** to download the current filtered employee list and **Import Excel** to download the template and bulk upload new employees.

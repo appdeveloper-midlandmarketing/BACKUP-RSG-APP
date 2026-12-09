@@ -3210,6 +3210,234 @@
         }
       }
     },
+    "/employees/export": {
+      "get": {
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Export employees to an Excel (.xlsx) spreadsheet (Manager only)",
+        "description": "Downloads an Excel (.xlsx) file containing all employees matching the optional filter criteria (admin accounts and password hashes are never exported).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Search by name, email, phone, username, position, licence number, or ID"
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by branch ID"
+          },
+          {
+            "in": "query",
+            "name": "client_id",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by client/company ID"
+          },
+          {
+            "in": "query",
+            "name": "position",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by position"
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "suspended"
+              ]
+            },
+            "description": "Filter by account status"
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "employee",
+                "manager"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Excel spreadsheet binary stream (.xlsx)",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/employees/template": {
+      "get": {
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Download Excel (.xlsx) template for bulk employee upload (Manager only)",
+        "description": "Downloads a pre-formatted Excel workbook containing sample employee rows and an Instructions sheet listing all valid fields and current active clients/branches.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Excel template binary stream (.xlsx)",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/employees/import": {
+      "post": {
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Bulk upload/add employees from an Excel (.xlsx / .xls) file (Manager only)",
+        "description": "Parses an uploaded Excel spreadsheet, validates each row, creates valid employee accounts with bcrypt-hashed passwords, and returns a summary with row-by-row error details.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "example": "bulk-emp-import-2026-12-09-001"
+                  }
+                }
+              },
+              "example": {
+                "file": "(binary file data)"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Employee bulk import summary and row-by-row error report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "totalRows": {
+                          "type": "integer",
+                          "example": 5
+                        },
+                        "importedCount": {
+                          "type": "integer",
+                          "example": 4
+                        },
+                        "failedCount": {
+                          "type": "integer",
+                          "example": 1
+                        },
+                        "created": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "errors": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
     "/employees/{id}": {
       "get": {
         "tags": [
