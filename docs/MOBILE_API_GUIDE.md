@@ -1015,6 +1015,97 @@ For the comprehensive end-to-end lifecycle and field definitions, see `docs/LEAV
 
 ---
 
+### 5.7 Payroll My Pay & Pay Queries (New in v1.4.0)
+
+Guards can view only their own daily pay, weekly pay periods (Monday to Sunday), and raise/follow pay queries (tickets). Requesting any other guard's `user_id` or ticket returns `403 FORBIDDEN`.
+
+#### 1. View My Daily Pay
+`GET /payroll/me/days?from=YYYY-MM-DD&to=YYYY-MM-DD`
+- **Headers**: `Authorization: Bearer <token>`
+- **Notes**:
+  - `status_chip`: `PROVISIONAL`, `APPROVED`, `LOCKED`, `PENDING_REVIEW`, or `IN_PROGRESS`.
+  - When a day is held back by an exception (`PENDING_REVIEW` or `IN_PROGRESS`), `amount_pence` is `null` (never a final `0`) and `is_pending_review` is `true`.
+  - `shift_name`, `branch_name`, and `attendance` (`{ id, branch_name, shift_name, check_in_at, check_out_at, system_generated, method, inside_geofence }`) give the exact clock-in/out and site used for that day even when lines are held back.
+  - `explanation`: plain-words step-by-step calculation breakdown.
+- **Success (200 OK)**:
+```json
+{
+  "success": true,
+  "data": {
+    "from": "2026-11-30",
+    "to": "2026-12-06",
+    "currency": "GBP",
+    "days": [
+      {
+        "work_date": "2026-11-30",
+        "period_id": "pp-uuid-001",
+        "status": "PROVISIONAL",
+        "status_chip": "PROVISIONAL",
+        "is_final": false,
+        "is_pending_review": false,
+        "regular_minutes": 690,
+        "overtime_minutes": 50,
+        "premium_minutes": 0,
+        "paid_leave_minutes": 0,
+        "unpaid_leave_minutes": 0,
+        "absent_minutes": 0,
+        "adjustment_minutes": 0,
+        "total_paid_minutes": 740,
+        "amount_pence": 15300,
+        "lines": [],
+        "explanation": [
+          "Regular hours: 690 min / 60 × £12.00 = £138.00.",
+          "Overtime (employee override): 50 min / 60 × £18.00 = £15.00."
+        ]
+      }
+    ]
+  }
+}
+```
+
+#### 2. List My Weekly Pay Periods
+`GET /payroll/me/periods?limit=20&offset=0`
+- Returns the guard's weekly periods (Monday–Sunday) with `status_chip`, `daily_amounts`, `weekly_total_pence` (`null` if any day is `PENDING_REVIEW`), and `open_queries_count`.
+
+#### 3. View My Weekly Pay Period Detail
+`GET /payroll/me/periods/{id}`
+- Returns all 7 days of the period (`Mon..Sun`), `weekly_total_pence`, `total_paid_minutes`, `has_pending_review`, and the guard's `tickets` for that period.
+
+#### 4. Raise a Pay Query (Ticket)
+`POST /payroll/me/tickets`
+- **Content-Type**: `application/json` or `multipart/form-data` (up to 3 attachments via `files`, JPG/PNG/PDF max 5 MB each)
+- **Fields**:
+  - `request_id` (string, required — idempotency)
+  - `category` (`missing_hours`, `wrong_rate`, `overtime_not_paid`, `leave_pay`, `deduction`, `other`)
+  - `work_date` (`YYYY-MM-DD`, optional if `period_id` provided; day must belong to the guard)
+  - `period_id` (string UUID, optional if `work_date` provided; period must belong to the guard)
+  - `subject` (string, optional)
+  - `message` (string, required, min 2 chars)
+  - `files` (optional, up to 3 JPG/PNG/PDF files, 5 MB each)
+- **Success (201 Created)**: Returns `{ ticket, messages, idempotent_replay }` with `status: "OPEN"` and notifies admin via Alerts Queue.
+
+#### 5. List & View My Pay Queries
+- `GET /payroll/me/tickets?status=&category=&period_id=` — Lists guard's own pay queries (includes `can_reopen`, `reopen_deadline_at`, `last_reply_at`, `last_reply_role`, and `message_count`).
+- `GET /payroll/me/tickets/{id}` — Returns ticket (with `can_reopen`, `reopen_deadline_at`, `last_reply_at`, `last_reply_role`) and full immutable message thread (`403` if ticket belongs to another guard).
+
+#### 6. Reply to My Pay Query
+`POST /payroll/me/tickets/{id}/messages`
+- **Content-Type**: `application/json` or `multipart/form-data` (up to 3 `files`, JPG/PNG/PDF max 5 MB each)
+- **Fields**: `request_id`, `message` (cannot be edited or deleted once posted; returns `409 TICKET_RESOLVED` if resolved — use `/reopen`).
+
+#### 7. Reopen a Resolved Pay Query
+`POST /payroll/me/tickets/{id}/reopen`
+- **Body (`application/json`)**:
+```json
+{
+  "request_id": "req-reopen-001",
+  "reason": "The overtime rate applied is still incorrect."
+}
+```
+- Only allowed when `status === "RESOLVED"` and within `query_reopen_days` (default `7` days; returns `409 REOPEN_WINDOW_EXPIRED` if expired).
+
+---
+
 ## 6. Test Accounts & Resetting Test Data
 
 ### 6.1 Test Credentials

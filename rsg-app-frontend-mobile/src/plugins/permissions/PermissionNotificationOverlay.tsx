@@ -12,11 +12,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
+import { isRateLimited } from '../../api/client';
 import { theme } from '../../theme';
 import { permissionsApi } from './api';
 import type { PermissionRequest } from './types';
 
-const POLL_MS = 12_000;
+const POLL_MS = 30_000;
 
 export const PermissionNotificationOverlay: React.FC = () => {
   const { user, isAuthenticated } = useAuth();
@@ -31,6 +32,9 @@ export const PermissionNotificationOverlay: React.FC = () => {
   const checkIncoming = useCallback(async () => {
     if (!isAuthenticated || !user?.id || user.role !== 'employee') {
       setActiveRequest(null);
+      return;
+    }
+    if (isRateLimited()) {
       return;
     }
     try {
@@ -55,7 +59,11 @@ export const PermissionNotificationOverlay: React.FC = () => {
     }
 
     checkIncoming();
-    const timer = setInterval(checkIncoming, POLL_MS);
+    const timer = setInterval(() => {
+      if (!AppState.currentState || AppState.currentState === 'active') {
+        checkIncoming();
+      }
+    }, POLL_MS);
 
     const sub = AppState.addEventListener('change', (nextState) => {
       if (appStateRef.current.match(/inactive|background/) && nextState === 'active') {

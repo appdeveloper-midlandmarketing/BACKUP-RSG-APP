@@ -161,6 +161,350 @@ export async function initPayrollDb(): Promise<void> {
     // Seed leave pay rules from leave_types if available, else fallback defaults
     await syncLeavePayRulesWithDb();
 
+    // 5. payroll_periods (Phase C: pay period containers — OPEN / IN_REVIEW / APPROVED / LOCKED)
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_periods (
+        id VARCHAR(36) PRIMARY KEY,
+        start_date VARCHAR(10) NOT NULL,
+        end_date VARCHAR(10) NOT NULL,
+        pay_frequency VARCHAR(20) NOT NULL DEFAULT 'weekly',
+        status VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+        current_run_id VARCHAR(36) NULL,
+        approved_by VARCHAR(36) NULL,
+        approved_at DATETIME NULL,
+        locked_by VARCHAR(36) NULL,
+        locked_at DATETIME NULL,
+        unlocked_by VARCHAR(36) NULL,
+        unlocked_at DATETIME NULL,
+        unlock_reason VARCHAR(500) NULL,
+        data_changed_after_approval BOOLEAN NOT NULL DEFAULT FALSE,
+        data_changed_details JSON NULL,
+        data_changed_detected_at DATETIME NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_pp_dates (start_date, end_date),
+        INDEX idx_pp_status_dates (status, start_date)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // Ensure Phase D columns on pre-existing payroll_periods tables (MySQL 8 compatible)
+    await ensurePeriodPhaseDColumns();
+
+    // 6. payroll_runs (Phase C: immutable calculation run history & rule snapshots)
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_runs (
+        id VARCHAR(36) PRIMARY KEY,
+        period_id VARCHAR(36) NOT NULL,
+        run_number INT NOT NULL,
+        calculated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        calculated_by VARCHAR(64) NOT NULL,
+        rules_snapshot JSON NOT NULL,
+        input_hash VARCHAR(64) NOT NULL,
+        warnings_json JSON NOT NULL,
+        totals_json JSON NOT NULL,
+        changed_dates_json JSON NOT NULL,
+        is_current BOOLEAN NOT NULL DEFAULT TRUE,
+        request_id VARCHAR(255) NULL UNIQUE,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_pr_period_run (period_id, run_number),
+        INDEX idx_pr_period_current (period_id, is_current),
+        FOREIGN KEY (period_id) REFERENCES payroll_periods(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 7. payroll_lines (Phase C: persisted lines per run in integer minutes & integer pence)
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_lines (
+        id VARCHAR(36) PRIMARY KEY,
+        run_id VARCHAR(36) NOT NULL,
+        period_id VARCHAR(36) NOT NULL,
+        user_id VARCHAR(36) NOT NULL,
+        work_date VARCHAR(10) NOT NULL,
+        attendance_id VARCHAR(36) NULL,
+        shift_id VARCHAR(36) NULL,
+        branch_id VARCHAR(36) NULL,
+        adjustment_id VARCHAR(36) NULL,
+        line_type VARCHAR(30) NOT NULL,
+        premium_kind VARCHAR(20) NULL,
+        minutes INT NOT NULL DEFAULT 0,
+        rate_pence INT NOT NULL DEFAULT 0,
+        amount_pence INT NOT NULL DEFAULT 0,
+        is_manual BOOLEAN NOT NULL DEFAULT FALSE,
+        note VARCHAR(500) NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_pl_run_user_date (run_id, user_id, work_date),
+        INDEX idx_pl_period (period_id),
+        FOREIGN KEY (run_id) REFERENCES payroll_runs(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 8. payroll_daily_pay (Phase C: daily pay records per guard/day, UNIQUE(user_id, work_date))
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_daily_pay (
+        id VARCHAR(36) PRIMARY KEY,
+        user_id VARCHAR(36) NOT NULL,
+        work_date VARCHAR(10) NOT NULL,
+        period_id VARCHAR(36) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'PROVISIONAL',
+        regular_minutes INT NOT NULL DEFAULT 0,
+        overtime_minutes INT NOT NULL DEFAULT 0,
+        premium_minutes INT NOT NULL DEFAULT 0,
+        paid_leave_minutes INT NOT NULL DEFAULT 0,
+        unpaid_leave_minutes INT NOT NULL DEFAULT 0,
+        absent_minutes INT NOT NULL DEFAULT 0,
+        adjustment_minutes INT NOT NULL DEFAULT 0,
+        total_paid_minutes INT NOT NULL DEFAULT 0,
+        regular_pence INT NOT NULL DEFAULT 0,
+        overtime_pence INT NOT NULL DEFAULT 0,
+        premium_pence INT NOT NULL DEFAULT 0,
+        paid_leave_pence INT NOT NULL DEFAULT 0,
+        adjustment_pence INT NOT NULL DEFAULT 0,
+        total_gross_pence INT NOT NULL DEFAULT 0,
+        lines_json JSON NOT NULL,
+        notes_json JSON NOT NULL,
+        explanation_json JSON NOT NULL,
+        differs_from_calculation BOOLEAN NOT NULL DEFAULT FALSE,
+        last_calculated_gross_pence INT NULL,
+        generated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        generated_by VARCHAR(64) NOT NULL,
+        generated_by_name VARCHAR(255) NULL,
+        request_id VARCHAR(255) NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_pdp_user_date (user_id, work_date),
+        INDEX idx_pdp_period (period_id),
+        INDEX idx_pdp_date (work_date),
+        FOREIGN KEY (period_id) REFERENCES payroll_periods(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 9. payroll_exceptions (Phase C: tracked exceptions with owner & resolution)
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_exceptions (
+        id VARCHAR(36) PRIMARY KEY,
+        period_id VARCHAR(36) NOT NULL,
+        run_id VARCHAR(36) NULL,
+        user_id VARCHAR(36) NOT NULL,
+        work_date VARCHAR(10) NOT NULL,
+        attendance_id VARCHAR(36) NULL,
+        shift_id VARCHAR(36) NULL,
+        type VARCHAR(50) NOT NULL,
+        dedup_key VARCHAR(255) NOT NULL,
+        blocking BOOLEAN NOT NULL DEFAULT TRUE,
+        message VARCHAR(500) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'open',
+        owner_id VARCHAR(36) NULL,
+        resolution VARCHAR(50) NULL,
+        resolution_note VARCHAR(1000) NULL,
+        adjustment_id VARCHAR(36) NULL,
+        resolved_by VARCHAR(36) NULL,
+        resolved_at DATETIME NULL,
+        request_id VARCHAR(255) NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_pe_period_dedup (period_id, dedup_key),
+        INDEX idx_pe_filters (period_id, status, type, user_id),
+        FOREIGN KEY (period_id) REFERENCES payroll_periods(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 10. payroll_adjustments (Phase C: immutable append-only adjustments & reversals)
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_adjustments (
+        id VARCHAR(36) PRIMARY KEY,
+        period_id VARCHAR(36) NOT NULL,
+        original_period_id VARCHAR(36) NULL,
+        user_id VARCHAR(36) NOT NULL,
+        work_date VARCHAR(10) NULL,
+        attendance_id VARCHAR(36) NULL,
+        type VARCHAR(40) NOT NULL,
+        minutes INT NULL,
+        amount_pence INT NULL,
+        payable_start_at DATETIME NULL,
+        payable_end_at DATETIME NULL,
+        reason VARCHAR(500) NOT NULL,
+        created_by VARCHAR(64) NOT NULL,
+        reverses_id VARCHAR(36) NULL,
+        request_id VARCHAR(255) NOT NULL UNIQUE,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_pa_period_user (period_id, user_id),
+        INDEX idx_pa_reverses (reverses_id),
+        FOREIGN KEY (period_id) REFERENCES payroll_periods(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 11. payroll_period_history (Phase D: immutable status transition & unlock history)
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_period_history (
+        id VARCHAR(36) PRIMARY KEY,
+        period_id VARCHAR(36) NOT NULL,
+        run_id VARCHAR(36) NULL,
+        run_number INT NULL,
+        from_status VARCHAR(20) NULL,
+        to_status VARCHAR(20) NOT NULL,
+        action VARCHAR(40) NOT NULL,
+        actor_id VARCHAR(64) NOT NULL,
+        actor_name VARCHAR(255) NULL,
+        reason VARCHAR(500) NULL,
+        details_json JSON NULL,
+        request_id VARCHAR(255) NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_pph_period (period_id, created_at),
+        INDEX idx_pph_req (request_id),
+        FOREIGN KEY (period_id) REFERENCES payroll_periods(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 12. payroll_tickets (Phase D: guard pay queries)
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_tickets (
+        id VARCHAR(36) PRIMARY KEY,
+        ticket_number VARCHAR(30) NOT NULL UNIQUE,
+        user_id VARCHAR(36) NOT NULL,
+        period_id VARCHAR(36) NOT NULL,
+        work_date VARCHAR(10) NULL,
+        category VARCHAR(40) NOT NULL,
+        subject VARCHAR(200) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+        owner_id VARCHAR(36) NULL,
+        resolution_outcome VARCHAR(40) NULL,
+        resolution_note VARCHAR(1000) NULL,
+        linked_adjustment_id VARCHAR(36) NULL,
+        resolved_by VARCHAR(64) NULL,
+        resolved_at DATETIME NULL,
+        reopened_at DATETIME NULL,
+        reopen_count INT NOT NULL DEFAULT 0,
+        alert_id VARCHAR(36) NULL,
+        request_id VARCHAR(255) NOT NULL UNIQUE,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_pt_user_status (user_id, status),
+        INDEX idx_pt_period_status (period_id, status),
+        INDEX idx_pt_owner (owner_id),
+        FOREIGN KEY (period_id) REFERENCES payroll_periods(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 13. payroll_ticket_messages (Phase D: immutable append-only ticket thread messages)
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_ticket_messages (
+        id VARCHAR(36) PRIMARY KEY,
+        ticket_id VARCHAR(36) NOT NULL,
+        author_id VARCHAR(64) NOT NULL,
+        author_role VARCHAR(20) NOT NULL,
+        body TEXT NOT NULL,
+        attachments_json JSON NOT NULL,
+        request_id VARCHAR(255) NOT NULL UNIQUE,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_ptm_ticket (ticket_id, created_at),
+        FOREIGN KEY (ticket_id) REFERENCES payroll_tickets(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 14. payroll_exports (Phase F & G: saved export artifacts & integrity checksums)
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_exports (
+        id VARCHAR(36) PRIMARY KEY,
+        export_kind VARCHAR(20) NOT NULL DEFAULT 'payroll',
+        period_id VARCHAR(36) NULL,
+        run_id VARCHAR(36) NULL,
+        run_number INT NULL,
+        client_id VARCHAR(36) NULL,
+        month VARCHAR(7) NULL,
+        format VARCHAR(10) NOT NULL,
+        file_name VARCHAR(255) NOT NULL,
+        file_path VARCHAR(500) NOT NULL,
+        mime_type VARCHAR(120) NOT NULL,
+        size_bytes INT NOT NULL,
+        checksum VARCHAR(64) NOT NULL,
+        include_id_number BOOLEAN NOT NULL DEFAULT FALSE,
+        exported_by VARCHAR(64) NOT NULL,
+        exported_by_name VARCHAR(255) NULL,
+        exported_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        request_id VARCHAR(255) NULL UNIQUE,
+        INDEX idx_px_period (period_id, exported_at),
+        INDEX idx_px_billing (export_kind, client_id, month, exported_at),
+        FOREIGN KEY (period_id) REFERENCES payroll_periods(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    await ensureExportsBillingColumns();
+
+    // 15. payroll_client_contracts (Phase G: append-only branch billing contract & rate history)
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_client_contracts (
+        id VARCHAR(36) PRIMARY KEY,
+        branch_id VARCHAR(36) NOT NULL,
+        client_id VARCHAR(36) NULL,
+        client_rate_pence INT NOT NULL,
+        currency VARCHAR(10) NOT NULL DEFAULT 'GBP',
+        mon_minutes INT NOT NULL DEFAULT 0,
+        tue_minutes INT NOT NULL DEFAULT 0,
+        wed_minutes INT NOT NULL DEFAULT 0,
+        thu_minutes INT NOT NULL DEFAULT 0,
+        fri_minutes INT NOT NULL DEFAULT 0,
+        sat_minutes INT NOT NULL DEFAULT 0,
+        sun_minutes INT NOT NULL DEFAULT 0,
+        effective_from VARCHAR(10) NOT NULL,
+        reason VARCHAR(500) NOT NULL,
+        created_by VARCHAR(64) NOT NULL,
+        created_by_name VARCHAR(255) NULL,
+        request_id VARCHAR(255) NOT NULL UNIQUE,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_pcc_branch_eff (branch_id, effective_from, created_at),
+        INDEX idx_pcc_client (client_id),
+        FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 16. payroll_billing_days (Phase G: per-branch per-day explanations & client-requested extra hours)
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_billing_days (
+        id VARCHAR(36) PRIMARY KEY,
+        branch_id VARCHAR(36) NOT NULL,
+        work_date VARCHAR(10) NOT NULL,
+        explanation_category VARCHAR(30) NULL,
+        explanation_note VARCHAR(1000) NULL,
+        explanation_updated_by VARCHAR(64) NULL,
+        explanation_updated_by_name VARCHAR(255) NULL,
+        explanation_updated_at DATETIME NULL,
+        explanation_contracted_minutes INT NULL,
+        explanation_worked_minutes INT NULL,
+        explanation_run_id VARCHAR(36) NULL,
+        client_requested_extra_minutes INT NOT NULL DEFAULT 0,
+        extra_hours_note VARCHAR(1000) NULL,
+        extra_hours_updated_by VARCHAR(64) NULL,
+        extra_hours_updated_by_name VARCHAR(255) NULL,
+        extra_hours_updated_at DATETIME NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_pbd_branch_date (branch_id, work_date),
+        INDEX idx_pbd_date (work_date),
+        FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 17. payroll_billing_day_history (Phase G: immutable append-only variance & extra-hours audit history)
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS payroll_billing_day_history (
+        id VARCHAR(36) PRIMARY KEY,
+        branch_id VARCHAR(36) NOT NULL,
+        work_date VARCHAR(10) NOT NULL,
+        action VARCHAR(30) NOT NULL,
+        category VARCHAR(30) NULL,
+        minutes INT NULL,
+        note VARCHAR(1000) NOT NULL,
+        worked_minutes_snapshot INT NULL,
+        contracted_minutes_snapshot INT NULL,
+        actor_id VARCHAR(64) NOT NULL,
+        actor_name VARCHAR(255) NULL,
+        request_id VARCHAR(255) NOT NULL UNIQUE,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_pbdh_branch_date (branch_id, work_date, created_at),
+        FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
     initialized = true;
     // eslint-disable-next-line no-console
     console.log('✅ [Plugin: payroll] Database initialized and verified.');
@@ -219,4 +563,76 @@ export async function syncLeavePayRulesWithDb(): Promise<void> {
 
 export function resetPayrollDbInitForTest(): void {
   initialized = false;
+}
+
+async function ensurePeriodPhaseDColumns(): Promise<void> {
+  const columns: Array<{ name: string; ddl: string }> = [
+    { name: 'unlocked_by', ddl: 'VARCHAR(36) NULL' },
+    { name: 'unlocked_at', ddl: 'DATETIME NULL' },
+    { name: 'unlock_reason', ddl: 'VARCHAR(500) NULL' },
+    { name: 'data_changed_after_approval', ddl: 'BOOLEAN NOT NULL DEFAULT FALSE' },
+    { name: 'data_changed_details', ddl: 'JSON NULL' },
+    { name: 'data_changed_detected_at', ddl: 'DATETIME NULL' },
+  ];
+
+  for (const col of columns) {
+    try {
+      const existing: any[] = await prisma.$queryRawUnsafe(
+        `SELECT COUNT(*) AS cnt
+         FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'payroll_periods'
+           AND COLUMN_NAME = ?`,
+        col.name
+      );
+      if (existing.length > 0 && Number(existing[0]?.cnt ?? 0) === 0) {
+        await prisma.$executeRawUnsafe(
+          `ALTER TABLE payroll_periods ADD COLUMN ${col.name} ${col.ddl}`
+        );
+      }
+    } catch {
+      // Safe no-op in mocked environments or if already present
+    }
+  }
+}
+
+async function ensureExportsBillingColumns(): Promise<void> {
+  try {
+    const nullableCheck: any[] = await prisma.$queryRawUnsafe(
+      `SELECT IS_NULLABLE FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payroll_exports' AND COLUMN_NAME = 'period_id' LIMIT 1`
+    );
+    if (nullableCheck.length > 0 && nullableCheck[0]?.IS_NULLABLE === 'NO') {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE payroll_exports
+         MODIFY COLUMN period_id VARCHAR(36) NULL,
+         MODIFY COLUMN run_id VARCHAR(36) NULL,
+         MODIFY COLUMN run_number INT NULL`
+      );
+    }
+  } catch {
+    // Safe no-op in mocked environments
+  }
+
+  const columns: Array<{ name: string; ddl: string }> = [
+    { name: 'export_kind', ddl: "VARCHAR(20) NOT NULL DEFAULT 'payroll'" },
+    { name: 'client_id', ddl: 'VARCHAR(36) NULL' },
+    { name: 'month', ddl: 'VARCHAR(7) NULL' },
+  ];
+  for (const col of columns) {
+    try {
+      const existing: any[] = await prisma.$queryRawUnsafe(
+        `SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payroll_exports' AND COLUMN_NAME = ?`,
+        col.name
+      );
+      if (existing.length > 0 && Number(existing[0]?.cnt ?? 0) === 0) {
+        await prisma.$executeRawUnsafe(
+          `ALTER TABLE payroll_exports ADD COLUMN ${col.name} ${col.ddl}`
+        );
+      }
+    } catch {
+      // Safe no-op in mocked environments
+    }
+  }
 }

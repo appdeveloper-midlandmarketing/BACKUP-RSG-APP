@@ -1,4 +1,5 @@
-import { apiClient, apiFetch } from '../../api/client';
+import { AppState } from 'react-native';
+import { apiClient, apiFetch, isRateLimited } from '../../api/client';
 import { notificationStorage } from './storage';
 import { pushService } from './pushService';
 import type {
@@ -12,7 +13,7 @@ type NotificationListener = (
   newlyAdded: NotificationItem[]
 ) => void;
 
-const POLL_INTERVAL_MS = 25_000;
+const POLL_INTERVAL_MS = 60_000;
 
 class NotificationMonitorService {
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -53,7 +54,11 @@ class NotificationMonitorService {
 
     // Periodic polling while app is active
     this.timer = setInterval(() => {
-      if (this.currentUserId) {
+      if (
+        this.currentUserId &&
+        (!AppState.currentState || AppState.currentState === 'active') &&
+        !isRateLimited()
+      ) {
         this.checkNow(this.currentUserId).catch(() => {});
       }
     }, POLL_INTERVAL_MS);
@@ -69,7 +74,7 @@ class NotificationMonitorService {
 
   async checkNow(userId?: string): Promise<NotificationItem[]> {
     const uid = userId || this.currentUserId;
-    if (!uid || this.isPolling) {
+    if (!uid || this.isPolling || isRateLimited()) {
       return uid ? notificationStorage.getHistory(uid) : [];
     }
 

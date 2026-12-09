@@ -3,6 +3,11 @@
 # ==========================================
 $rootDir = if ($PSScriptRoot) { $PSScriptRoot } else { "Z:\MM16_Ramana\RSG APP" }
 
+# Refresh PATH from Registry so child PowerShell windows always find node/npm/npx
+$machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+$userPath    = [Environment]::GetEnvironmentVariable("Path", "User")
+$env:Path    = ($machinePath, $userPath | Where-Object { $_ }) -join ";"
+
 Write-Host "1. Checking Docker Desktop & Starting Backend/Database..." -ForegroundColor Cyan
 
 # Check if Docker engine is running; if not, launch Docker Desktop

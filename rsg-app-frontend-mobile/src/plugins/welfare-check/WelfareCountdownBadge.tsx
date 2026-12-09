@@ -30,13 +30,20 @@ export const WelfareCountdownBadge: React.FC<WelfareCountdownBadgeProps> = ({
   const welfare = useWelfareCheck();
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
+  const activeShiftId = activeShift?.id ?? null;
+  const attendanceId = currentAttendance?.id ?? null;
+  const attendanceCheckInAt = currentAttendance?.check_in_at ?? null;
+  const attendanceShiftId = currentAttendance?.shift_id ?? currentAttendance?.shift?.id ?? null;
+
   useEffect(() => {
     welfareController.syncDutyContext({
       isClockedIn,
       activeShift: activeShift ?? null,
       currentAttendance: currentAttendance ?? null,
     });
-  }, [isClockedIn, activeShift, currentAttendance]);
+    // Depend on stable primitive identifiers rather than fresh object references from re-fetches
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isClockedIn, activeShiftId, attendanceId, attendanceCheckInAt, attendanceShiftId]);
 
   const isDue = Boolean(isClockedIn && welfare.activeCheck && welfare.activeCheck.status === 'pending');
 

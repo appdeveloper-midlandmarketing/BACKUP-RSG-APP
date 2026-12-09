@@ -63,6 +63,34 @@ function notifyTokenRefresh(token: string | null): void {
   subs.forEach((cb) => cb(token));
 }
 
+// ---- 429 Rate-limit backoff tracking (for background pollers) --------------
+let rateLimitedUntilMs = 0;
+
+/**
+ * Returns true while the backend has asked us to back off after a 429 response.
+ * Background pollers should skip ticks while this is true so they don't pile on.
+ */
+export function isRateLimited(): boolean {
+  return Date.now() < rateLimitedUntilMs;
+}
+
+export function getRateLimitResetAt(): number {
+  return rateLimitedUntilMs;
+}
+
+function recordRateLimitBackoff(headers?: Record<string, any>): void {
+  const retryAfterRaw = headers?.['retry-after'] ?? headers?.['Retry-After'];
+  const rateLimitResetRaw = headers?.['ratelimit-reset'] ?? headers?.['RateLimit-Reset'];
+
+  let waitSeconds = 30;
+  const parsedRetry = Number(retryAfterRaw ?? rateLimitResetRaw);
+  if (Number.isFinite(parsedRetry) && parsedRetry > 0) {
+    // Cap backoff at 2 minutes so pollers recover promptly once the window clears
+    waitSeconds = Math.min(Math.max(parsedRetry, 10), 120);
+  }
+  rateLimitedUntilMs = Math.max(rateLimitedUntilMs, Date.now() + waitSeconds * 1000);
+}
+
 // ---- Session-expiration hook (wired up by AuthContext) ---------------------
 // When a refresh fails we can't reach React state from here, so AuthContext
 // registers a callback that clears the in-memory session so the UI flips back
@@ -199,6 +227,11 @@ apiClient.interceptors.response.use(
         'NETWORK_ERROR',
         true,
       );
+    }
+
+    // Track 429 rate-limit backoff so background pollers pause automatically
+    if (status === 429) {
+      recordRateLimitBackoff(error.response.headers as Record<string, any> | undefined);
     }
 
     // HTTP error with a body. Backend envelope: { error: { code, message } }

@@ -21,20 +21,50 @@ export const SOSNavIconAndBanner: React.FC = () => {
   const isSirenPlayingRef = useRef<boolean>(false);
   const sirenIntervalRef = useRef<any>(null);
 
+  const isFetchingRef = useRef<boolean>(false);
+  const backoffUntilRef = useRef<number>(0);
+
   // Fetch active alerts
   const fetchActive = useCallback(async () => {
+    if (isFetchingRef.current || Date.now() < backoffUntilRef.current) return;
+    isFetchingRef.current = true;
     try {
       const res = await sosApi.getActiveSummary();
       setSummary(res);
-    } catch {
+    } catch (err: any) {
+      const status = err?.status ?? err?.response?.status;
+      if (status === 429) {
+        backoffUntilRef.current = Date.now() + 30_000;
+      }
       // Suppress network or auth errors during polling
+    } finally {
+      isFetchingRef.current = false;
     }
   }, []);
 
   useEffect(() => {
     fetchActive();
-    const interval = setInterval(fetchActive, 4000);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        fetchActive();
+      }
+    }, 5000);
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        fetchActive();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
   }, [fetchActive]);
 
   // Siren Audio via Web Audio API

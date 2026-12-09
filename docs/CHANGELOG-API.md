@@ -9,6 +9,78 @@ This document tracks all additions, enhancements, deprecations, and breaking cha
 
 ---
 
+## [1.6.1] - 2026-12-09
+
+### Payroll Plugin — Phase H Guard API Enrichments (Additive, Backwards-Compatible)
+
+#### Added / Enhanced
+- `GET /payroll/me/days` & `GET /payroll/me/periods/{id}` — Enriched `GuardDailyPayView` with additive attendance & site metadata (`shift_name`, `branch_name`, `attendance: { id, branch_name, shift_name, check_in_at, check_out_at, system_generated, method, inside_geofence }`) plus `branch_name` / `shift_name` on each line item so mobile Day Detail renders clock-in, clock-out, branch, and shift using only `/payroll/me/*` endpoints (including on `PENDING_REVIEW` / `IN_PROGRESS` days with no pay lines).
+- `GET /payroll/me/tickets` & `GET /payroll/me/tickets/{id}` — Enriched guard ticket objects with server-computed `can_reopen` (`boolean`), `reopen_deadline_at` (`ISO | null`), `last_reply_at` (`ISO`), and `last_reply_role` (`'guard' | 'admin' | null`) so mobile displays the Reopen action strictly within the configured `query_reopen_days` window and surfaces new admin reply badges cleanly.
+
+## [1.6.0] - 2026-12-09
+
+### Payroll Plugin — Phase G (Client Billing Reconciliation)
+
+#### Added
+- **Billing Reconciliation APIs (Admin only — `403` for managers and guards; zero guard PII/pay)**:
+  - `GET /payroll/billing/contracts`, `GET /payroll/billing/contracts/{branchId}/history`, `POST /payroll/billing/contracts` — Append-only effective-dated branch billing contracts (Mon–Sun contracted minutes, integer `client_rate_pence`, reason, `request_id` idempotency, audit logging).
+  - `GET /payroll/billing/summary?clientId=&from=&to=` (also supports `month=YYYY-MM`) — Reconciles contracted vs saved worked hours (`APPROVED`/`LOCKED` weeks only; unapproved weeks shown separately as `pending_approval_minutes` and never billed), client-requested extra hours, extra not billed, half-up rounded billing amount in pence, shortfall explanation status, and `needs_recheck` flag.
+  - `POST /payroll/billing/days/{branchId}/{date}/explanation` — Record/update shortfall explanation (`guard_absent`, `late_arrival`, `no_cover`, `client_cancelled`, `other`) + note with immutable history (`payroll_billing_day_history`) and audit logging.
+  - `POST /payroll/billing/days/{branchId}/{date}/extra-hours` — Mark extra worked minutes above contract as client-requested/billable with required note and immutable history.
+  - `GET /payroll/billing/export?clientId=&month=YYYY-MM&format=xlsx|pdf` & `GET /payroll/billing/exports` — Monthly XLSX (Info, Branch summary, Daily detail) & PDF exports labelled `"Billing summary, not an invoice"`, with spreadsheet formula-injection protection, saved in `payroll_exports` with SHA-256 verification and `BILLING_EXPORT` audit logging.
+
+## [1.5.0] - 2026-12-09
+
+### Payroll Plugin — Phase F (Approved Exports & Saved Export History)
+
+#### Added
+- **Payroll Export Endpoints (Admin only — `403` for managers and guards)**:
+  - `GET /payroll/periods/{id}/export?format=xlsx|csv&include_id_number=false` — Exports only the frozen current run of an `APPROVED` or `LOCKED` period (`409 PERIOD_NOT_APPROVED` for `OPEN` or `IN_REVIEW`). Never recalculates or alters saved data.
+    - `format=xlsx`: Excel workbook with frozen header rows, numeric currency/hour cells (`£#,##0.00` / `0.00`), dynamic column widths, spreadsheet formula-injection neutralization, optional guard `id_number` column (no personal phone/address/email), and 5 sheets: `Info`, `Summary`, `Daily detail`, `Adjustments`, and `Exceptions resolved`.
+    - `format=csv`: ZIP archive containing UTF-8 BOM CSVs (`summary` and `daily-detail`) with `YYYY-MM-DD` dates and 2-decimal hours/pounds matching the Excel totals.
+  - `GET /payroll/periods/{id}/exports` — Lists saved export records from `payroll_exports` with run number, format, SHA-256 checksum, size, and actor/timestamp.
+  - `GET /payroll/exports/{exportId}/download` — Streams the exact saved export artifact from disk after verifying its SHA-256 checksum (`PAYROLL_EXPORT_DOWNLOAD` audit logged).
+
+## [1.4.0] - 2026-12-09
+
+### Payroll Plugin — Phase D (Approve, Lock, Unlock, Guard Own-Pay & Pay Queries)
+
+#### Added
+- **Period Approval, Locking, Unlocking & History (Admin only — `403` for managers and guards)**:
+  - `POST /payroll/periods/{id}/approve` — Freezes the current calculation run and transitions the period and its `payroll_daily_pay` records to `APPROVED`. Refuses (`409 APPROVAL_REFUSED` with `details.reasons`) if no run exists, any blocking exception is open, source data changed since the current run, or open pay queries exist while `block_approval_with_open_queries` is enabled.
+  - `POST /payroll/periods/{id}/lock` — Transitions `APPROVED` → `LOCKED` and freezes daily records as `LOCKED`. Locked periods reject recalculation, daily regeneration, and exception writes.
+  - `POST /payroll/periods/{id}/unlock` — Admin-only unlock with mandatory `reason`; transitions `APPROVED`/`LOCKED` → `IN_REVIEW`, restores daily records to `PROVISIONAL`, starts a new run revision while keeping the old approved run in history, and records who/when/why.
+  - `GET /payroll/periods/{id}/history` — Returns chronological status transition history and all calculation runs.
+  - Post-approval change detection: when attendance, leave, rates, or settings change after `APPROVED` or `LOCKED`, `data_changed_after_approval = true` and `data_changed_details` are flagged on the period without altering frozen numbers.
+- **Guard Self-Service Own-Pay APIs (`/payroll/me/*`, strictly scoped to logged-in guard — `403` for any other guard)**:
+  - `GET /payroll/me/days?from=&to=` — Guard's daily pay with status chip (`PROVISIONAL`, `APPROVED`, `LOCKED`, `PENDING_REVIEW`, `IN_PROGRESS`), lines, minutes, `amount_pence` (`null` when `PENDING_REVIEW`, never a final zero), and plain-words explanation.
+  - `GET /payroll/me/periods` & `GET /payroll/me/periods/{id}` — Weekly Monday–Sunday view with daily amounts, status chips, weekly total, and guard's pay queries.
+- **Pay Queries / Tickets (Guard & Admin)**:
+  - Guard endpoints: `POST /payroll/me/tickets` (JSON or multipart up to 3 JPG/PNG/PDF files max 5 MB each; verifies day/period belongs to guard; raises an admin alert in the Alerts Queue), `GET /payroll/me/tickets`, `GET /payroll/me/tickets/{id}`, `POST /payroll/me/tickets/{id}/messages`, `POST /payroll/me/tickets/{id}/reopen` (enforces `query_reopen_days` window).
+  - Admin endpoints: `GET /payroll/tickets/summary` (open query counts per period and total), `GET /payroll/tickets` (filters: `status`, `category`, `user_id`, `period_id`, `owner_id`, `age_days`, `search`), `GET /payroll/tickets/{id}`, `PATCH /payroll/tickets/{id}`, `POST /payroll/tickets/{id}/messages` (notifies guard), `POST /payroll/tickets/{id}/resolve` (outcomes `NO_CHANGE`, `ADJUSTMENT_CREATED`, `ATTENDANCE_CORRECTED`, `OTHER`; routes locked-period adjustments to next `OPEN` period and appends note; notifies guard).
+
+## [1.3.2] - 2026-12-09
+
+### Payroll Plugin — Phase C (Periods, Persisted Runs, Daily Pay, Exceptions & Adjustments)
+
+#### Added
+- **Payroll Periods & Calculation Runs (Admin only — `403` for managers and guards)**:
+  - `GET /payroll/periods` — List pay periods (automatically ensures current period + next 4 upcoming periods exist based on `pay_frequency` and `week_start_day`).
+  - `GET /payroll/periods/{id}/summary` — Period summary with current run totals, per-guard totals, daily column totals, and confirmation that `weekly_total_pence === sum_of_daily_records_pence`.
+  - `GET /payroll/periods/{id}/employees/{userId}` — Day-by-day breakdown, lines, exceptions, and adjustments for a single guard in a period.
+  - `GET /payroll/periods/{id}/runs` — Full run history for a period.
+  - `POST /payroll/periods/{id}/calculate` — Runs the Phase B calculation engine for the period, persists a new `payroll_runs` snapshot (`rules_snapshot`, `input_hash`, `payroll_lines`, `payroll_exceptions`), syncs `payroll_daily_pay`, flags any days differing from prior daily records, transitions `OPEN` → `IN_REVIEW`, enforces `request_id` idempotency, and writes an audit log (`409 PERIOD_LOCKED` if locked).
+  - `GET /payroll/runs/{id}` — Retrieve a specific run with `rules_snapshot` and persisted `payroll_lines`.
+- **Daily Pay (Nightly Job & Manual Generation)**:
+  - `GET /payroll/daily` — List generated daily pay records (filter by `date`, `from_date`, `to_date`, `user_id`, `period_id`).
+  - `POST /payroll/daily/generate?date=YYYY-MM-DD` — Manually generate or regenerate daily pay for a date (`409 PERIOD_LOCKED` if its week is locked), with `request_id` idempotency and audit logging.
+- **Exceptions & Adjustments**:
+  - `GET /payroll/exceptions` — List and filter exceptions (`status`, `type`, `user_id`, `period_id`, `work_date`, `blocking`).
+  - `PATCH /payroll/exceptions/{id}` — Assign owner or resolve/ignore an exception (`set_payable_time`, `mark_unpaid`, `confirm_unpaid`, `approve`, `approve_overtime`, `ignore`, `assign`) without ever mutating the attendance record.
+  - `GET /payroll/adjustments` — List immutable adjustments and reversal links.
+  - `POST /payroll/adjustments` — Create an adjustment (`TIME_CORRECTION`, `BONUS`, `DEDUCTION`, `PREVIOUS_PERIOD_CORRECTION`, `ADVANCE_REPAYMENT`) with mandatory `reason` and `request_id`; adjustments targeting a locked period automatically route to the next `OPEN` period.
+  - `POST /payroll/adjustments/{id}/reverse` — Create an opposite linked reversal entry (`reverses_id`) with mandatory `reason`, preserving full immutable history.
+
 ## [1.3.1] - 2026-12-03
 
 ### Payroll Plugin — Phase B (`/payroll/calculate/dry-run`)

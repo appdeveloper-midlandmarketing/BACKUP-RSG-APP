@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { api } from '../../services/api';
 import { occurrenceBookApi } from './api';
 import type { OccurrenceHandoverTemplate } from './types';
 import { CreateHandoverModal } from './CreateHandoverModal';
 import { occurrenceStorage } from './storage';
 
 interface HandoverHomeCardProps {
+  activeShift?: any;
+  currentAttendance?: any;
   lastClockOutEvent?: {
     timestamp: number;
     branchId?: string;
@@ -14,6 +15,8 @@ interface HandoverHomeCardProps {
 }
 
 export const HandoverHomeCard: React.FC<HandoverHomeCardProps> = ({
+  activeShift,
+  currentAttendance,
   lastClockOutEvent,
 }) => {
   const [activeBranchId, setActiveBranchId] = useState<string>('');
@@ -22,54 +25,41 @@ export const HandoverHomeCard: React.FC<HandoverHomeCardProps> = ({
   const [templates, setTemplates] = useState<OccurrenceHandoverTemplate[]>([]);
   const lastHandledClockOutRef = useRef<number>(0);
 
-  const loadTemplatesAndContext = useCallback(async () => {
+  // Sync branch/shift context directly from HomeScreen props to avoid duplicate API calls
+  useEffect(() => {
+    const propBranchId =
+      currentAttendance?.shift?.branch?.id ||
+      currentAttendance?.branch?.id ||
+      activeShift?.branch?.id ||
+      '';
+    const propShiftId =
+      currentAttendance?.shift_id ||
+      currentAttendance?.shift?.id ||
+      activeShift?.id ||
+      null;
+    if (propBranchId) setActiveBranchId(propBranchId);
+    if (propShiftId) setActiveShiftId(propShiftId);
+  }, [
+    currentAttendance?.shift?.branch?.id,
+    currentAttendance?.branch?.id,
+    currentAttendance?.shift_id,
+    currentAttendance?.shift?.id,
+    activeShift?.branch?.id,
+    activeShift?.id,
+  ]);
+
+  const loadTemplates = useCallback(async () => {
     try {
-      let branchId = '';
-      let shiftId: string | null = null;
-      try {
-        const att = await api.getCurrentAttendance();
-        const attBranchId = att?.shift?.branch?.id || att?.branch?.id;
-        if (attBranchId) {
-          branchId = attBranchId;
-          shiftId = att.shift_id || null;
-        }
-      } catch {
-        // fallback
-      }
-
-      if (!branchId) {
-        try {
-          const rota = await api.getMyRota();
-          if (rota && rota.length > 0 && rota[0].shift?.branch?.id) {
-            branchId = rota[0].shift.branch.id;
-            shiftId = rota[0].shift.id || null;
-          }
-        } catch {
-          // fallback
-        }
-      }
-
-      if (branchId) setActiveBranchId(branchId);
-      if (shiftId) setActiveShiftId(shiftId);
-
-      try {
-        const tmpls = await occurrenceBookApi.getHandoverTemplates();
-        if (tmpls && tmpls.length > 0) {
-          setTemplates(tmpls);
-          await occurrenceStorage.cacheHandoverTemplates(tmpls);
-        }
-      } catch {
-        const cached = await occurrenceStorage.getCachedHandoverTemplates();
-        if (cached.length > 0) setTemplates(cached);
+      const tmpls = await occurrenceBookApi.getHandoverTemplates();
+      if (tmpls && tmpls.length > 0) {
+        setTemplates(tmpls);
+        await occurrenceStorage.cacheHandoverTemplates(tmpls);
       }
     } catch {
-      // ignore
+      const cached = await occurrenceStorage.getCachedHandoverTemplates();
+      if (cached.length > 0) setTemplates(cached);
     }
   }, []);
-
-  useEffect(() => {
-    loadTemplatesAndContext();
-  }, [loadTemplatesAndContext]);
 
   useEffect(() => {
     if (
@@ -83,9 +73,10 @@ export const HandoverHomeCard: React.FC<HandoverHomeCardProps> = ({
       if (lastClockOutEvent.shiftId !== undefined) {
         setActiveShiftId(lastClockOutEvent.shiftId);
       }
+      loadTemplates();
       setCreateVisible(true);
     }
-  }, [lastClockOutEvent]);
+  }, [lastClockOutEvent, loadTemplates]);
 
   if (!createVisible) {
     return null;

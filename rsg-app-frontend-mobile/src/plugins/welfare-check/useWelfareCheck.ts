@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { ActiveWelfareCheck, PendingWelfareResponse, ShiftWelfareSettings } from './types';
 import { welfareMobileApi } from './api';
 import { welfareStorage } from './storage';
+import { isRateLimited } from '../../api/client';
 import { locationService, LocationServiceError } from '../../services/location';
 import { generateRequestId } from '../../utils/uuid';
 import { Branch, Shift } from '../../types/shift';
@@ -67,6 +68,13 @@ const listeners = new Set<(s: WelfareCheckState) => void>();
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let tickTimer: ReturnType<typeof setInterval> | null = null;
 let lastPolledShiftId: string | null = null;
+let isPollingWelfare = false;
+let lastSettingsFetchedAtMs = 0;
+let lastSettingsAttemptedAtMs = 0;
+
+const WELFARE_POLL_INTERVAL_MS = 20_000;
+const SETTINGS_REFRESH_INTERVAL_MS = 120_000;
+const SETTINGS_RETRY_COOLDOWN_MS = 30_000;
 
 function notify() {
   for (const listener of listeners) {
@@ -143,7 +151,23 @@ function resolveActiveShiftId(
   );
 }
 
-async function refreshShiftSettings(shiftId: string) {
+async function refreshShiftSettings(shiftId: string, force = false) {
+  if (isRateLimited()) return;
+  const now = Date.now();
+  if (!force) {
+    if (
+      lastPolledShiftId === shiftId &&
+      state.settings &&
+      now - lastSettingsFetchedAtMs < SETTINGS_REFRESH_INTERVAL_MS
+    ) {
+      return;
+    }
+    if (now - lastSettingsAttemptedAtMs < SETTINGS_RETRY_COOLDOWN_MS) {
+      return;
+    }
+  }
+  lastSettingsAttemptedAtMs = now;
+
   const res = await welfareMobileApi.getShiftSettings(shiftId);
   if (!res || !state.isClockedIn) return;
 
@@ -161,6 +185,7 @@ async function refreshShiftSettings(shiftId: string) {
   };
 
   lastPolledShiftId = shiftId;
+  lastSettingsFetchedAtMs = Date.now();
   state = { ...state, settings: normalizedSettings };
   const updatedTiming = computeNextCheckTiming();
   setState({
@@ -171,29 +196,37 @@ async function refreshShiftSettings(shiftId: string) {
 }
 
 async function pollActiveWelfare() {
-  if (!state.isClockedIn) return;
+  if (!state.isClockedIn || isPollingWelfare || isRateLimited()) return;
+  if (AppState.currentState && AppState.currentState !== 'active') return;
 
-  await checkPendingOffline();
+  isPollingWelfare = true;
+  try {
+    await checkPendingOffline();
 
-  const shiftId = resolveActiveShiftId(state.activeShift, state.currentAttendance);
-  if (shiftId) {
-    await refreshShiftSettings(shiftId);
-  }
+    const shiftId = resolveActiveShiftId(state.activeShift, state.currentAttendance);
+    if (shiftId) {
+      await refreshShiftSettings(shiftId);
+    }
 
-  const active = await welfareMobileApi.getActiveCheck();
-  if (active && active.status === 'pending') {
-    const isNewCheck = state.activeCheck?.id !== active.id;
-    setState({
-      activeCheck: active,
-      remainingSeconds: active.remaining_seconds || 600,
-      errorMessage: null,
-      ...(isNewCheck ? { bannerDismissed: false, locationStatus: null } : {}),
-    });
-  } else if (state.activeCheck) {
-    setState({
-      activeCheck: null,
-      bannerDismissed: false,
-    });
+    if (isRateLimited()) return;
+
+    const active = await welfareMobileApi.getActiveCheck();
+    if (active && active.status === 'pending') {
+      const isNewCheck = state.activeCheck?.id !== active.id;
+      setState({
+        activeCheck: active,
+        remainingSeconds: active.remaining_seconds || 600,
+        errorMessage: null,
+        ...(isNewCheck ? { bannerDismissed: false, locationStatus: null } : {}),
+      });
+    } else if (state.activeCheck) {
+      setState({
+        activeCheck: null,
+        bannerDismissed: false,
+      });
+    }
+  } finally {
+    isPollingWelfare = false;
   }
 }
 
@@ -229,7 +262,7 @@ function startTimers() {
   if (!pollTimer) {
     pollTimer = setInterval(() => {
       pollActiveWelfare();
-    }, 10000);
+    }, WELFARE_POLL_INTERVAL_MS);
   }
 }
 
@@ -264,6 +297,8 @@ export const welfareController = {
     if (!params.isClockedIn) {
       stopTimers();
       lastPolledShiftId = null;
+      lastSettingsFetchedAtMs = 0;
+      lastSettingsAttemptedAtMs = 0;
       setState({
         activeCheck: null,
         settings: null,

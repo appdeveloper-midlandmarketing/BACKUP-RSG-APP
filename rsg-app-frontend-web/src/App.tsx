@@ -24,7 +24,14 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: false,
-      retry: 1,
+      retry: (failureCount, error: any) => {
+        const status = error?.status ?? error?.response?.status;
+        // Never retry client/rate-limit errors (4xx)
+        if (typeof status === 'number' && status >= 400 && status < 500) {
+          return false;
+        }
+        return failureCount < 1;
+      },
       staleTime: 5000,
     },
   },

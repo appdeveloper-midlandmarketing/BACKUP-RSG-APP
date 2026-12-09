@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { User, LoginCredentials } from '../types/auth';
 import { api } from '../services/api';
 import { authStorage } from '../services/storage';
@@ -214,15 +214,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setBiometricsEnabled(enabled);
   };
 
-  const refreshUser = async () => {
-    try {
-      const fresh = await api.getCurrentUser();
-      setUser(fresh);
-      await authStorage.setUser(fresh);
-    } catch {
-      // Keep cached user if offline
+  const refreshUserInFlightRef = useRef<Promise<void> | null>(null);
+
+  const refreshUser = useCallback(async () => {
+    if (refreshUserInFlightRef.current) {
+      return refreshUserInFlightRef.current;
     }
-  };
+
+    const promise = (async () => {
+      try {
+        const fresh = await api.getCurrentUser();
+        setUser((prev) => {
+          if (prev && JSON.stringify(prev) === JSON.stringify(fresh)) {
+            return prev;
+          }
+          return fresh;
+        });
+        await authStorage.setUser(fresh);
+      } catch {
+        // Keep cached user if offline or rate-limited
+      } finally {
+        refreshUserInFlightRef.current = null;
+      }
+    })();
+
+    refreshUserInFlightRef.current = promise;
+    return promise;
+  }, []);
 
   return (
     <AuthContext.Provider

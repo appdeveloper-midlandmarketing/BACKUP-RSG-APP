@@ -113,6 +113,14 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     activeShiftRef.current = activeShift;
   }, [activeShift]);
 
+  const userRef = useRef(user);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  const isLoadingShiftDataRef = useRef<boolean>(false);
+  const lastUserRefreshMsRef = useRef<number>(0);
+
   const isRefreshingGpsRef = useRef<boolean>(false);
 
   const timerRef = useRef<any>(null);
@@ -191,9 +199,17 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   }, [todayStr]);
 
   // 1. Load shift data, active attendance & monthly attendance history
-  const loadShiftData = async () => {
+  const loadShiftData = useCallback(async (forceUserRefresh: boolean = false) => {
+    if (isLoadingShiftDataRef.current) return;
+    isLoadingShiftDataRef.current = true;
     setServerError(null);
-    refreshUser().catch(() => {});
+
+    const nowMs = Date.now();
+    if (forceUserRefresh || nowMs - lastUserRefreshMsRef.current > 60_000) {
+      lastUserRefreshMsRef.current = nowMs;
+      refreshUser().catch(() => {});
+    }
+
     try {
       let activeAtt: any = null;
       try {
@@ -259,7 +275,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
       const [rota, history] = await Promise.all([
         api.getMyRota(),
-        api.getMyAttendance({ userId: user?.id, limit: 60 }).catch(() => [] as AttendanceRecord[]),
+        api.getMyAttendance({ userId: userRef.current?.id, limit: 60 }).catch(() => [] as AttendanceRecord[]),
       ]);
 
       setRotaList(rota);
@@ -311,20 +327,22 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             r.days_of_week.includes(todayDow);
           return start <= todayStr && (!end || end >= todayStr) && !isExcluded && dowMatches;
         });
-        if (todayItem && (!activeShift || !activeShiftRef.current)) {
+        if (todayItem && !activeShiftRef.current) {
           setActiveShift(todayItem.shift);
           activeShiftRef.current = todayItem.shift;
           refreshLocation(true, todayItem.shift);
-        } else if (!isClockedIn) {
+        } else if (!activeShiftRef.current) {
           setActiveShift(null);
           activeShiftRef.current = null;
         }
-      } else if (!activeShift) {
+      } else if (!activeShiftRef.current) {
         setRotaList([]);
         activeShiftRef.current = null;
       }
+    } finally {
+      isLoadingShiftDataRef.current = false;
     }
-  };
+  }, [refreshUser, todayStr]);
 
   // 2. Acquire live GPS position and update Geofence Ranging Meter
   const refreshLocation = async (silent: boolean = false, overrideShift?: Shift | null) => {
@@ -341,9 +359,10 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       setLocationErrorType(null);
 
       const currentShift = overrideShift !== undefined ? overrideShift : activeShiftRef.current;
+      const latestUser = userRef.current;
       const targetBranch =
         currentShift?.branch ||
-        (user?.branch ? { ...user.branch, is_active: user.branch.is_active ?? true } : undefined);
+        (latestUser?.branch ? { ...latestUser.branch, is_active: latestUser.branch.is_active ?? true } : undefined);
 
       if (targetBranch) {
         const check = locationService.checkGeofence(pos, targetBranch);
@@ -451,7 +470,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       return () => {
         clearInterval(gpsInterval);
       };
-    }, [user, loadBreakState])
+    }, [user?.id, loadShiftData, loadBreakState])
   );
 
   // 3. Live timer anchored to clock-in timestamp
@@ -522,7 +541,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([loadShiftData(), refreshLocation(), syncNow()]);
+    await Promise.all([loadShiftData(true), refreshLocation(), syncNow()]);
     setRefreshing(false);
   };
 
@@ -1146,6 +1165,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   }, [selectedDate, isViewingToday]);
 
   const recentActivityItems = useMemo(() => {
+    const activityLimit = isUnfolded ? 10 : 3;
     const items: Array<{
       id: string;
       title: string;
@@ -1166,7 +1186,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       });
     }
 
-    for (const rec of attendanceHistory.slice(0, 3)) {
+    for (const rec of attendanceHistory.slice(0, activityLimit + 1)) {
       if (isClockedIn && rec.id === currentAttendance?.id) continue;
       items.push({
         id: rec.id,
@@ -1178,8 +1198,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       });
     }
 
-    return items.slice(0, 3);
+    return items.slice(0, activityLimit);
   }, [
+    isUnfolded,
     isClockedIn,
     checkInTimestamp,
     activeShift?.name,
@@ -1275,25 +1296,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         </View>
       </View>
 
-      <ScrollView
-        scrollEnabled={!isSwiping}
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingHorizontal: horizontalPadding, paddingBottom: bottomTabClearance },
-        ]}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={theme.colors.primary}
-            colors={[theme.colors.primary]}
-          />
-        }
-      >
-        {(() => {
-          const leftPaneContent = (
-            <>
+      {(() => {
+        const leftPaneContent = (
+          <>
               {/* Horizontal Date Strip (Black cards by default + Red on-press/selected) */}
               <View style={styles.dateStripRow}>
                 {dateStrip.map((d) => {
@@ -1609,11 +1614,6 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                           : 'Swipe right to punch in at current GPS coordinates'}
                 </Text>
               </View>
-            </>
-          );
-
-          const rightPaneContent = (
-            <>
               {/* Animated Active Shift & GPS Geofence Status Card */}
               {activeShift ? (
                 <ShiftGpsCard
@@ -1652,7 +1652,11 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                   lastClockOutEvent={lastClockOutEvent}
                 />
               ))}
+            </>
+          );
 
+          const rightPaneContent = (
+            <>
               {/* Your Activity Section (matches uploaded UI kit) */}
               <View style={styles.activityHeaderRow}>
                 <Text style={styles.sectionTitle}>Your Activity</Text>
@@ -1724,21 +1728,78 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
           if (isUnfolded) {
             return (
-              <View style={[styles.splitLayoutRow, { gap: paneGap }]}>
-                <View style={styles.splitLeftPane}>{leftPaneContent}</View>
-                <View style={styles.splitRightPane}>{rightPaneContent}</View>
+              <View
+                style={[
+                  styles.splitContainer,
+                  {
+                    paddingHorizontal: Math.max(0, horizontalPadding - 4),
+                    gap: Math.max(0, paneGap - 8),
+                  },
+                ]}
+              >
+                <ScrollView
+                  style={styles.splitLeftPane}
+                  scrollEnabled={!isSwiping}
+                  contentContainerStyle={[
+                    styles.splitPaneScrollContent,
+                    { paddingBottom: bottomTabClearance },
+                  ]}
+                  showsVerticalScrollIndicator={false}
+                  refreshControl={
+                    <RefreshControl
+                      refreshing={refreshing}
+                      onRefresh={onRefresh}
+                      tintColor={theme.colors.primary}
+                      colors={[theme.colors.primary]}
+                    />
+                  }
+                >
+                  {leftPaneContent}
+                </ScrollView>
+                <ScrollView
+                  style={styles.splitRightPane}
+                  contentContainerStyle={[
+                    styles.splitPaneScrollContent,
+                    { paddingBottom: bottomTabClearance },
+                  ]}
+                  showsVerticalScrollIndicator={false}
+                  refreshControl={
+                    <RefreshControl
+                      refreshing={refreshing}
+                      onRefresh={onRefresh}
+                      tintColor={theme.colors.primary}
+                      colors={[theme.colors.primary]}
+                    />
+                  }
+                >
+                  {rightPaneContent}
+                </ScrollView>
               </View>
             );
           }
 
           return (
-            <>
+            <ScrollView
+              scrollEnabled={!isSwiping}
+              contentContainerStyle={[
+                styles.scrollContent,
+                { paddingHorizontal: horizontalPadding, paddingBottom: bottomTabClearance },
+              ]}
+              showsVerticalScrollIndicator={false}
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={onRefresh}
+                  tintColor={theme.colors.primary}
+                  colors={[theme.colors.primary]}
+                />
+              }
+            >
               {leftPaneContent}
               {rightPaneContent}
-            </>
+            </ScrollView>
           );
         })()}
-      </ScrollView>
 
       {LIVENESS_CHECKIN_PLUGIN.enabled && (
         <LivenessCameraModal
@@ -1979,16 +2040,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.base,
     paddingBottom: 110,
   },
-  splitLayoutRow: {
+  splitContainer: {
+    flex: 1,
     flexDirection: 'row',
-    alignItems: 'flex-start',
+  },
+  splitPaneScrollContent: {
+    paddingHorizontal: 4,
+    paddingTop: 2,
   },
   splitLeftPane: {
-    flex: 0.48,
+    flex: 0.52,
     minWidth: 0,
   },
   splitRightPane: {
-    flex: 0.52,
+    flex: 0.48,
     minWidth: 0,
   },
   dateStripRow: {

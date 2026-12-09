@@ -30,6 +30,7 @@ import { Button } from '../components/common/Button';
 import { Table } from '../components/common/Table';
 import type { Column } from '../components/common/Table';
 import { ErrorBanner } from '../components/common/ErrorBanner';
+import { getPluginDashboardWidgets } from '../plugins';
 
 // ─── Weather Helper & Types ──────────────────────────────────────────────────
 interface WeatherInfo {
@@ -827,6 +828,19 @@ export const Dashboard: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Plugin Dashboard Badge Slot (renders nothing when plugins are disabled) */}
+      {(() => {
+        const pluginWidgets = getPluginDashboardWidgets();
+        if (pluginWidgets.length === 0) return null;
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {pluginWidgets.map((w) => (
+              <React.Fragment key={w.name}>{w.element}</React.Fragment>
+            ))}
+          </div>
+        );
+      })()}
 
       {/* =========================================================================
           3. CHART ROW (Attendance This Week Bar Chart & Patrol Completion Ring)

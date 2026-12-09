@@ -24,4 +24,5 @@ export interface WebPlugin {
   enabled: boolean;
   navItem?: WebPluginNavItem;
   routes?: WebPluginRoute[];
+  dashboardWidget?: React.ReactNode;
 }

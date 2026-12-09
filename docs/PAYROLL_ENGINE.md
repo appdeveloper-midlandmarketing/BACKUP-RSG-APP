@@ -65,3 +65,66 @@ Evaluated per `(user_id, branch_id, work_date)`:
    - Treated as regular hours (`W = [check_in, check_out]`, `E = 0`, `lunch = 0`) with a non-blocking note.
 5. **Half-day leave rounding**:
    - Half-day planned minutes use `Math.floor((planned_minutes + 1) / 2)` (half-up to whole minutes).
+
+---
+
+## 8. Phase C — Persistence, Daily Pay, Exceptions & Adjustments
+
+Implemented in `rsg-app-backend/src/plugins/payroll/payroll.db.ts`, `payroll.periods.ts`, `payroll.phase-c.service.ts`, and `payroll.cron.ts`:
+
+### Tables (`payroll_` prefix)
+- `payroll_periods`: pay periods (`start_date`, `end_date`, `pay_frequency`, `status` = `OPEN` | `IN_REVIEW` | `APPROVED` | `LOCKED`, `current_run_id`).
+- `payroll_runs`: immutable calculation run history (`run_number`, `calculated_at`, `calculated_by`, `rules_snapshot` JSON, `input_hash`, `totals_json`, `changed_dates_json`, `is_current`, `request_id`).
+- `payroll_lines`: persisted output lines per run (`REGULAR`, `OVERTIME`, `PREMIUM`, `PAID_LEAVE`, `UNPAID_LEAVE`, `ABSENT`, `ADJUSTMENT`), in integer minutes and integer pence.
+- `payroll_daily_pay`: daily pay per `(user_id, work_date)` with `UNIQUE(user_id, work_date)` so repeated job runs never create duplicates; tracks `PROVISIONAL`, `PENDING_REVIEW`, `IN_PROGRESS` (plus `APPROVED`/`LOCKED` in Phase D) and `differs_from_calculation`.
+- `payroll_exceptions`: tracked exceptions deduplicated per `(period_id, dedup_key)` with `status` (`open`, `resolved`, `ignored`), `owner_id`, `resolution`, `resolution_note`, `adjustment_id`, `resolved_by`, `resolved_at`.
+- `payroll_adjustments`: append-only adjustments (`TIME_CORRECTION`, `BONUS`, `DEDUCTION`, `PREVIOUS_PERIOD_CORRECTION`, `ADVANCE_REPAYMENT`) with mandatory `reason`, `created_by`, `reverses_id`, and `original_period_id`.
+
+### Key Rules & Decisions
+1. **Single Calculation Engine**: Every period run (`POST /payroll/periods/{id}/calculate`) and every daily pay run (nightly cron + `POST /payroll/daily/generate?date=`) invokes `payrollDataLoader.loadInputs` + `calculatePayroll` from Phase B without duplicating any pay, overtime, premium, or rounding rules.
+2. **Periods & Upcoming Buffer**: Periods are auto-created from `settings.pay_frequency` (`weekly` Monday–Sunday by default, `fortnightly`, or `monthly`) and `ensureUpcomingPeriods()` ensures the current period plus the next 4 periods always exist. Overnight shifts belong to the period of their local start date.
+3. **In-Progress Daily Pay**: When generating daily pay (`mode: 'daily'`), a shift still running or missing a clock-out (`!check_out_at || status === 'checked_in'`) with no other open exceptions is stored as `IN_PROGRESS` and automatically regenerated on subsequent nightly runs until clocked out or resolved.
+4. **Weekly Total == Sum of Daily Records**: Both `Calculate` and daily generation apply the same adjustments and resolved-exception overrides for each `(user_id, work_date)`. When `Calculate` finds an existing `payroll_daily_pay` row whose gross pence, paid minutes, or status differs, it flags `differs_from_calculation = true`, records the delta in `payroll_runs.changed_dates_json`, and syncs `payroll_daily_pay` so `weekly_total_pence === sum_of_daily_records_pence`.
+5. **Exception Resolution Never Mutates Attendance**: Resolving `missing_clock_out` or `system_generated_clock_out` with `set_payable_time` creates an immutable `TIME_CORRECTION` adjustment (`payable_start_at`/`payable_end_at`) applied in-memory during calculation, leaving the source `attendance` table untouched. Approving `extra_time_not_allowed` / `extra_time_above_limit` computes the exact overtime delta through `calculatePayroll` and stores a `TIME_CORRECTION` adjustment.
+6. **Immutable Adjustments & Locked Period Routing**: Adjustments cannot be deleted or updated. Reversals (`POST /payroll/adjustments/{id}/reverse`) insert a negated entry with `reverses_id` pointing to the original. Adjustments (or reversals) targeting a `LOCKED` or `APPROVED` period are automatically routed into the next `OPEN` period with `original_period_id` preserved.
+7. **Nightly Cron**: `initPayrollJobs()` checks every minute in `settings.timezone` (default `Europe/London`) and runs `runNightlyDailyPayJob` once per local day when local `HH:mm` matches `settings.daily_pay_generation_time` (default `06:00`).
+
+---
+
+## 9. Phase D — Approve, Lock, Unlock, Guard Own-Pay & Pay Queries (Tickets)
+
+Implemented in `rsg-app-backend/src/plugins/payroll/payroll.db.ts`, `payroll.phase-d.service.ts`, and `payroll.upload.ts`:
+
+### Tables (`payroll_` prefix)
+- `payroll_periods` (extended): `unlocked_by`, `unlocked_at`, `unlock_reason`, `data_changed_after_approval`, `data_changed_details`, `data_changed_detected_at`.
+- `payroll_period_history`: immutable log of status transitions (`CALCULATED`, `APPROVED`, `LOCKED`, `UNLOCKED`) with actor, timestamp, run number, and reason.
+- `payroll_tickets`: guard pay queries (`OPEN`, `IN_REVIEW`, `ANSWERED`, `RESOLVED`, `REOPENED`), category (`missing_hours`, `wrong_rate`, `overtime_not_paid`, `leave_pay`, `deduction`, `other`), owner, resolution outcome (`NO_CHANGE`, `ADJUSTMENT_CREATED`, `ATTENDANCE_CORRECTED`, `OTHER`), `linked_adjustment_id`, `alert_id`, `reopen_count`.
+- `payroll_ticket_messages`: immutable append-only message thread with `attachments_json` (up to 3 JPG/PNG/PDF attachments, 5 MB each).
+
+### Key Rules & Decisions
+1. **Approval Gate (`POST /payroll/periods/{id}/approve`)**: Refuses (`409 APPROVAL_REFUSED` with structured `details.reasons`) if any check fails: no current run, open blocking exception, `combined_input_hash` mismatch (source data changed), or open pay queries when `settings.block_approval_with_open_queries = true`.
+2. **Freeze & Post-Approval Change Flagging**: `approve` and `lock` freeze `payroll_runs`, `payroll_lines`, and `payroll_daily_pay` (`APPROVED` / `LOCKED`). When source attendance, leave, rates, or settings change afterwards, `detectDataChangedAfterApproval()` sets `data_changed_after_approval = true` and `data_changed_details` on `payroll_periods` without ever changing frozen amounts.
+3. **Unlock Revisioning**: `POST /payroll/periods/{id}/unlock` requires a `reason`, transitions back to `IN_REVIEW`, restores `payroll_daily_pay` to `PROVISIONAL`/`PENDING_REVIEW`, and starts a new run revision (`run_number + 1`) while retaining the old approved run in `payroll_runs`.
+4. **Guard Own-Pay Privacy**: `/payroll/me/*` routes are strictly scoped to `req.user.id` (`403 FORBIDDEN` if targeting another user). Held-back days (`PENDING_REVIEW` / `IN_PROGRESS`) return `amount_pence: null` so guards never see a final `0`.
+5. **Tickets, Alerts & Notifications**: Guard ticket creation raises an `open` alert (`type: 'payroll_query'`) in the core `alerts` queue; admin replies and resolutions create core `notifications` for the guard. Pay-changing resolutions require or create a linked adjustment (auto-routed to the next `OPEN` period if locked, with an explicit explanation in `resolution_note`). Messages and status history cannot be edited or deleted.
+
+---
+
+## 10. Phase F — Exports (XLSX Workbook, CSV ZIP & Saved History)
+
+Implemented in `rsg-app-backend/src/plugins/payroll/payroll.phase-f.service.ts` and `payroll.export.zip.ts`:
+
+### Table (`payroll_` prefix)
+- `payroll_exports`: `id`, `period_id`, `run_id`, `run_number`, `format` (`xlsx` | `csv`), `file_name`, `file_path`, `mime_type`, `size_bytes`, `checksum` (SHA-256 hex), `include_id_number`, `exported_by`, `exported_by_name`, `exported_at`, `request_id`.
+
+### Key Rules & Decisions
+1. **Frozen Run Only**: `GET /payroll/periods/{id}/export` rejects `OPEN` and `IN_REVIEW` periods (`409 PERIOD_NOT_APPROVED`) and reads solely from the frozen `current_run` (`payroll_runs`, `payroll_lines`, and pre-approval `payroll_adjustments` / resolved `payroll_exceptions`). Subsequent source changes never change export output.
+2. **Exact Arithmetic & Formatting**: Money remains stored in integer pence and converts only at export (`pence / 100` integer split) so totals equal period totals with zero floating-point drift. XLSX exports store numeric cells with currency (`£#,##0.00`) and hour (`0.00`) number formats, dynamic column widths, and OOXML frozen row 1 panes (`ySplit="1" state="frozen"`). CSV exports bundle `summary` and `daily-detail` CSVs with UTF-8 BOM in a ZIP archive (`zlib` deflate).
+3. **Spreadsheet Formula Injection & Privacy**: Any text cell starting with `=`, `+`, `-`, `@`, tab, or carriage return is prefixed with `'` (`sanitizeSpreadsheetText`) and written as a plain string cell (`t: 's'` in XLSX, quoted text in CSV). Optional `include_id_number` (default `false`) toggles the guard's `id_number` column; phone numbers, addresses, emails, and other personal fields are never exported.
+4. **Checksummed Storage & Re-Download**: Every export saves its exact bytes on disk + metadata/checksum in `payroll_exports` and logs `PAYROLL_EXPORT` to `audit_logs`. `GET /payroll/exports/{exportId}/download` re-verifies the SHA-256 checksum before streaming the saved bytes and logs `PAYROLL_EXPORT_DOWNLOAD`.
+
+---
+
+## 11. Phase G — Client Billing Reconciliation
+
+Implemented in `rsg-app-backend/src/plugins/payroll/payroll.phase-g.service.ts` and documented in [PAYROLL_BILLING.md](PAYROLL_BILLING.md). Reads worked hours exclusively from persisted `payroll_lines` (never recalculates worked time and never exposes guard names, pay rates, or PII), reconciles against effective-dated `payroll_client_contracts`, tracks shortfall variance explanations and client-requested extra hours in `payroll_billing_days` + `payroll_billing_day_history`, and saves monthly XLSX/PDF exports (`"Billing summary, not an invoice"`) into `payroll_exports`.

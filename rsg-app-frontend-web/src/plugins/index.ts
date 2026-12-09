@@ -1,3 +1,4 @@
+import React from 'react';
 import { plugins } from './plugin.list';
 import type { WebPlugin, WebPluginNavItem, WebPluginRoute } from './types';
 
@@ -31,4 +32,13 @@ export const getPluginRoutes = (): WebPluginRoute[] => {
     }
   }
   return routes;
+};
+
+/**
+ * Collects optional Dashboard widgets/badges from all enabled plugins.
+ */
+export const getPluginDashboardWidgets = (): Array<{ name: string; element: React.ReactNode }> => {
+  return getEnabledPlugins()
+    .filter((p): p is WebPlugin & { dashboardWidget: React.ReactNode } => Boolean(p.dashboardWidget))
+    .map((p) => ({ name: p.name, element: p.dashboardWidget }));
 };
