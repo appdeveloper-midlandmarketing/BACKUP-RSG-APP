@@ -304,6 +304,59 @@ class NotificationMonitorService {
   }
 
   /**
+   * Sends an immediate local push + in-app notification when a checked-in
+   * employee's break time exceeds the allowed limit.
+   */
+  async notifyBreakExceeded(
+    userId: string,
+    usedMinutes: number,
+    overMinutes: number,
+    allowedMinutes: number,
+    options?: { skipLocalPush?: boolean }
+  ): Promise<void> {
+    if (!userId) return;
+    const prefs = await notificationStorage.getPreferences(userId);
+    const item: NotificationItem = {
+      id: `break_exceeded_${Date.now()}`,
+      category: 'shift',
+      title: 'Break Time Exceeded',
+      body: `You have used ${usedMinutes}m of break time (${overMinutes}m over your ${allowedMinutes}m limit).`,
+      createdAt: new Date().toISOString(),
+      read: false,
+      targetScreen: 'Home',
+    };
+    const updatedHistory = await notificationStorage.prependNotifications(userId, [item]);
+    if (!options?.skipLocalPush) {
+      await pushService.sendLocalPush(item, prefs);
+    }
+    this.emit(updatedHistory, [item]);
+  }
+
+  /**
+   * Schedules a background OS notification to fire if break exceeds its limit while app is backgrounded.
+   */
+  async scheduleBreakExceededReminder(
+    userId: string,
+    delaySeconds: number,
+    allowedMinutes: number
+  ): Promise<string | null> {
+    if (!userId || delaySeconds <= 0) return null;
+    const prefs = await notificationStorage.getPreferences(userId);
+    return pushService.scheduleBreakExceededNotification(
+      delaySeconds,
+      allowedMinutes,
+      prefs
+    );
+  }
+
+  /**
+   * Cancels a scheduled background break overtime notification.
+   */
+  async cancelBreakExceededReminder(identifier: string): Promise<void> {
+    await pushService.cancelScheduledNotification(identifier);
+  }
+
+  /**
    * Sends a local test notification to verify permissions & banner rendering.
    */
   async sendTestNotification(userId: string): Promise<NotificationItem[]> {

@@ -221,8 +221,9 @@ curl -X PATCH http://localhost:4000/branches/branch-hq-001/enable \
 ### 2. Employees API
 
 #### Create Employee (`POST /employees`)
-**Required**: `name` (min 4), `phone`, `email`, `password` (min 8), `monthly_hours`, `hourly_rate`, `id_number` (SIA/NI/other).  
-**Optional**: `branch_id`, `username`, `address`, `managerial_access`, `role`, `status`.
+**Required**: `name` (min 4), `phone`, `email`, `password` (min 8).  
+**Optional**: `branch_id`, `username`, `address`, `id_number`, `joining_date`, `licence_number`, `licence_expiry_date`, `brp_expiry_date`, `managerial_access`, `role`, `status`.  
+*(Pay rates are managed exclusively in Payroll > Rate Cards; working hours and break/lunch allowances come exclusively from Shifts.)*
 ```bash
 curl -X POST http://localhost:4000/employees \
   -H "Authorization: Bearer <MANAGER_ACCESS_TOKEN>" \
@@ -232,8 +233,6 @@ curl -X POST http://localhost:4000/employees \
     "email": "marcus.guard@region.com",
     "phone": "+447700900222",
     "password": "GuardSecurePassword1!",
-    "monthly_hours": 160,
-    "hourly_rate": 16.50,
     "id_number": "SIA-88997711",
     "branch_id": "branch-hq-001",
     "username": "mrashford",
@@ -261,8 +260,7 @@ curl -X PUT http://localhost:4000/employees/user-guard-001 \
   -H "Authorization: Bearer <MANAGER_ACCESS_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
-    "hourly_rate": 17.25,
-    "monthly_hours": 170,
+    "position": "Senior Patrol Officer",
     "address": "45 Updated Guard Way, London"
   }'
 ```
@@ -873,3 +871,30 @@ Managers can export employee records to `.xlsx`, download a pre-formatted Excel 
    npx jest src/__tests__/employees_excel.test.ts
    ```
 2. In the Management Web Portal (`http://localhost:5173/employees`), use **Export Excel** to download the current filtered employee list and **Import Excel** to download the template and bulk upload new employees.
+
+---
+
+## Optional Script: Import Old Pay Rates into Payroll Rate Cards
+
+`pay_rate` / `hourly_rate`, `weekly_hours` / `weekly_working_hours`, and `break_minutes` have been removed from Employee creation/editing/export/import APIs and web forms (existing database columns and historical values are preserved untouched). Pay rates now come exclusively from **Payroll > Rate Cards**, and working hours / break allowances come exclusively from **Shifts** (`lunch_deduction_minutes`).
+
+To migrate legacy `users.hourly_rate` values into `payroll_employee_rates` for employees who do not yet have any Payroll rate card (with reason `"Imported from old employee form"`):
+
+```bash
+cd rsg-app-backend
+
+# Preview only (no prompt, no database writes)
+npm run import:old-pay-rates -- --dry-run
+
+# Interactive mode: shows full preview first, applies only if you type YES
+npm run import:old-pay-rates
+
+# Optional: override the effective_from date (defaults to each employee's joining_date, else today UTC)
+npm run import:old-pay-rates -- --effective-from=2026-12-01
+```
+
+### Testing Employee Form & API Changes
+```bash
+cd rsg-app-backend
+npx jest src/__tests__/employees_extended.test.ts src/__tests__/manager.test.ts src/__tests__/employees_excel.unit.test.ts src/__tests__/employees_excel.test.ts
+```

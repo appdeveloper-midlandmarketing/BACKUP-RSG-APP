@@ -97,7 +97,13 @@ export const getProfileHandler = async (
     if (!user) {
       throw new AppError('USER_NOT_FOUND', 'User account not found', 404);
     }
-    const { password_hash, ...safeUser } = user;
+    const {
+      password_hash: _,
+      hourly_rate: _hr,
+      weekly_hours: _wh,
+      break_minutes: _bm,
+      ...safeUser
+    } = user;
     return sendSuccess(
       res,
       {

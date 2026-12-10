@@ -87,7 +87,9 @@ describe('Employee Excel Service (Unit Tests)', () => {
     const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets['Employees']);
     expect(rows).toHaveLength(1);
     expect(rows[0]['Full Name']).toBe('Alice Security');
-    expect(rows[0]['Pay Rate (£/hr)']).toBe(15.5);
+    expect(rows[0]).not.toHaveProperty('Pay Rate (£/hr)');
+    expect(rows[0]).not.toHaveProperty('Weekly Hours');
+    expect(rows[0]).not.toHaveProperty('Break Minutes');
     expect(rows[0]['Branch']).toBe('Birmingham HQ');
     expect(rows[0]['Company / Client']).toBe('Apex Client');
     expect(Object.keys(rows[0]).join(',').toLowerCase()).not.toContain('password');
@@ -242,7 +244,9 @@ describe('Employee Excel Service (Unit Tests)', () => {
     expect(createCall1.date_of_birth).toBe('1992-06-15');
     expect(createCall1.joining_date).toBe('2026-01-10');
     expect(createCall1.id_number).toBe('SIA-999');
-    expect(Number(createCall1.hourly_rate)).toBe(16.5);
+    expect(createCall1.hourly_rate).toBeUndefined();
+    expect(createCall1.weekly_hours).toBeUndefined();
+    expect(createCall1.break_minutes).toBeUndefined();
     expect(await bcrypt.compare('StrongPassword1!', createCall1.password_hash)).toBe(true);
 
     // Check second created user payload
@@ -265,7 +269,7 @@ describe('Employee Excel Service (Unit Tests)', () => {
     expect(row5?.errors[0]).toContain('first seen on row 2');
 
     const row6 = report.errors.find((e) => e.row === 6);
-    expect(row6?.errors.length).toBeGreaterThanOrEqual(6);
+    expect(row6?.errors.length).toBeGreaterThanOrEqual(5);
     expect(row6?.errors.join(' ')).not.toContain('123'); // never echo raw password
 
     // Audit log contains request_id and zero passwords

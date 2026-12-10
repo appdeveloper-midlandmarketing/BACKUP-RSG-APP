@@ -12,7 +12,6 @@ import {
   AlertTriangle,
   Building2,
   Calendar,
-  Clock,
   Briefcase,
   User,
   FileText,
@@ -101,9 +100,6 @@ export const Employees: React.FC = () => {
   const [position, setPosition] = useState('');
 
   // 3. Operational Details
-  const [payRate, setPayRate] = useState('15.50');
-  const [weeklyWorkingHours, setWeeklyWorkingHours] = useState('40');
-  const [breakMinutes, setBreakMinutes] = useState('30');
   const [joiningDate, setJoiningDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [brpExpiryDate, setBrpExpiryDate] = useState('');
   const [licenceExpiryDate, setLicenceExpiryDate] = useState('');
@@ -343,9 +339,6 @@ export const Employees: React.FC = () => {
     setDocuments([]);
     setUsername('');
     setPosition('');
-    setPayRate('15.50');
-    setWeeklyWorkingHours('40');
-    setBreakMinutes('30');
     setJoiningDate(new Date().toISOString().split('T')[0]);
     setBrpExpiryDate('');
     setLicenceExpiryDate('');
@@ -381,20 +374,6 @@ export const Employees: React.FC = () => {
     }
     if (!position.trim()) {
       return 'Position / Designation is required.';
-    }
-    const payRateNum = Number(payRate);
-    if (!payRate || isNaN(payRateNum) || payRateNum <= 0) {
-      return 'Pay Rate must be a valid positive number.';
-    }
-    const weeklyHoursNum = Number(weeklyWorkingHours);
-    if (!weeklyWorkingHours || isNaN(weeklyHoursNum) || weeklyHoursNum <= 0) {
-      return 'Weekly Working Hours must be a valid positive number.';
-    }
-    if (breakMinutes !== '') {
-      const breakNum = Number(breakMinutes);
-      if (isNaN(breakNum) || breakNum < 0 || breakNum > 480) {
-        return 'Break Time must be between 0 and 480 minutes.';
-      }
     }
     if (!joiningDate.trim()) {
       return 'Joining Date is required.';
@@ -435,20 +414,6 @@ export const Employees: React.FC = () => {
     if (!editData.position?.trim()) {
       return 'Position / Designation is required.';
     }
-    const payRateNum = Number(editData.pay_rate);
-    if (isNaN(payRateNum) || payRateNum <= 0) {
-      return 'Pay Rate must be a valid positive number.';
-    }
-    const weeklyHoursNum = Number(editData.weekly_working_hours);
-    if (isNaN(weeklyHoursNum) || weeklyHoursNum <= 0) {
-      return 'Weekly Working Hours must be a valid positive number.';
-    }
-    if (editData.break_minutes !== '' && editData.break_minutes !== undefined && editData.break_minutes !== null) {
-      const breakNum = Number(editData.break_minutes);
-      if (isNaN(breakNum) || breakNum < 0 || breakNum > 480) {
-        return 'Break Time must be between 0 and 480 minutes.';
-      }
-    }
     if (!editData.joining_date?.trim()) {
       return 'Joining Date is required.';
     }
@@ -485,11 +450,6 @@ export const Employees: React.FC = () => {
       documents,
       username: username.trim(),
       position: position.trim(),
-      pay_rate: Number(payRate),
-      hourly_rate: Number(payRate),
-      weekly_working_hours: Number(weeklyWorkingHours),
-      weekly_hours: Number(weeklyWorkingHours),
-      break_minutes: breakMinutes !== '' ? Number(breakMinutes) : null,
       joining_date: joiningDate,
       brp_expiry_date: brpExpiryDate ? brpExpiryDate : null,
       licence_expiry_date: licenceExpiryDate,
@@ -504,9 +464,6 @@ export const Employees: React.FC = () => {
     setEditEmployee(row);
     setEditData({
       ...row,
-      pay_rate: row.pay_rate ?? (row.hourly_rate ? Number(row.hourly_rate) : ''),
-      weekly_working_hours: row.weekly_working_hours ?? row.weekly_hours ?? '',
-      break_minutes: row.break_minutes ?? '',
       photo_url: row.profile_image || row.photo_url || '',
       client_id: row.client_id || row.client?.id || '',
       branch_id: row.branch_id || row.branch?.id || '',
@@ -536,14 +493,6 @@ export const Employees: React.FC = () => {
       profile_image: editData.photo_url,
       username: editData.username?.trim(),
       position: editData.position?.trim(),
-      pay_rate: Number(editData.pay_rate),
-      hourly_rate: Number(editData.pay_rate),
-      weekly_working_hours: Number(editData.weekly_working_hours),
-      weekly_hours: Number(editData.weekly_working_hours),
-      break_minutes:
-        editData.break_minutes !== '' && editData.break_minutes !== undefined && editData.break_minutes !== null
-          ? Number(editData.break_minutes)
-          : null,
       joining_date: editData.joining_date,
       brp_expiry_date: editData.brp_expiry_date || null,
       licence_expiry_date: editData.licence_expiry_date,
@@ -665,20 +614,6 @@ export const Employees: React.FC = () => {
           </div>
           <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '2px' }}>
             {row.branch?.name || <span style={{ color: 'var(--color-text-dim)' }}>Unassigned</span>}
-          </div>
-        </div>
-      ),
-    },
-    {
-      key: 'rates',
-      header: 'Rate & Hours',
-      render: (row) => (
-        <div>
-          <div style={{ fontWeight: 700, color: 'var(--color-text)' }}>
-            £{Number(row.pay_rate ?? row.hourly_rate ?? 0).toFixed(2)}/hr
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
-            {row.weekly_working_hours ?? row.weekly_hours ?? 40} hrs/week
           </div>
         </div>
       ),
@@ -970,7 +905,7 @@ export const Employees: React.FC = () => {
         title="Add New Security Officer"
         maxWidth="780px"
       >
-        <form onSubmit={handleCreateSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <form onSubmit={handleCreateSubmit} autoComplete="off" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {formError && (
             <div
               style={{
@@ -1020,9 +955,12 @@ export const Employees: React.FC = () => {
                 required
               />
               <Input
+                id="emp-create-contact-email"
+                name="emp_create_contact_email"
                 label="Email Address *"
                 type="email"
                 placeholder="guard@region.com"
+                autoComplete="off"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -1047,9 +985,12 @@ export const Employees: React.FC = () => {
             </div>
 
             <Input
+              id="emp-create-secret"
+              name="emp_create_secret"
               label="Password (min 8 characters) *"
               type="password"
               placeholder="Secure password for mobile & portal login"
+              autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -1090,8 +1031,11 @@ export const Employees: React.FC = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <Input
+                id="emp-create-handle"
+                name="emp_create_handle"
                 label="Username (Unique, min 3 chars) *"
                 placeholder="e.g. jsmith26"
+                autoComplete="off"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
@@ -1125,48 +1069,12 @@ export const Employees: React.FC = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <Input
-                label="Pay Rate (£/hr) *"
-                type="number"
-                step="0.25"
-                min="1"
-                placeholder="15.50"
-                value={payRate}
-                onChange={(e) => setPayRate(e.target.value)}
-                required
-              />
-              <Input
-                label="Weekly Working Hours *"
-                type="number"
-                step="1"
-                min="1"
-                placeholder="40"
-                value={weeklyWorkingHours}
-                onChange={(e) => setWeeklyWorkingHours(e.target.value)}
-                required
-              />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-              <Input
-                label="Break Time (mins)"
-                type="number"
-                step="1"
-                min="0"
-                max="480"
-                placeholder="30"
-                value={breakMinutes}
-                onChange={(e) => setBreakMinutes(e.target.value)}
-              />
-              <Input
                 label="Joining Date *"
                 type="date"
                 value={joiningDate}
                 onChange={(e) => setJoiningDate(e.target.value)}
                 required
               />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <Input
                 label="Licence Number *"
                 placeholder="e.g. 1000123456789012"
@@ -1174,7 +1082,6 @@ export const Employees: React.FC = () => {
                 onChange={(e) => setLicenceNumber(e.target.value)}
                 required
               />
-              <div />
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
@@ -1293,7 +1200,7 @@ export const Employees: React.FC = () => {
         maxWidth="780px"
       >
         {editEmployee && (
-          <form onSubmit={handleEditSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <form onSubmit={handleEditSubmit} autoComplete="off" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             {editError && (
               <div
                 style={{
@@ -1341,8 +1248,11 @@ export const Employees: React.FC = () => {
                   required
                 />
                 <Input
+                  id="emp-edit-contact-email"
+                  name="emp_edit_contact_email"
                   label="Email Address *"
                   type="email"
+                  autoComplete="off"
                   value={editData.email || ''}
                   onChange={(e) => setEditData({ ...editData, email: e.target.value })}
                   required
@@ -1366,9 +1276,12 @@ export const Employees: React.FC = () => {
               </div>
 
               <Input
+                id="emp-edit-secret"
+                name="emp_edit_secret"
                 label="Password (Leave blank to keep current password)"
                 type="password"
                 placeholder="Min 8 characters if changing"
+                autoComplete="new-password"
                 value={editPassword}
                 onChange={(e) => setEditPassword(e.target.value)}
               />
@@ -1407,7 +1320,10 @@ export const Employees: React.FC = () => {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <Input
+                  id="emp-edit-handle"
+                  name="emp_edit_handle"
                   label="Username (Unique, min 3 chars) *"
+                  autoComplete="off"
                   value={editData.username || ''}
                   onChange={(e) => setEditData({ ...editData, username: e.target.value })}
                   required
@@ -1441,46 +1357,12 @@ export const Employees: React.FC = () => {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <Input
-                  label="Pay Rate (£/hr) *"
-                  type="number"
-                  step="0.25"
-                  min="1"
-                  value={editData.pay_rate ?? ''}
-                  onChange={(e) => setEditData({ ...editData, pay_rate: e.target.value })}
-                  required
-                />
-                <Input
-                  label="Weekly Working Hours *"
-                  type="number"
-                  step="1"
-                  min="1"
-                  value={editData.weekly_working_hours ?? ''}
-                  onChange={(e) => setEditData({ ...editData, weekly_working_hours: e.target.value })}
-                  required
-                />
-              </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <Input
-                  label="Break Time (mins)"
-                  type="number"
-                  step="1"
-                  min="0"
-                  max="480"
-                  placeholder="30"
-                  value={editData.break_minutes ?? ''}
-                  onChange={(e) => setEditData({ ...editData, break_minutes: e.target.value })}
-                />
-                <Input
                   label="Joining Date *"
                   type="date"
                   value={editData.joining_date || ''}
                   onChange={(e) => setEditData({ ...editData, joining_date: e.target.value })}
                   required
                 />
-              </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <Input
                   label="Licence Number *"
                   placeholder="e.g. 1000123456789012"
@@ -1908,8 +1790,7 @@ export const Employees: React.FC = () => {
             }}
           >
             <strong style={{ color: 'var(--color-text)' }}>Required columns:</strong>{' '}
-            <code>name</code>, <code>email</code>, <code>phone</code>, <code>password</code> (min 8 chars),{' '}
-            <code>pay_rate</code>. Valid rows are created immediately; any invalid or duplicate rows are skipped and listed below.
+            <code>name</code>, <code>email</code>, <code>phone</code>, <code>password</code> (min 8 chars). Valid rows are created immediately; any invalid or duplicate rows are skipped and listed below.
           </div>
 
           {/* Upload Error */}

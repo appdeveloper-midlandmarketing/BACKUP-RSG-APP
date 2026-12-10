@@ -11,100 +11,61 @@ export const employeeDocumentSchema = z.object({
 
 export type EmployeeDocumentInput = z.infer<typeof employeeDocumentSchema>;
 
-export const createEmployeeSchema = z
-  .object({
-    // Personal fields
-    name: z
-      .string({ required_error: 'Name is required' })
-      .trim()
-      .min(4, 'Name must be at least 4 characters')
-      .max(100),
-    email: z
-      .string({ required_error: 'Email is required' })
-      .transform((val: string) => val.trim().toLowerCase().replace(/\s+/g, ''))
-      .pipe(z.string().email('Valid email address is required')),
-    phone: z
-      .string({ required_error: 'Phone number is required' })
-      .trim()
-      .min(5, 'Phone number must be at least 5 characters'),
-    date_of_birth: z.string().trim().optional().nullable(),
-    password: z
-      .string({ required_error: 'Password is required' })
-      .transform((val: string) => val.trim())
-      .pipe(z.string().min(8, 'Password must be at least 8 characters')),
-    address: z.string().trim().optional().nullable(),
-    photo_url: z.string().trim().optional().nullable(),
-    profile_image: z.string().trim().optional().nullable(),
-    documents: z.array(employeeDocumentSchema).optional(),
+export const createEmployeeSchema = z.object({
+  // Personal fields
+  name: z
+    .string({ required_error: 'Name is required' })
+    .trim()
+    .min(4, 'Name must be at least 4 characters')
+    .max(100),
+  email: z
+    .string({ required_error: 'Email is required' })
+    .transform((val: string) => val.trim().toLowerCase().replace(/\s+/g, ''))
+    .pipe(z.string().email('Valid email address is required')),
+  phone: z
+    .string({ required_error: 'Phone number is required' })
+    .trim()
+    .min(5, 'Phone number must be at least 5 characters'),
+  date_of_birth: z.string().trim().optional().nullable(),
+  password: z
+    .string({ required_error: 'Password is required' })
+    .transform((val: string) => val.trim())
+    .pipe(z.string().min(8, 'Password must be at least 8 characters')),
+  address: z.string().trim().optional().nullable(),
+  photo_url: z.string().trim().optional().nullable(),
+  profile_image: z.string().trim().optional().nullable(),
+  documents: z.array(employeeDocumentSchema).optional(),
 
-    // General fields
-    username: z
-      .string()
-      .trim()
-      .min(3, 'Username must be at least 3 characters')
-      .optional()
-      .nullable(),
-    position: z.string().trim().optional().nullable(),
+  // General fields
+  username: z
+    .string()
+    .trim()
+    .min(3, 'Username must be at least 3 characters')
+    .optional()
+    .nullable(),
+  position: z.string().trim().optional().nullable(),
 
-    // Operational fields
-    pay_rate: z.coerce
-      .number()
-      .positive('Pay rate must be a positive number')
-      .optional(),
-    hourly_rate: z.coerce
-      .number()
+  // Operational fields
+  monthly_hours: z.coerce
+    .number()
+    .positive('Monthly hours must be a positive number')
+    .optional(),
+  joining_date: z.string().trim().optional().nullable(),
+  brp_expiry_date: z.string().trim().optional().nullable(),
+  licence_expiry_date: z.string().trim().optional().nullable(),
+  licence_number: z.string().trim().optional().nullable(),
+  id_number: z.string().trim().optional().nullable(),
+  client_id: z.string().trim().optional().nullable(),
+  company: z.string().trim().optional().nullable(), // alias for client_id
+  branch_id: z.string().trim().optional().nullable(),
 
-
-
-
-
-
-      .positive('Hourly rate must be a positive number')
-      .optional(),
-    weekly_hours: z.coerce
-      .number()
-      .positive('Weekly working hours must be a positive number')
-      .optional()
-      .nullable(),
-    weekly_working_hours: z.coerce
-      .number()
-      .positive('Weekly working hours must be a positive number')
-      .optional()
-      .nullable(),
-    monthly_hours: z.coerce
-      .number()
-      .positive('Monthly hours must be a positive number')
-      .optional(),
-    break_minutes: z.coerce
-      .number()
-      .int('Break time must be a whole number of minutes')
-      .min(0, 'Break time cannot be negative')
-      .max(480, 'Break time cannot exceed 480 minutes')
-      .optional()
-      .nullable(),
-    joining_date: z.string().trim().optional().nullable(),
-    brp_expiry_date: z.string().trim().optional().nullable(),
-    licence_expiry_date: z.string().trim().optional().nullable(),
-    licence_number: z.string().trim().optional().nullable(),
-    id_number: z.string().trim().optional().nullable(),
-    client_id: z.string().trim().optional().nullable(),
-    company: z.string().trim().optional().nullable(), // alias for client_id
-    branch_id: z.string().trim().optional().nullable(),
-
-    // Role & Settings
-    role: z.nativeEnum(Role).default(Role.employee),
-    status: z.nativeEnum(UserStatus).default(UserStatus.active),
-    managerial_access: z.boolean().default(false),
-    restrict_early_start: z.boolean().default(true),
-    auto_checkout: z.boolean().default(true),
-  })
-  .refine(
-    (data: any) => data.hourly_rate !== undefined || data.pay_rate !== undefined,
-    {
-      message: 'Pay rate or hourly rate is required and must be positive',
-      path: ['hourly_rate'],
-    }
-  );
+  // Role & Settings
+  role: z.nativeEnum(Role).default(Role.employee),
+  status: z.nativeEnum(UserStatus).default(UserStatus.active),
+  managerial_access: z.boolean().default(false),
+  restrict_early_start: z.boolean().default(true),
+  auto_checkout: z.boolean().default(true),
+});
 
 export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>;
 
@@ -133,18 +94,7 @@ export const updateEmployeeSchema = z.object({
   position: z.string().trim().optional().nullable(),
 
   // Operational fields
-  pay_rate: z.coerce.number().positive().optional(),
-  hourly_rate: z.coerce.number().positive().optional(),
-  weekly_hours: z.coerce.number().positive().optional().nullable(),
-  weekly_working_hours: z.coerce.number().positive().optional().nullable(),
   monthly_hours: z.coerce.number().positive().optional(),
-  break_minutes: z.coerce
-    .number()
-    .int('Break time must be a whole number of minutes')
-    .min(0, 'Break time cannot be negative')
-    .max(480, 'Break time cannot exceed 480 minutes')
-    .optional()
-    .nullable(),
   joining_date: z.string().trim().optional().nullable(),
   brp_expiry_date: z.string().trim().optional().nullable(),
   licence_expiry_date: z.string().trim().optional().nullable(),

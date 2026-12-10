@@ -327,6 +327,7 @@ All endpoints below require `Authorization: Bearer <accessToken>` header unless 
   }
 }
 ```
+> **Removed Employee Fields (v1.6.2)**: `pay_rate` / `hourly_rate`, `weekly_hours` / `weekly_working_hours`, and `break_minutes` have been removed from the employee and auth profile APIs (`POST /employees`, `PUT /employees/{id}`, `GET /employees*`, `POST /auth/login`, `GET /auth/me`). Guard pay rates come exclusively from **Payroll > Rate Cards** (visible to guards via `/payroll/me/*`), and working hours / break allowance come exclusively from the assigned **Shift** (`shift.lunch_deduction_minutes`, also surfaced as `allowed_break_minutes` on `GET /attendance/current` and `GET /attendance`).
 
 #### Get Guard Upcoming Rota / Schedule
 `GET /me/rota`

@@ -244,7 +244,6 @@ describe('RSG Manager APIs: Branches & Employees', () => {
           phone: '+447700900222',
           password: 'GuardSecurePassword1!',
           monthly_hours: 160,
-          hourly_rate: 16.75,
           id_number: 'SIA-99887766',
           branch_id: testBranchId,
           username: 'mrashford',
@@ -282,7 +281,6 @@ describe('RSG Manager APIs: Branches & Employees', () => {
           phone: '+447700900333',
           password: 'GuardSecurePassword1!',
           monthly_hours: 160,
-          hourly_rate: 15.0,
           id_number: 'SIA-11112222',
         });
 
@@ -316,14 +314,15 @@ describe('RSG Manager APIs: Branches & Employees', () => {
         .put(`/employees/${testEmployeeId}`)
         .set('Authorization', `Bearer ${managerToken}`)
         .send({
-          hourly_rate: 18.5,
+          hourly_rate: 18.5, // ignored
           monthly_hours: 170,
           address: '8 Old Trafford Way, Manchester',
         });
 
       expect(res.status).toBe(200);
-      expect(res.body.data.hourly_rate).toBe('18.5');
+      expect(res.body.data.hourly_rate).toBeUndefined();
       expect(res.body.data.monthly_hours).toBe(170);
+      expect(res.body.data.address).toBe('8 Old Trafford Way, Manchester');
 
       const audit = await prisma.auditLog.findFirst({
         where: {

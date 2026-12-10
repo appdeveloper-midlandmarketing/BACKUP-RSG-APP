@@ -25,10 +25,7 @@ export const USER_SELECT_SAFE = {
   position: true,
   role: true,
   status: true,
-  hourly_rate: true,
   monthly_hours: true,
-  weekly_hours: true,
-  break_minutes: true,
   joining_date: true,
   brp_expiry_date: true,
   licence_expiry_date: true,
@@ -68,14 +65,9 @@ export const USER_SELECT_SAFE = {
 
 export function formatEmployee(user: any) {
   if (!user) return user;
-  const payRateNum = user.hourly_rate !== null && user.hourly_rate !== undefined
-    ? Number(user.hourly_rate)
-    : null;
   return {
     ...user,
-    pay_rate: payRateNum,
     profile_image: user.photo_url || null,
-    weekly_working_hours: user.weekly_hours ?? null,
   };
 }
 
@@ -137,12 +129,6 @@ export class EmployeeService {
     const saltRounds = 10;
     const passwordHash = await bcrypt.hash(input.password, saltRounds);
 
-    const effectiveRate = input.pay_rate !== undefined ? input.pay_rate : input.hourly_rate;
-    const effectiveWeeklyHours =
-      input.weekly_working_hours !== undefined
-        ? input.weekly_working_hours
-        : input.weekly_hours;
-
     const profilePic = photoUrl || input.profile_image || input.photo_url || null;
 
     const employee = await prisma.user.create({
@@ -161,10 +147,7 @@ export class EmployeeService {
         position: input.position || null,
 
         // Operational
-        hourly_rate: effectiveRate !== undefined ? new Prisma.Decimal(effectiveRate) : null,
-        weekly_hours: effectiveWeeklyHours !== undefined ? effectiveWeeklyHours : null,
         monthly_hours: input.monthly_hours !== undefined ? input.monthly_hours : null,
-        break_minutes: input.break_minutes !== undefined ? input.break_minutes : null,
         joining_date: input.joining_date || null,
         brp_expiry_date: input.brp_expiry_date || null,
         licence_expiry_date: input.licence_expiry_date || null,
@@ -209,7 +192,6 @@ export class EmployeeService {
         position: employee.position,
         client_id: employee.client_id,
         branch_id: employee.branch_id,
-        pay_rate: effectiveRate,
       },
       req,
     });
@@ -357,20 +339,7 @@ export class EmployeeService {
     if (input.position !== undefined) updateData.position = input.position;
 
     // Operational
-    if (input.pay_rate !== undefined) {
-      updateData.hourly_rate = new Prisma.Decimal(input.pay_rate);
-    } else if (input.hourly_rate !== undefined) {
-      updateData.hourly_rate = new Prisma.Decimal(input.hourly_rate);
-    }
-
-    if (input.weekly_working_hours !== undefined) {
-      updateData.weekly_hours = input.weekly_working_hours;
-    } else if (input.weekly_hours !== undefined) {
-      updateData.weekly_hours = input.weekly_hours;
-    }
-
     if (input.monthly_hours !== undefined) updateData.monthly_hours = input.monthly_hours;
-    if (input.break_minutes !== undefined) updateData.break_minutes = input.break_minutes;
     if (input.joining_date !== undefined) updateData.joining_date = input.joining_date;
     if (input.brp_expiry_date !== undefined) updateData.brp_expiry_date = input.brp_expiry_date;
     if (input.licence_expiry_date !== undefined) updateData.licence_expiry_date = input.licence_expiry_date;

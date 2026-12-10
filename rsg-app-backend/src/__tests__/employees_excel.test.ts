@@ -193,7 +193,9 @@ describe('RSG Employee Excel Export, Template & Bulk Import', () => {
       expect(sampleRows[0]).toHaveProperty('name');
       expect(sampleRows[0]).toHaveProperty('email');
       expect(sampleRows[0]).toHaveProperty('password');
-      expect(sampleRows[0]).toHaveProperty('pay_rate');
+      expect(sampleRows[0]).not.toHaveProperty('pay_rate');
+      expect(sampleRows[0]).not.toHaveProperty('weekly_hours');
+      expect(sampleRows[0]).not.toHaveProperty('break_minutes');
     });
   });
 
@@ -222,7 +224,9 @@ describe('RSG Employee Excel Export, Template & Bulk Import', () => {
       expect(rows.length).toBe(1);
       expect(rows[0]['Full Name']).toBe('Existing Excel Guard');
       expect(rows[0]['Email']).toBe('excel-existing-emp@region.com');
-      expect(rows[0]['Pay Rate (£/hr)']).toBe(16.25);
+      expect(rows[0]).not.toHaveProperty('Pay Rate (£/hr)');
+      expect(rows[0]).not.toHaveProperty('Weekly Hours');
+      expect(rows[0]).not.toHaveProperty('Break Minutes');
       expect(rows[0]['Branch']).toBe('Excel Test Site Alpha');
       expect(rows[0]['Company / Client']).toBe('Excel Test Security Client');
 
@@ -331,12 +335,12 @@ describe('RSG Employee Excel Export, Template & Bulk Import', () => {
       expect(emp1?.id_number).toBe('SIA-IMP-101');
       expect(await bcrypt.compare('ValidPassword1!', emp1!.password_hash)).toBe(true);
 
-      // Verify Row 3 persisted with parsed pay_rate and boolean flags
+      // Verify Row 3 persisted with boolean flags and ignored legacy pay_rate column
       const emp2 = await prisma.user.findUnique({
         where: { email: 'excel-import-two@region.com' },
       });
       expect(emp2).not.toBeNull();
-      expect(Number(emp2?.hourly_rate)).toBe(21.5);
+      expect(emp2?.hourly_rate).toBeNull();
       expect(emp2?.role).toBe(Role.manager);
       expect(emp2?.managerial_access).toBe(true);
       expect(emp2?.restrict_early_start).toBe(false);

@@ -20,10 +20,7 @@ const EXPORT_HEADERS = [
   'Position',
   'Role',
   'Status',
-  'Pay Rate (£/hr)',
-  'Weekly Hours',
   'Monthly Hours',
-  'Break Minutes',
   'Company / Client',
   'Branch',
   'Date of Birth',
@@ -44,14 +41,11 @@ const TEMPLATE_HEADERS = [
   'email',
   'phone',
   'password',
-  'pay_rate',
   'username',
   'position',
   'date_of_birth',
   'address',
-  'weekly_hours',
   'monthly_hours',
-  'break_minutes',
   'joining_date',
   'licence_number',
   'id_number',
@@ -334,13 +328,7 @@ export async function exportEmployeesExcel(
     Position: emp.position || '',
     Role: emp.role,
     Status: emp.status,
-    'Pay Rate (£/hr)':
-      emp.hourly_rate !== null && emp.hourly_rate !== undefined
-        ? Number(emp.hourly_rate)
-        : '',
-    'Weekly Hours': emp.weekly_hours ?? '',
     'Monthly Hours': emp.monthly_hours ?? '',
-    'Break Minutes': emp.break_minutes ?? '',
     'Company / Client': emp.client?.name || '',
     Branch: emp.branch?.name || '',
     'Date of Birth': emp.date_of_birth || '',
@@ -369,10 +357,7 @@ export async function exportEmployeesExcel(
     { wch: 20 }, // Position
     { wch: 12 }, // Role
     { wch: 12 }, // Status
-    { wch: 15 }, // Pay Rate
-    { wch: 14 }, // Weekly Hours
     { wch: 14 }, // Monthly Hours
-    { wch: 14 }, // Break Minutes
     { wch: 26 }, // Company / Client
     { wch: 26 }, // Branch
     { wch: 14 }, // Date of Birth
@@ -448,14 +433,11 @@ export async function generateEmployeeTemplate(): Promise<Buffer> {
       email: 'oliver.grant@region.com',
       phone: '+447700900101',
       password: 'ChangeMe2026!',
-      pay_rate: 15.5,
       username: 'ogrant',
       position: 'Security Officer',
       date_of_birth: '1991-04-12',
       address: '14 High Street, Birmingham, B1 1AA',
-      weekly_hours: 40,
       monthly_hours: 160,
-      break_minutes: 30,
       joining_date: '2026-01-15',
       licence_number: '1000123456789001',
       id_number: 'SIA-00101',
@@ -474,14 +456,11 @@ export async function generateEmployeeTemplate(): Promise<Buffer> {
       email: 'hannah.reid@region.com',
       phone: '+447700900102',
       password: 'ChangeMe2026!',
-      pay_rate: 18.0,
       username: 'hreid',
       position: 'Site Supervisor',
       date_of_birth: '1988-09-23',
       address: '28 Station Road, Coventry, CV1 2FL',
-      weekly_hours: 42,
       monthly_hours: 168,
-      break_minutes: 30,
       joining_date: '2026-02-01',
       licence_number: '1000123456789002',
       id_number: 'SIA-00102',
@@ -503,14 +482,11 @@ export async function generateEmployeeTemplate(): Promise<Buffer> {
     { wch: 28 }, // email
     { wch: 18 }, // phone
     { wch: 18 }, // password
-    { wch: 12 }, // pay_rate
     { wch: 16 }, // username
     { wch: 20 }, // position
     { wch: 14 }, // date_of_birth
     { wch: 34 }, // address
-    { wch: 14 }, // weekly_hours
     { wch: 14 }, // monthly_hours
-    { wch: 14 }, // break_minutes
     { wch: 14 }, // joining_date
     { wch: 20 }, // licence_number
     { wch: 16 }, // id_number
@@ -536,14 +512,11 @@ export async function generateEmployeeTemplate(): Promise<Buffer> {
     ['email', 'Required', 'Valid unique email', 'Must not already exist in RSG or repeat in file'],
     ['phone', 'Required', 'Text (min 5 characters)', 'e.g. +447700900101'],
     ['password', 'Required', 'Text (min 8 characters)', 'Initial login password (stored securely hashed)'],
-    ['pay_rate', 'Required', 'Positive number', 'Hourly pay rate in GBP (e.g. 15.50)'],
     ['username', 'Optional', 'Unique text (min 3 chars)', 'Must be unique if provided'],
     ['position', 'Optional', 'Text', 'Job title / designation (e.g. Security Officer)'],
     ['date_of_birth', 'Optional', 'YYYY-MM-DD or DD/MM/YYYY', 'Date of birth'],
     ['address', 'Optional', 'Text', 'Residential address'],
-    ['weekly_hours', 'Optional', 'Positive number', 'Contracted weekly working hours (e.g. 40)'],
     ['monthly_hours', 'Optional', 'Positive number', 'Contracted monthly hours (e.g. 160)'],
-    ['break_minutes', 'Optional', 'Whole number (0-480)', 'Allowed break minutes per shift'],
     ['joining_date', 'Optional', 'YYYY-MM-DD or DD/MM/YYYY', 'Start date'],
     ['licence_number', 'Optional', 'Text', 'SIA licence number'],
     ['id_number', 'Optional', 'Text', 'Internal employee/SIA ID (defaults to licence_number if blank)'],
@@ -731,42 +704,12 @@ export async function importEmployeesFromExcel(
       }
     }
 
-    // Required: Pay Rate / Hourly Rate
-    const payRateRaw = pickCell(row, [
-      'pay_rate',
-      'hourly_rate',
-      'pay_rate_hr',
-      'pay_rate_gbp',
-      'rate',
-    ]);
-    const payRate = parseExcelNumber(payRateRaw);
-    if (payRate === null || Number.isNaN(payRate) || payRate <= 0) {
-      rowErrors.push('Pay rate is required and must be a positive number');
-    }
-
-    // Optional numeric fields
-    const weeklyHoursRaw = pickCell(row, ['weekly_hours', 'weekly_working_hours']);
-    const weeklyHours = parseExcelNumber(weeklyHoursRaw);
-    if (weeklyHours !== null && (Number.isNaN(weeklyHours) || weeklyHours <= 0)) {
-      rowErrors.push('Weekly hours must be a positive number');
-    }
-
+    // Optional numeric fields (pay_rate, weekly_hours, and break_minutes are ignored;
+    // pay rates come from Payroll > Rate Cards and working hours/breaks come from Shifts)
     const monthlyHoursRaw = pickCell(row, ['monthly_hours']);
     const monthlyHours = parseExcelNumber(monthlyHoursRaw);
     if (monthlyHours !== null && (Number.isNaN(monthlyHours) || monthlyHours <= 0)) {
       rowErrors.push('Monthly hours must be a positive number');
-    }
-
-    const breakMinutesRaw = pickCell(row, ['break_minutes', 'break_time']);
-    const breakMinutes = parseExcelNumber(breakMinutesRaw);
-    if (
-      breakMinutes !== null &&
-      (Number.isNaN(breakMinutes) ||
-        !Number.isInteger(breakMinutes) ||
-        breakMinutes < 0 ||
-        breakMinutes > 480)
-    ) {
-      rowErrors.push('Break minutes must be a whole number between 0 and 480');
     }
 
     // Optional date fields
@@ -899,10 +842,7 @@ export async function importEmployeesFromExcel(
         position: position || null,
         address: address || null,
         date_of_birth: dobParsed.value,
-        hourly_rate: new Prisma.Decimal(payRate!),
-        weekly_hours: weeklyHours !== null ? weeklyHours : null,
         monthly_hours: monthlyHours !== null ? monthlyHours : null,
-        break_minutes: breakMinutes !== null ? breakMinutes : null,
         joining_date: joiningParsed.value,
         licence_number: licenceNumber || null,
         id_number: idNumber || licenceNumber || null,

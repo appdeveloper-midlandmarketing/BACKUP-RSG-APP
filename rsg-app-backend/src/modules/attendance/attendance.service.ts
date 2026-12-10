@@ -969,11 +969,6 @@ export class AttendanceService {
         check_out_at: null,
       },
       include: {
-        user: {
-          select: {
-            break_minutes: true,
-          },
-        },
         shift: {
           include: {
             branch: {
@@ -1014,7 +1009,10 @@ export class AttendanceService {
       liveness_verified: active.liveness_verified ?? false,
       break_seconds: active.break_seconds ?? 0,
       break_minutes: active.break_minutes ?? 0,
-      allowed_break_minutes: active.user?.break_minutes ?? null,
+      allowed_break_minutes:
+        active.shift && active.shift.lunch_deduction_minutes > 0
+          ? active.shift.lunch_deduction_minutes
+          : null,
       is_on_break: Boolean(active.is_on_break),
       break_started_at: active.break_started_at?.toISOString() || null,
       shift: active.shift
@@ -1079,7 +1077,7 @@ export class AttendanceService {
         orderBy: { created_at: 'desc' },
         include: {
           user: {
-            select: { id: true, name: true, email: true, phone: true, break_minutes: true },
+            select: { id: true, name: true, email: true, phone: true },
           },
           shift: {
             select: {
@@ -1087,6 +1085,7 @@ export class AttendanceService {
               name: true,
               start_time: true,
               end_time: true,
+              lunch_deduction_minutes: true,
               branch: { select: { id: true, name: true } },
             },
           },
@@ -1094,8 +1093,16 @@ export class AttendanceService {
       }),
     ]);
 
+    const enrichedItems = items.map((item) => ({
+      ...item,
+      allowed_break_minutes:
+        item.shift && item.shift.lunch_deduction_minutes > 0
+          ? item.shift.lunch_deduction_minutes
+          : null,
+    }));
+
     return {
-      items,
+      items: enrichedItems,
       pagination: {
         total,
         page,

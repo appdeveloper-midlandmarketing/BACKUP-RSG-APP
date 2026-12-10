@@ -8,7 +8,6 @@ import {
   Briefcase,
   Building2,
   Calendar,
-  Clock,
   CreditCard,
   Mail,
   Phone,
@@ -143,9 +142,6 @@ export const EmployeeDetails: React.FC = () => {
     if (!employee) return;
     setEditData({
       ...employee,
-      pay_rate: employee.pay_rate ?? (employee.hourly_rate ? Number(employee.hourly_rate) : ''),
-      weekly_working_hours: employee.weekly_working_hours ?? employee.weekly_hours ?? '',
-      break_minutes: employee.break_minutes ?? '',
       photo_url: employee.profile_image || employee.photo_url || '',
       client_id: employee.client_id || employee.client?.id || '',
       branch_id: employee.branch_id || employee.branch?.id || '',
@@ -170,14 +166,6 @@ export const EmployeeDetails: React.FC = () => {
       profile_image: editData.photo_url,
       username: editData.username,
       position: editData.position,
-      pay_rate: Number(editData.pay_rate),
-      hourly_rate: Number(editData.pay_rate),
-      weekly_working_hours: Number(editData.weekly_working_hours),
-      weekly_hours: Number(editData.weekly_working_hours),
-      break_minutes:
-        editData.break_minutes !== '' && editData.break_minutes !== undefined && editData.break_minutes !== null
-          ? Number(editData.break_minutes)
-          : null,
       joining_date: editData.joining_date,
       brp_expiry_date: editData.brp_expiry_date || null,
       licence_expiry_date: editData.licence_expiry_date,
@@ -203,8 +191,6 @@ export const EmployeeDetails: React.FC = () => {
     editData.address?.trim() &&
     editData.username?.trim()?.length >= 3 &&
     editData.position?.trim() &&
-    Number(editData.pay_rate) > 0 &&
-    Number(editData.weekly_working_hours) > 0 &&
     editData.joining_date?.trim() &&
     editData.licence_expiry_date?.trim() &&
     editData.licence_number?.trim()
@@ -467,37 +453,6 @@ export const EmployeeDetails: React.FC = () => {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
                 <div style={{ fontSize: '11px', color: 'var(--color-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
-                  Pay Rate
-                </div>
-                <div style={{ color: 'var(--color-text)', fontWeight: 700, fontSize: '16px', marginTop: '2px' }}>
-                  £{Number(employee.pay_rate || employee.hourly_rate || 0).toFixed(2)}/hr
-                </div>
-              </div>
-
-              <div>
-                <div style={{ fontSize: '11px', color: 'var(--color-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
-                  Weekly Working Hours
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--color-text)', marginTop: '2px' }}>
-                  <Clock size={14} style={{ color: 'var(--color-text-muted)' }} />
-                  <span>{employee.weekly_working_hours || employee.weekly_hours || 40} hrs/week</span>
-                </div>
-              </div>
-
-              <div>
-                <div style={{ fontSize: '11px', color: 'var(--color-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
-                  Break Time Allowance
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--color-text)', marginTop: '2px' }}>
-                  <Clock size={14} style={{ color: 'var(--color-text-muted)' }} />
-                  <span>{employee.break_minutes != null ? `${employee.break_minutes} mins` : 'Not set'}</span>
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-              <div>
-                <div style={{ fontSize: '11px', color: 'var(--color-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
                   Joining Date
                 </div>
                 <div style={{ color: 'var(--color-text)', marginTop: '2px' }}>
@@ -670,7 +625,7 @@ export const EmployeeDetails: React.FC = () => {
         title={`Edit Officer: ${employee.name}`}
         maxWidth="760px"
       >
-        <form onSubmit={handleEditSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <form onSubmit={handleEditSubmit} autoComplete="off" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {editError && (
             <div
               style={{
@@ -718,8 +673,11 @@ export const EmployeeDetails: React.FC = () => {
                 required
               />
               <Input
+                id="emp-detail-edit-email"
+                name="emp_detail_edit_email"
                 label="Email Address *"
                 type="email"
+                autoComplete="off"
                 value={editData.email || ''}
                 onChange={(e) => setEditData({ ...editData, email: e.target.value })}
                 required
@@ -743,9 +701,12 @@ export const EmployeeDetails: React.FC = () => {
             </div>
 
             <Input
+              id="emp-detail-edit-secret"
+              name="emp_detail_edit_secret"
               label="Password (Leave blank to keep current password)"
               type="password"
               placeholder="Min 8 characters if changing"
+              autoComplete="new-password"
               value={editPassword}
               onChange={(e) => setEditPassword(e.target.value)}
             />
@@ -784,7 +745,10 @@ export const EmployeeDetails: React.FC = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <Input
+                id="emp-detail-edit-handle"
+                name="emp_detail_edit_handle"
                 label="Username (Unique, min 3 chars) *"
+                autoComplete="off"
                 value={editData.username || ''}
                 onChange={(e) => setEditData({ ...editData, username: e.target.value })}
                 required
@@ -818,46 +782,12 @@ export const EmployeeDetails: React.FC = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <Input
-                label="Pay Rate (£/hr) *"
-                type="number"
-                step="0.25"
-                min="1"
-                value={editData.pay_rate ?? ''}
-                onChange={(e) => setEditData({ ...editData, pay_rate: e.target.value })}
-                required
-              />
-              <Input
-                label="Weekly Working Hours *"
-                type="number"
-                step="1"
-                min="1"
-                value={editData.weekly_working_hours ?? ''}
-                onChange={(e) => setEditData({ ...editData, weekly_working_hours: e.target.value })}
-                required
-              />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-              <Input
-                label="Break Time (mins)"
-                type="number"
-                step="1"
-                min="0"
-                max="480"
-                placeholder="30"
-                value={editData.break_minutes ?? ''}
-                onChange={(e) => setEditData({ ...editData, break_minutes: e.target.value })}
-              />
-              <Input
                 label="Joining Date *"
                 type="date"
                 value={editData.joining_date || ''}
                 onChange={(e) => setEditData({ ...editData, joining_date: e.target.value })}
                 required
               />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <Input
                 label="Licence Number *"
                 placeholder="e.g. 1000123456789012"

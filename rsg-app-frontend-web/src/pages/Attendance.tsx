@@ -342,7 +342,10 @@ export const Attendance: React.FC = () => {
       key: 'break_time',
       header: 'Break Time',
       render: (row) => {
-        const allowedBreak = row.user?.break_minutes;
+        const shiftLunch = row.shift?.lunch_deduction_minutes;
+        const allowedBreak =
+          row.allowed_break_minutes ??
+          (shiftLunch != null && shiftLunch > 0 ? shiftLunch : null);
         const usedBreak = row.break_minutes || 0;
         const breakExceeded = allowedBreak != null && usedBreak > allowedBreak;
         const formatted = formatBreakDuration(row);
@@ -471,9 +474,20 @@ export const Attendance: React.FC = () => {
     },
   ];
 
-  const exceededBreakRecords = attendanceList.filter(
-    (r: any) => r.user?.break_minutes != null && (r.break_minutes || 0) > r.user.break_minutes
-  );
+  const getAllowedBreakMinutes = (r: any): number | null => {
+    if (r.allowed_break_minutes != null && r.allowed_break_minutes > 0) {
+      return r.allowed_break_minutes;
+    }
+    if (r.shift?.lunch_deduction_minutes != null && r.shift.lunch_deduction_minutes > 0) {
+      return r.shift.lunch_deduction_minutes;
+    }
+    return null;
+  };
+
+  const exceededBreakRecords = attendanceList.filter((r: any) => {
+    const allowed = getAllowedBreakMinutes(r);
+    return allowed != null && (r.break_minutes || 0) > allowed;
+  });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -494,10 +508,10 @@ export const Attendance: React.FC = () => {
           <AlertCircle size={18} style={{ flexShrink: 0 }} />
           <div style={{ fontSize: '13px', fontWeight: 600 }}>
             Break Time Warning: {exceededBreakRecords.length} attendance record
-            {exceededBreakRecords.length > 1 ? 's' : ''} exceeded the employee&apos;s allowed break time (
+            {exceededBreakRecords.length > 1 ? 's' : ''} exceeded the shift&apos;s break allowance (
             {exceededBreakRecords
               .slice(0, 3)
-              .map((r: any) => `${r.user?.name || 'Officer'}: ${r.break_minutes || 0}m/${r.user?.break_minutes}m`)
+              .map((r: any) => `${r.user?.name || 'Officer'}: ${r.break_minutes || 0}m/${getAllowedBreakMinutes(r)}m`)
               .join(', ')}
             {exceededBreakRecords.length > 3 ? ` +${exceededBreakRecords.length - 3} more` : ''}).
           </div>

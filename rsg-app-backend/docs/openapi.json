@@ -2947,22 +2947,6 @@
                     "type": "string",
                     "example": "Security Guard"
                   },
-                  "pay_rate": {
-                    "type": "number",
-                    "example": 15.5
-                  },
-                  "hourly_rate": {
-                    "type": "number",
-                    "example": 15.5
-                  },
-                  "weekly_working_hours": {
-                    "type": "number",
-                    "example": 40
-                  },
-                  "weekly_hours": {
-                    "type": "number",
-                    "example": 40
-                  },
                   "monthly_hours": {
                     "type": "number",
                     "example": 160
@@ -3046,10 +3030,6 @@
                 "documents": {},
                 "username": "amorgan",
                 "position": "Security Guard",
-                "pay_rate": 15.5,
-                "hourly_rate": 15.5,
-                "weekly_working_hours": 40,
-                "weekly_hours": 40,
                 "monthly_hours": 160,
                 "joining_date": "2026-01-10",
                 "brp_expiry_date": "2028-05-20",
@@ -3551,22 +3531,6 @@
                     "type": "string",
                     "example": "/uploads/employees/employee-999.jpg"
                   },
-                  "pay_rate": {
-                    "type": "number",
-                    "example": 16.5
-                  },
-                  "hourly_rate": {
-                    "type": "number",
-                    "example": 16.5
-                  },
-                  "weekly_working_hours": {
-                    "type": "number",
-                    "example": 42
-                  },
-                  "weekly_hours": {
-                    "type": "number",
-                    "example": 42
-                  },
                   "monthly_hours": {
                     "type": "number",
                     "example": 168
@@ -3613,10 +3577,6 @@
                 "date_of_birth": "1992-06-15",
                 "address": "45 High Street, Birmingham",
                 "profile_image": "/uploads/employees/employee-999.jpg",
-                "pay_rate": 16.5,
-                "hourly_rate": 16.5,
-                "weekly_working_hours": 42,
-                "weekly_hours": 42,
                 "monthly_hours": 168,
                 "joining_date": "2026-01-10",
                 "brp_expiry_date": "2028-05-20",

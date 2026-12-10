@@ -169,9 +169,7 @@ describe('RSG Employee Module Extended Fields & Documents', () => {
         username: 'sguard2026',
         position: 'Senior Patrol Officer',
 
-        // Operational
-        pay_rate: 18.5,
-        weekly_working_hours: 42.5,
+        // Operational (pay_rate, weekly_working_hours, break_minutes removed from employee API)
         joining_date: '2026-02-01',
         brp_expiry_date: '2029-05-15',
         licence_expiry_date: '2028-11-30',
@@ -204,11 +202,12 @@ describe('RSG Employee Module Extended Fields & Documents', () => {
       expect(data.username).toBe('sguard2026');
       expect(data.position).toBe('Senior Patrol Officer');
 
-      // Assert Operational fields
-      expect(data.pay_rate).toBe(18.5);
-      expect(Number(data.hourly_rate)).toBe(18.5);
-      expect(data.weekly_working_hours).toBe(42.5);
-      expect(data.weekly_hours).toBe(42.5);
+      // Assert Operational fields (pay_rate / hourly_rate / weekly_hours / break_minutes removed)
+      expect(data.pay_rate).toBeUndefined();
+      expect(data.hourly_rate).toBeUndefined();
+      expect(data.weekly_working_hours).toBeUndefined();
+      expect(data.weekly_hours).toBeUndefined();
+      expect(data.break_minutes).toBeUndefined();
       expect(data.joining_date).toBe('2026-02-01');
       expect(data.brp_expiry_date).toBe('2029-05-15');
       expect(data.licence_expiry_date).toBe('2028-11-30');
@@ -237,7 +236,6 @@ describe('RSG Employee Module Extended Fields & Documents', () => {
           username: 'unique_user_99',
           phone: '+447799887766',
           password: 'Password123!',
-          pay_rate: 15.0,
         });
 
       expect(res.status).toBe(409);
@@ -254,7 +252,6 @@ describe('RSG Employee Module Extended Fields & Documents', () => {
           username: 'sguard2026', // Already used by Samuel
           phone: '+447799887766',
           password: 'Password123!',
-          pay_rate: 15.0,
         });
 
       expect(res.status).toBe(409);
@@ -311,23 +308,43 @@ describe('RSG Employee Module Extended Fields & Documents', () => {
   });
 
   describe('5. Edit Employee API (PUT / PATCH /employees/:id)', () => {
-    it('should update employee operational & personal fields', async () => {
+    it('should update employee operational & personal fields and preserve legacy DB columns untouched', async () => {
+      // Seed legacy DB values directly to verify editing an old employee preserves them
+      await prisma.user.update({
+        where: { id: createdEmployeeId },
+        data: {
+          hourly_rate: 19.75,
+          weekly_hours: 40,
+          break_minutes: 30,
+        },
+      });
+
       const res = await request(app)
         .put(`/employees/${createdEmployeeId}`)
         .set('Authorization', `Bearer ${managerToken}`)
         .send({
           position: 'Head of Branch Security',
-          pay_rate: 22.0,
-          weekly_working_hours: 45.0,
+          pay_rate: 99.0, // Should be ignored
+          weekly_working_hours: 60.0, // Should be ignored
+          break_minutes: 90, // Should be ignored
           licence_number: '9999000011112222',
         });
 
       expect(res.status).toBe(200);
       const data = res.body.data;
       expect(data.position).toBe('Head of Branch Security');
-      expect(data.pay_rate).toBe(22.0);
-      expect(data.weekly_working_hours).toBe(45.0);
+      expect(data.pay_rate).toBeUndefined();
+      expect(data.hourly_rate).toBeUndefined();
+      expect(data.weekly_working_hours).toBeUndefined();
+      expect(data.weekly_hours).toBeUndefined();
+      expect(data.break_minutes).toBeUndefined();
       expect(data.licence_number).toBe('9999000011112222');
+
+      // Legacy DB values must remain preserved untouched
+      const dbRow = await prisma.user.findUnique({ where: { id: createdEmployeeId } });
+      expect(Number(dbRow?.hourly_rate)).toBe(19.75);
+      expect(dbRow?.weekly_hours).toBe(40);
+      expect(dbRow?.break_minutes).toBe(30);
     });
   });
 

@@ -194,7 +194,6 @@ export class AuthService {
         licence_number: user.licence_number ?? null,
         licence_expiry_date: user.licence_expiry_date ?? null,
         brp_expiry_date: user.brp_expiry_date ?? null,
-        break_minutes: user.break_minutes ?? null,
         branch: user.branch ?? null,
       },
     };
@@ -503,7 +502,13 @@ export class AuthService {
       req,
     });
 
-    const { password_hash: _, ...safeUser } = user;
+    const {
+      password_hash: _,
+      hourly_rate: _hr,
+      weekly_hours: _wh,
+      break_minutes: _bm,
+      ...safeUser
+    } = user;
     return {
       faceKey,
       features,
@@ -650,7 +655,13 @@ export class AuthService {
       req,
     });
 
-    const { password_hash: _, ...safeUser } = user;
+    const {
+      password_hash: _,
+      hourly_rate: _hr,
+      weekly_hours: _wh,
+      break_minutes: _bm,
+      ...safeUser
+    } = user;
     return {
       accessToken,
       refreshToken,

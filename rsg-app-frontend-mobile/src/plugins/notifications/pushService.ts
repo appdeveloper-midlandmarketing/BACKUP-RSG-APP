@@ -107,6 +107,59 @@ export const pushService = {
   },
 
   /**
+   * Schedules a future local OS notification for when break time exceeds the allowed limit
+   * (so the user is still notified if the app is backgrounded during break).
+   */
+  scheduleBreakExceededNotification: async (
+    delaySeconds: number,
+    allowedMinutes: number,
+    prefs: NotificationPreferences
+  ): Promise<string | null> => {
+    if (Platform.OS === 'web' || delaySeconds <= 0) {
+      return null;
+    }
+
+    try {
+      const id = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: 'Break Time Exceeded',
+          body: `Your ${allowedMinutes}m break time limit has been exceeded. Please resume duty.`,
+          sound: prefs.soundEnabled ? 'default' : undefined,
+          data: {
+            notificationId: `break_exceeded_scheduled_${Date.now()}`,
+            category: 'shift' as NotificationCategory,
+            targetScreen: 'Home',
+          },
+          ...(Platform.OS === 'android' ? { channelId: 'rsg-alerts' } : {}),
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+          seconds: Math.max(1, Math.ceil(delaySeconds)),
+          repeats: false,
+          ...(Platform.OS === 'android' ? { channelId: 'rsg-alerts' } : {}),
+        },
+      });
+      return id;
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Cancels a previously scheduled local OS notification.
+   */
+  cancelScheduledNotification: async (identifier: string): Promise<void> => {
+    if (Platform.OS === 'web' || !identifier) {
+      return;
+    }
+    try {
+      await Notifications.cancelScheduledNotificationAsync(identifier);
+    } catch {
+      // ignore cancel errors
+    }
+  },
+
+  /**
    * Subscribes to OS notification tap events so tapping a notification
    * navigates to the relevant screen.
    */

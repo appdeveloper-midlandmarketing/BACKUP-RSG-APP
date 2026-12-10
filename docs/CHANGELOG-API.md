@@ -9,6 +9,23 @@ This document tracks all additions, enhancements, deprecations, and breaking cha
 
 ---
 
+## [1.6.2] - 2026-12-10
+
+### Employee APIs — Removed Pay Rate, Weekly Working Hours & Break Time Fields
+
+#### Removed
+- **`POST /employees`, `PUT /employees/{id}`, `PATCH /employees/{id}`, `GET /employees`, `GET /employees/{id}`, `GET /employees/export`, `GET /employees/template`, `POST /employees/import`**:
+  - Removed `pay_rate` / `hourly_rate`, `weekly_hours` / `weekly_working_hours`, and `break_minutes` from Employee request validation, responses, Excel exports, and bulk-import templates.
+  - **Source of Truth**: Pay rates are now managed strictly via **Payroll > Rate Cards** (`POST /payroll/rates`, `POST /payroll/branch-rates`, and guard self-service `/payroll/me/*`). Working hours and break/lunch allowances come strictly from the assigned **Shift** (`shifts.start_time`, `shifts.end_time`, `shifts.lunch_deduction_minutes`).
+  - **Database & Legacy Compatibility**: Underlying `users.hourly_rate`, `users.weekly_hours`, and `users.break_minutes` columns and existing historical values are preserved untouched (not dropped or cleared). Legacy callers sending these fields on `POST /employees`, `PUT/PATCH /employees/{id}`, or `POST /employees/import` have them silently ignored rather than rejected.
+- **`POST /auth/login`, `POST /auth/face-enroll`, `POST /auth/face-login`, `GET /auth/me`**:
+  - No longer return legacy employee `hourly_rate`, `weekly_hours`, or `break_minutes` fields on the user object.
+
+#### Changed
+- **`GET /attendance/current` & `GET /attendance`**:
+  - `allowed_break_minutes` is now derived from the assigned shift's `lunch_deduction_minutes` (when `> 0`, otherwise `null`) instead of `users.break_minutes`.
+  - `GET /attendance` now includes `shift.lunch_deduction_minutes` and `allowed_break_minutes` on each item and no longer selects `user.break_minutes`.
+
 ## [1.6.1] - 2026-12-09
 
 ### Payroll Plugin — Phase H Guard API Enrichments (Additive, Backwards-Compatible)

@@ -126,6 +126,8 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const timerRef = useRef<any>(null);
   const breakTimerRef = useRef<any>(null);
   const hasPromptedOutOfRangeRef = useRef<boolean>(false);
+  const hasNotifiedBreakExceededRef = useRef<boolean>(false);
+  const scheduledBreakNotifRef = useRef<{ id: string; fireAtMs: number } | null>(null);
 
   const [nowMinutes, setNowMinutes] = useState<number>(() => {
     const d = new Date();
@@ -1125,21 +1127,142 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const breakDisplay = isViewingToday
     ? formatTimer(totalBreakSeconds)
     : formatTimer(pastBreakSeconds);
-  const allowedBreakMinutes =
+  const activeAllowedBreakMinutes =
     currentAttendance?.allowed_break_minutes ??
-    selectedDayAttendance?.allowed_break_minutes ??
     user?.break_minutes ??
     null;
-  const displayedBreakSeconds = isViewingToday ? totalBreakSeconds : pastBreakSeconds;
-  const isBreakExceeded =
-    allowedBreakMinutes !== null &&
-    allowedBreakMinutes >= 0 &&
-    displayedBreakSeconds > allowedBreakMinutes * 60;
-  const usedBreakMinutes = Math.floor(displayedBreakSeconds / 60);
-  const overBreakMinutes =
-    allowedBreakMinutes !== null
-      ? Math.max(1, Math.ceil((displayedBreakSeconds - allowedBreakMinutes * 60) / 60))
-      : 0;
+  const isActiveBreakExceeded =
+    isClockedIn &&
+    activeAllowedBreakMinutes !== null &&
+    activeAllowedBreakMinutes >= 0 &&
+    totalBreakSeconds > activeAllowedBreakMinutes * 60;
+
+  // Schedule a background notification when break will exceed allowed limit
+  useEffect(() => {
+    let cancelled = false;
+
+    const clearScheduled = async () => {
+      if (scheduledBreakNotifRef.current) {
+        const prevId = scheduledBreakNotifRef.current.id;
+        scheduledBreakNotifRef.current = null;
+        await notificationMonitor.cancelBreakExceededReminder(prevId).catch(() => {});
+      }
+    };
+
+    if (
+      !isClockedIn ||
+      !isOnBreak ||
+      breakStartMs === null ||
+      activeAllowedBreakMinutes === null ||
+      activeAllowedBreakMinutes < 0 ||
+      !user?.id
+    ) {
+      clearScheduled();
+      return;
+    }
+
+    const remainingSec =
+      activeAllowedBreakMinutes * 60 - accumulatedBreakSeconds;
+    const fireAtMs = breakStartMs + remainingSec * 1000 + 3000;
+    const delaySeconds = Math.ceil((fireAtMs - Date.now()) / 1000);
+
+    if (delaySeconds <= 0) {
+      clearScheduled();
+      return;
+    }
+
+    const schedule = async () => {
+      await clearScheduled();
+      if (cancelled) return;
+      const id = await notificationMonitor.scheduleBreakExceededReminder(
+        user.id,
+        delaySeconds,
+        activeAllowedBreakMinutes
+      );
+      if (cancelled) {
+        if (id) {
+          await notificationMonitor.cancelBreakExceededReminder(id).catch(() => {});
+        }
+        return;
+      }
+      if (id) {
+        scheduledBreakNotifRef.current = { id, fireAtMs };
+      }
+    };
+
+    schedule().catch(() => {});
+
+    return () => {
+      cancelled = true;
+      clearScheduled();
+    };
+  }, [
+    isClockedIn,
+    isOnBreak,
+    breakStartMs,
+    accumulatedBreakSeconds,
+    activeAllowedBreakMinutes,
+    user?.id,
+  ]);
+
+  // Notify & show dismissible alert when break time exceeds allowed limit
+  useEffect(() => {
+    if (!isClockedIn || !isActiveBreakExceeded || activeAllowedBreakMinutes === null) {
+      if (!isClockedIn || !isActiveBreakExceeded) {
+        hasNotifiedBreakExceededRef.current = false;
+      }
+      return;
+    }
+
+    if (hasNotifiedBreakExceededRef.current) {
+      return;
+    }
+
+    hasNotifiedBreakExceededRef.current = true;
+
+    const usedMins = Math.floor(totalBreakSeconds / 60);
+    const overMins = Math.max(
+      1,
+      Math.ceil((totalBreakSeconds - activeAllowedBreakMinutes * 60) / 60)
+    );
+    const message = `You have used ${usedMins}m of break time (${overMins}m over your ${activeAllowedBreakMinutes}m limit).`;
+
+    let skipLocalPush = false;
+    if (scheduledBreakNotifRef.current) {
+      const { id, fireAtMs } = scheduledBreakNotifRef.current;
+      scheduledBreakNotifRef.current = null;
+      if (Date.now() >= fireAtMs) {
+        skipLocalPush = true;
+      } else {
+        notificationMonitor.cancelBreakExceededReminder(id).catch(() => {});
+      }
+    }
+
+    if (user?.id) {
+      notificationMonitor
+        .notifyBreakExceeded(
+          user.id,
+          usedMins,
+          overMins,
+          activeAllowedBreakMinutes,
+          { skipLocalPush }
+        )
+        .catch(() => {});
+    }
+
+    Alert.alert(
+      'Break Time Exceeded',
+      message,
+      [{ text: 'OK' }],
+      { cancelable: true }
+    );
+  }, [
+    isClockedIn,
+    isActiveBreakExceeded,
+    activeAllowedBreakMinutes,
+    totalBreakSeconds,
+    user?.id,
+  ]);
   const breakSub = isViewingToday
     ? isOnBreak
       ? 'On Break • Tap to Stop'
@@ -1391,25 +1514,6 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                   />
                 )}
               </View>
-
-              {/* Break Time Warning Banner */}
-              {isBreakExceeded && (
-                <View style={styles.breakWarningBanner}>
-                  <MaterialCommunityIcons
-                    name="alert-outline"
-                    size={20}
-                    color={theme.colors.warning}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.breakWarningTitle}>
-                      Break Time Exceeded
-                    </Text>
-                    <Text style={styles.breakWarningText}>
-                      You have used {usedBreakMinutes}m of break time ({overBreakMinutes}m over your {allowedBreakMinutes}m limit).
-                    </Text>
-                  </View>
-                </View>
-              )}
 
               {/* 2x2 Attendance Metric Grid (matches uploaded UI kit) */}
               <View style={styles.metricsGrid}>
@@ -2127,27 +2231,6 @@ const styles = StyleSheet.create({
     color: theme.colors.warning,
     fontSize: theme.typography.fontSizes.sm,
     fontWeight: '600',
-  },
-  breakWarningBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: theme.colors.warningBg,
-    borderColor: theme.colors.warningBorder,
-    borderWidth: 1,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.base,
-    gap: theme.spacing.sm,
-  },
-  breakWarningTitle: {
-    color: theme.colors.warning,
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: '700',
-  },
-  breakWarningText: {
-    color: theme.colors.warning,
-    fontSize: theme.typography.fontSizes.xs,
-    marginTop: 2,
   },
   errorCard: {
     backgroundColor: theme.colors.dangerBg,

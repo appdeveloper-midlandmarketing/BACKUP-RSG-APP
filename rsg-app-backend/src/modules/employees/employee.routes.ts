@@ -238,18 +238,6 @@ router.post(
  *               position:
  *                 type: string
  *                 example: Security Guard
- *               pay_rate:
- *                 type: number
- *                 example: 15.50
- *               hourly_rate:
- *                 type: number
- *                 example: 15.50
- *               weekly_working_hours:
- *                 type: number
- *                 example: 40
- *               weekly_hours:
- *                 type: number
- *                 example: 40
  *               monthly_hours:
  *                 type: number
  *                 example: 160
@@ -604,18 +592,6 @@ router.get('/:id', getEmployeeHandler);
  *               profile_image:
  *                 type: string
  *                 example: /uploads/employees/employee-999.jpg
- *               pay_rate:
- *                 type: number
- *                 example: 16.50
- *               hourly_rate:
- *                 type: number
- *                 example: 16.50
- *               weekly_working_hours:
- *                 type: number
- *                 example: 42
- *               weekly_hours:
- *                 type: number
- *                 example: 42
  *               monthly_hours:
  *                 type: number
  *                 example: 168

@@ -15,6 +15,7 @@
     "test:swagger": "tsx src/scripts/audit-swagger.ts",
     "docs:openapi": "tsx src/scripts/export-swagger.ts",
     "reset:test-data": "tsx src/scripts/reset-test-data.ts",
+    "import:old-pay-rates": "tsx src/scripts/import-old-pay-rates.ts",
     "test": "jest --runInBand"
   },
   "prisma": {
