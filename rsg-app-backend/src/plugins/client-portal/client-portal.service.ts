@@ -224,66 +224,181 @@ export class ClientPortalService {
       }
     }
 
-    // 2. Also include completed attendance rows not yet synced into a timesheet as pending approval
-    const attWhere: any = {
-      shift: { branch_id: { in: branchIds } },
-      check_in_at: { not: null },
-      check_out_at: { not: null },
-    };
-    if (startDateStr || endDateStr) {
-      attWhere.check_in_at = { not: null };
-      if (startDateStr) {
-        const dStart = new Date(`${startDateStr}T00:00:00.000Z`);
-        dStart.setUTCDate(dStart.getUTCDate() - 1);
-        attWhere.check_in_at.gte = dStart;
-      }
-      if (endDateStr) {
-        const dEnd = new Date(`${endDateStr}T23:59:59.999Z`);
-        dEnd.setUTCDate(dEnd.getUTCDate() + 1);
-        attWhere.check_in_at.lte = dEnd;
-      }
-    }
+    // 2. Include attendance rows:
+    //    - If timesheets are active for this client (tsDayRows.length > 0), any completed
+    //      attendance not yet synced into a timesheet is counted under pendingApprovalHours
+    //      (preserving strict approved-timesheet semantics).
+    //    - If no timesheets exist (e.g., Timesheets module unused/removed), source delivered
+    //      attendance records & hours directly from the attendance table so the Client Portal
+    //      accurately displays live and completed guard shifts without leaking sensitive fields.
+    const useDirectAttendance = tsDayRows.length === 0;
 
-    const unlinkedAttendances = await prisma.attendance.findMany({
-      where: attWhere,
-      select: {
-        id: true,
-        user_id: true,
-        check_in_at: true,
-        check_out_at: true,
-        hours_worked: true,
-        shift: {
-          select: {
-            branch_id: true,
-            branch: { select: { timezone: true } },
+    if (useDirectAttendance) {
+      const attWhere: any = {
+        OR: [
+          { shift: { branch_id: { in: branchIds } } },
+          { shift_id: null, user: { branch_id: { in: branchIds } } },
+        ],
+      };
+
+      if (startDateStr || endDateStr) {
+        const rangeFilter: any = {};
+        if (startDateStr) {
+          const dStart = new Date(`${startDateStr}T00:00:00.000Z`);
+          dStart.setUTCDate(dStart.getUTCDate() - 1);
+          rangeFilter.gte = dStart;
+        }
+        if (endDateStr) {
+          const dEnd = new Date(`${endDateStr}T23:59:59.999Z`);
+          dEnd.setUTCDate(dEnd.getUTCDate() + 1);
+          rangeFilter.lte = dEnd;
+        }
+        attWhere.AND = [
+          {
+            OR: [
+              { check_in_at: rangeFilter },
+              { check_in_at: null, server_time: rangeFilter },
+            ],
+          },
+        ];
+      }
+
+      const directAttendances = await prisma.attendance.findMany({
+        where: attWhere,
+        orderBy: [{ check_in_at: 'desc' }, { server_time: 'desc' }],
+        take: 500,
+        select: {
+          id: true,
+          user_id: true,
+          check_in_at: true,
+          check_out_at: true,
+          server_time: true,
+          hours_worked: true,
+          status: true,
+          user: {
+            select: {
+              name: true, // ONLY guard name
+              branch_id: true,
+            },
+          },
+          shift: {
+            select: {
+              name: true,
+              branch_id: true,
+              branch: { select: { name: true, timezone: true } },
+            },
           },
         },
-      },
-    });
+      });
 
-    for (const att of unlinkedAttendances) {
-      if (!att.shift || !att.check_in_at || !att.check_out_at) continue;
-      if (coveredAttendanceIds.has(att.id)) continue;
+      const nowMs = Date.now();
+      for (const att of directAttendances) {
+        const branchId = att.shift?.branch_id || att.user?.branch_id;
+        if (!branchId || !branchMap.has(branchId)) continue;
 
-      const tz = att.shift.branch?.timezone || branchMap.get(att.shift.branch_id)?.timezone;
-      const workDate = getLocalDateStr(att.check_in_at, tz);
+        const bInfo = branchMap.get(branchId);
+        const tz = att.shift?.branch?.timezone || bInfo?.timezone;
+        const refDate = att.check_in_at || att.server_time;
+        const workDate = getLocalDateStr(refDate, tz);
 
-      if (startDateStr && workDate < startDateStr) continue;
-      if (endDateStr && workDate > endDateStr) continue;
-      if (coveredUserDates.has(`${att.user_id}::${workDate}`)) continue;
+        if (startDateStr && workDate < startDateStr) continue;
+        if (endDateStr && workDate > endDateStr) continue;
 
-      const hrs =
-        att.hours_worked != null
-          ? Number(att.hours_worked)
-          : (att.check_out_at.getTime() - att.check_in_at.getTime()) / 3600000;
-      if (hrs <= 0) continue;
+        let hrs = 0;
+        if (att.hours_worked != null && Number(att.hours_worked) > 0) {
+          hrs = Number(att.hours_worked);
+        } else if (att.check_in_at && att.check_out_at) {
+          hrs = Math.max(0, (att.check_out_at.getTime() - att.check_in_at.getTime()) / 3600000);
+        } else if (att.check_in_at && !att.check_out_at && att.status === 'checked_in') {
+          hrs = Math.min(24, Math.max(0, (nowMs - att.check_in_at.getTime()) / 3600000));
+        }
+        const roundedHrs = roundHours(hrs);
 
-      pendingApprovalHours += hrs;
-      const dayAgg = ensureBranchDay(att.shift.branch_id, workDate);
-      dayAgg.pending_approval_hours = roundHours(dayAgg.pending_approval_hours + hrs);
-      const branchAgg = branchTotalMap.get(att.shift.branch_id);
-      if (branchAgg) {
-        branchAgg.pending_approval_hours = roundHours(branchAgg.pending_approval_hours + hrs);
+        if (roundedHrs > 0) {
+          approvedHours += roundedHrs;
+          const dayAgg = ensureBranchDay(branchId, workDate);
+          dayAgg.approved_hours = roundHours(dayAgg.approved_hours + roundedHrs);
+          const branchAgg = branchTotalMap.get(branchId);
+          if (branchAgg) {
+            branchAgg.approved_hours = roundHours(branchAgg.approved_hours + roundedHrs);
+          }
+        }
+
+        approvedItems.push({
+          id: att.id,
+          branch_id: branchId,
+          branch_name: att.shift?.branch?.name || bInfo?.name || 'Branch',
+          work_date: workDate,
+          guard_name: att.user?.name || 'Security Officer',
+          shift_name: att.shift?.name || 'Assigned Shift',
+          clock_in_time: att.check_in_at ? att.check_in_at.toISOString() : '',
+          clock_out_time: att.check_out_at ? att.check_out_at.toISOString() : null,
+          total_hours: roundedHrs,
+          status: att.status || (att.check_out_at ? 'present' : 'checked_in'),
+        });
+      }
+    } else {
+      // Timesheets are active -> include completed attendance rows not yet synced into a timesheet as pending approval
+      const attWhere: any = {
+        shift: { branch_id: { in: branchIds } },
+        check_in_at: { not: null },
+        check_out_at: { not: null },
+      };
+      if (startDateStr || endDateStr) {
+        attWhere.check_in_at = { not: null };
+        if (startDateStr) {
+          const dStart = new Date(`${startDateStr}T00:00:00.000Z`);
+          dStart.setUTCDate(dStart.getUTCDate() - 1);
+          attWhere.check_in_at.gte = dStart;
+        }
+        if (endDateStr) {
+          const dEnd = new Date(`${endDateStr}T23:59:59.999Z`);
+          dEnd.setUTCDate(dEnd.getUTCDate() + 1);
+          attWhere.check_in_at.lte = dEnd;
+        }
+      }
+
+      const unlinkedAttendances = await prisma.attendance.findMany({
+        where: attWhere,
+        select: {
+          id: true,
+          user_id: true,
+          check_in_at: true,
+          check_out_at: true,
+          hours_worked: true,
+          shift: {
+            select: {
+              branch_id: true,
+              branch: { select: { timezone: true } },
+            },
+          },
+        },
+      });
+
+      for (const att of unlinkedAttendances) {
+        if (!att.shift || !att.check_in_at || !att.check_out_at) continue;
+        if (coveredAttendanceIds.has(att.id)) continue;
+
+        const tz = att.shift.branch?.timezone || branchMap.get(att.shift.branch_id)?.timezone;
+        const workDate = getLocalDateStr(att.check_in_at, tz);
+
+        if (startDateStr && workDate < startDateStr) continue;
+        if (endDateStr && workDate > endDateStr) continue;
+        if (coveredUserDates.has(`${att.user_id}::${workDate}`)) continue;
+
+        const hrs =
+          att.hours_worked != null && Number(att.hours_worked) > 0
+            ? Number(att.hours_worked)
+            : (att.check_out_at.getTime() - att.check_in_at.getTime()) / 3600000;
+        if (hrs <= 0) continue;
+
+        pendingApprovalHours += hrs;
+        const dayAgg = ensureBranchDay(att.shift.branch_id, workDate);
+        dayAgg.pending_approval_hours = roundHours(dayAgg.pending_approval_hours + hrs);
+        const branchAgg = branchTotalMap.get(att.shift.branch_id);
+        if (branchAgg) {
+          branchAgg.pending_approval_hours = roundHours(branchAgg.pending_approval_hours + hrs);
+        }
       }
     }
 
@@ -318,7 +433,7 @@ export class ClientPortalService {
 
     // 2. Find client in clients table
     const clients: any[] = await prisma.$queryRawUnsafe(
-      `SELECT id, name, code, contact_name, contact_email, status, password_hash, portal_access 
+      `SELECT id, name, code, contact_name, contact_email, contact_phone, contact_photo, status, password_hash, portal_access 
        FROM clients 
        WHERE LOWER(TRIM(contact_email)) = ? 
        LIMIT 1`,
@@ -428,6 +543,8 @@ export class ClientPortalService {
         code: client.code,
         contact_name: client.contact_name,
         contact_email: client.contact_email,
+        contact_phone: client.contact_phone || null,
+        contact_photo: client.contact_photo || null,
         status: client.status,
         portal_access: portalAccess,
       },
@@ -624,7 +741,7 @@ export class ClientPortalService {
    */
   async getMe(clientId: string): Promise<ClientSession> {
     const rows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT id, name, code, contact_name, contact_email, status, portal_access 
+      `SELECT id, name, code, contact_name, contact_email, contact_phone, contact_photo, status, portal_access 
        FROM clients 
        WHERE id = ? 
        LIMIT 1`,
@@ -640,6 +757,8 @@ export class ClientPortalService {
       code: c.code,
       contact_name: c.contact_name,
       contact_email: c.contact_email,
+      contact_phone: c.contact_phone || null,
+      contact_photo: c.contact_photo || null,
       status: c.status,
       portal_access: Boolean(c.portal_access ?? true),
     };
@@ -670,6 +789,8 @@ export class ClientPortalService {
         pending_approval_hours_this_month: 0,
         patrol_completion_pct: 100,
         open_exceptions_count: 0,
+        open_exceptions: [],
+        incidents_this_month_count: 0,
         branches_count: 0,
         client_name: client.name,
         client_code: client.code,
@@ -681,7 +802,10 @@ export class ClientPortalService {
     // 1. Guards currently on duty (check_out_at IS NULL and check_in_at IS NOT NULL)
     const activeDutyRecords = await prisma.attendance.findMany({
       where: {
-        shift: { branch_id: { in: branchIds } },
+        OR: [
+          { shift: { branch_id: { in: branchIds } } },
+          { shift_id: null, user: { branch_id: { in: branchIds } } },
+        ],
         check_out_at: null,
         check_in_at: { not: null },
       },
@@ -725,6 +849,69 @@ export class ClientPortalService {
       },
     });
 
+    let openExceptions: Array<{
+      id: string;
+      branch_id: string | null;
+      branch_name: string | null;
+      type: string;
+      severity: string;
+      status: string;
+      message: string;
+      created_at: string;
+    }> = [];
+    try {
+      if (typeof (prisma.alert as any).findMany === 'function') {
+        const alertRows = await prisma.alert.findMany({
+          where: {
+            branch_id: { in: branchIds },
+            status: { in: ['open', 'acknowledged'] },
+          },
+          orderBy: { created_at: 'desc' },
+          take: 10,
+          select: {
+            id: true,
+            branch_id: true,
+            type: true,
+            severity: true,
+            status: true,
+            message: true,
+            created_at: true,
+            branch: { select: { name: true } },
+          },
+        });
+        openExceptions = alertRows.map((a) => ({
+          id: a.id,
+          branch_id: a.branch_id,
+          branch_name: a.branch?.name || null,
+          type: a.type,
+          severity: a.severity,
+          status: a.status,
+          message: a.message,
+          created_at: a.created_at.toISOString(),
+        }));
+      }
+    } catch {
+      openExceptions = [];
+    }
+
+    // 3b. Non-draft incidents count this month
+    let incidentsThisMonthCount = 0;
+    try {
+      const startOfMonthForInc = new Date(Date.UTC(year, monthIdx, 1));
+      const incCountRows: any[] = await prisma.$queryRawUnsafe(
+        `SELECT COUNT(*) AS cnt
+         FROM incidents i
+         WHERE i.status IN ('submitted', 'reviewed', 'approved', 'closed')
+           AND i.branch_id IN (${branchIds.map(() => '?').join(',')})
+           AND i.time_of_event >= ?`,
+        ...branchIds,
+        startOfMonthForInc
+      );
+      incidentsThisMonthCount = Number(incCountRows?.[0]?.cnt || 0);
+    } catch {
+      incidentsThisMonthCount = 0;
+    }
+
     // 4. Patrol completion % (ratio of verified scans this month vs checkpoints)
     const startOfMonth = new Date(Date.UTC(year, monthIdx, 1));
     const patrolScansCount = await prisma.patrolScan.count({
@@ -753,6 +940,8 @@ export class ClientPortalService {
       pending_approval_hours_this_month: monthBreakdown.pendingApprovalHours,
       patrol_completion_pct: patrolPct,
       open_exceptions_count: openExceptionsCount,
+      open_exceptions: openExceptions,
+      incidents_this_month_count: incidentsThisMonthCount,
       branches_count: branchIds.length,
       client_name: client.name,
       client_code: client.code,
@@ -788,7 +977,10 @@ export class ClientPortalService {
     // Query active duty guards (only name, shift name, clock-in time)
     const activeAttendances = await prisma.attendance.findMany({
       where: {
-        shift: { branch_id: { in: branchIds } },
+        OR: [
+          { shift: { branch_id: { in: branchIds } } },
+          { shift_id: null, user: { branch_id: { in: branchIds } } },
+        ],
         check_out_at: null,
         check_in_at: { not: null },
       },
@@ -804,6 +996,7 @@ export class ClientPortalService {
         user: {
           select: {
             name: true, // ONLY guard name
+            branch_id: true,
           },
         },
       },
@@ -811,14 +1004,14 @@ export class ClientPortalService {
 
     const branchGuardsMap = new Map<string, Array<{ name: string; shift: string; clock_in_time: string }>>();
     activeAttendances.forEach((att) => {
-      if (!att.shift) return;
-      const bId = att.shift.branch_id;
+      const bId = att.shift?.branch_id || att.user?.branch_id;
+      if (!bId || !branchIds.includes(bId)) return;
       if (!branchGuardsMap.has(bId)) {
         branchGuardsMap.set(bId, []);
       }
       branchGuardsMap.get(bId)!.push({
-        name: att.user.name,
-        shift: att.shift.name,
+        name: att.user?.name || 'Security Officer',
+        shift: att.shift?.name || 'Active Shift',
         clock_in_time: att.check_in_at ? att.check_in_at.toISOString() : new Date().toISOString(),
       });
     });
@@ -1041,14 +1234,14 @@ export class ClientPortalService {
       `SELECT 
          i.id, i.incident_number, i.severity, i.status, i.title, i.description, i.location_name,
          i.lat, i.lng, i.time_of_event, i.actions_taken, i.witnesses, i.approved_at, i.approval_notes, i.branch_id,
-         c.name as category_name,
+         COALESCE(c.name, 'General Security Incident') as category_name,
          b.name as branch_name,
-         u.name as guard_name,
+         COALESCE(u.name, 'Security Officer') as guard_name,
          app.name as approved_by_name
        FROM incidents i
-       JOIN incident_categories c ON i.category_id = c.id
+       LEFT JOIN incident_categories c ON i.category_id = c.id
        JOIN branches b ON i.branch_id = b.id
-       JOIN users u ON i.guard_id = u.id
+       LEFT JOIN users u ON i.guard_id = u.id
        LEFT JOIN users app ON i.approved_by = app.id
        WHERE ${conditions.join(' AND ')}
        ORDER BY i.time_of_event DESC
@@ -1113,14 +1306,14 @@ export class ClientPortalService {
          i.id, i.incident_number, i.severity, i.title, i.description, i.location_name,
          i.lat, i.lng, i.time_of_event, i.actions_taken, i.witnesses, i.approved_at, i.approval_notes, i.branch_id, i.status,
          b.client_id,
-         c.name as category_name,
+         COALESCE(c.name, 'General Security Incident') as category_name,
          b.name as branch_name,
-         u.name as guard_name,
+         COALESCE(u.name, 'Security Officer') as guard_name,
          app.name as approved_by_name
        FROM incidents i
-       JOIN incident_categories c ON i.category_id = c.id
+       LEFT JOIN incident_categories c ON i.category_id = c.id
        JOIN branches b ON i.branch_id = b.id
-       JOIN users u ON i.guard_id = u.id
+       LEFT JOIN users u ON i.guard_id = u.id
        LEFT JOIN users app ON i.approved_by = app.id
        WHERE i.id = ?
        LIMIT 1`,
@@ -1272,18 +1465,21 @@ export class ClientPortalService {
     });
 
     // Patrol Scans
-    const patrolScans = await prisma.patrolScan.findMany({
-      where: {
-        qr: { branch_id: { in: branchIds } },
-        server_time: { gte: startDate, lte: endDate },
-      },
-      select: {
-        server_time: true,
-        is_anomaly: true,
-        qr: { select: { name: true, branch_id: true, branch: { select: { name: true } } } },
-        user: { select: { name: true } },
-      },
-    });
+    const patrolScans =
+      branchIds.length > 0
+        ? await prisma.patrolScan.findMany({
+            where: {
+              qr: { branch_id: { in: branchIds } },
+              server_time: { gte: startDate, lte: endDate },
+            },
+            select: {
+              server_time: true,
+              is_anomaly: true,
+              qr: { select: { name: true, branch_id: true, branch: { select: { name: true } } } },
+              user: { select: { name: true } },
+            },
+          })
+        : [];
 
     const exportPatrols = patrolScans.map((p) => {
       const st = branchStats.get(p.qr.branch_id);
@@ -1297,23 +1493,27 @@ export class ClientPortalService {
       };
     });
 
-    // Approved Incidents
-    const incRows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT i.incident_number, i.severity, i.title, i.time_of_event, i.approved_at,
-              b.name as branch_name, b.id as branch_id,
-              c.name as category_name,
-              u.name as guard_name
-       FROM incidents i
-       JOIN incident_categories c ON i.category_id = c.id
-       JOIN branches b ON i.branch_id = b.id
-       JOIN users u ON i.guard_id = u.id
-       WHERE i.status = 'approved' AND i.branch_id IN (${branchIds.map(() => '?').join(',')})
-         AND i.time_of_event >= ? AND i.time_of_event <= ?
-       ORDER BY i.time_of_event DESC`,
-      ...branchIds,
-      startDate,
-      endDate
-    );
+    // Submitted / Reviewed / Approved / Closed Incidents
+    const incRows: any[] =
+      branchIds.length > 0
+        ? await prisma.$queryRawUnsafe(
+            `SELECT i.incident_number, i.severity, i.title, i.time_of_event, i.approved_at,
+                    b.name as branch_name, b.id as branch_id,
+                    COALESCE(c.name, 'General Security Incident') as category_name,
+                    COALESCE(u.name, 'Security Officer') as guard_name
+             FROM incidents i
+             LEFT JOIN incident_categories c ON i.category_id = c.id
+             JOIN branches b ON i.branch_id = b.id
+             LEFT JOIN users u ON i.guard_id = u.id
+             WHERE i.status IN ('submitted', 'reviewed', 'approved', 'closed')
+               AND i.branch_id IN (${branchIds.map(() => '?').join(',')})
+               AND i.time_of_event >= ? AND i.time_of_event <= ?
+             ORDER BY i.time_of_event DESC`,
+            ...branchIds,
+            startDate,
+            endDate
+          )
+        : [];
 
     const exportIncidents = (incRows || []).map((i) => {
       const st = branchStats.get(i.branch_id);

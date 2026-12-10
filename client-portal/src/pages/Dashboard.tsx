@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Users,
   Clock,
@@ -7,7 +8,7 @@ import {
   AlertTriangle,
   Building,
   RefreshCw,
-  AlertCircle,
+  ShieldAlert,
 } from 'lucide-react';
 import { clientApi } from '../api/client';
 import { ClientDashboardData, OnDutyGuardItem, ClientBranchItem } from '../types';
@@ -18,6 +19,7 @@ import { SkeletonCard, Skeleton } from '../components/common/Skeleton';
 import { ErrorBanner } from '../components/common/ErrorBanner';
 
 export const Dashboard: React.FC = () => {
+  const navigate = useNavigate();
   const [dashboard, setDashboard] = useState<ClientDashboardData | null>(null);
   const [branches, setBranches] = useState<ClientBranchItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,6 +64,35 @@ export const Dashboard: React.FC = () => {
       });
     }
   });
+
+  // Build real 14-day daily delivery trend from dashboard.branch_daily_hours
+  const dailyTrend = React.useMemo(() => {
+    const byDate = new Map<string, number>();
+    (dashboard?.branch_daily_hours || []).forEach((row) => {
+      const prev = byDate.get(row.date) || 0;
+      byDate.set(row.date, prev + Number(row.approved_hours || 0));
+    });
+
+    const days: Array<{ date: string; label: string; hours: number }> = [];
+    const now = new Date();
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const key = `${y}-${m}-${day}`;
+      days.push({
+        date: key,
+        label: `${day}/${m}`,
+        hours: Math.round((byDate.get(key) || 0) * 100) / 100,
+      });
+    }
+    return days;
+  }, [dashboard?.branch_daily_hours]);
+
+  const maxTrendHours = Math.max(1, ...dailyTrend.map((d) => d.hours));
+  const hasAnyTrendHours = dailyTrend.some((d) => d.hours > 0);
+  const openExceptions = dashboard?.open_exceptions || [];
 
   const guardColumns: Column<OnDutyGuardItem & { branch_name: string }>[] = [
     {
@@ -373,6 +404,34 @@ export const Dashboard: React.FC = () => {
               </span>
             </div>
           </Card>
+
+          {/* Incidents This Month */}
+          <Card hoverable onClick={() => navigate('/incidents')} style={{ cursor: 'pointer' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', fontWeight: 600 }}>
+                INCIDENTS THIS MONTH
+              </span>
+              <div
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: (dashboard?.incidents_this_month_count || 0) > 0 ? 'var(--color-danger-bg)' : 'var(--color-bg-darker)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: (dashboard?.incidents_this_month_count || 0) > 0 ? 'var(--color-danger)' : 'var(--color-text-muted)',
+                }}
+              >
+                <ShieldAlert size={18} />
+              </div>
+            </div>
+            <div style={{ marginTop: '0.75rem' }}>
+              <span style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--color-text)' }}>
+                {dashboard?.incidents_this_month_count ?? 0}
+              </span>
+            </div>
+          </Card>
         </div>
       )}
 
@@ -390,71 +449,91 @@ export const Dashboard: React.FC = () => {
         <Card>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
             <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--color-text)' }}>
-              Contract Hours Progress
+              Monthly Hours Delivery
             </h3>
-            <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-              Current Month
-            </span>
+            <Button variant="ghost" size="sm" onClick={() => navigate('/attendance')}>
+              View Attendance
+            </Button>
           </div>
 
           <div style={{ padding: '0.5rem 0' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8125rem', marginBottom: '0.5rem' }}>
-              <span style={{ color: 'var(--color-text-muted)' }}>Delivered to Date</span>
+              <span style={{ color: 'var(--color-text-muted)' }}>Delivered This Month</span>
               <span style={{ fontWeight: 700, color: 'var(--color-text)' }}>
                 {Number(dashboard?.hours_delivered_this_month || 0).toFixed(1)} Hours
               </span>
             </div>
+            {(dashboard?.pending_approval_hours_this_month || 0) > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', marginBottom: '0.5rem' }}>
+                <span style={{ color: 'var(--color-text-muted)' }}>Pending Approval</span>
+                <span style={{ fontWeight: 600, color: 'var(--color-warning)' }}>
+                  {Number(dashboard?.pending_approval_hours_this_month || 0).toFixed(1)} Hours
+                </span>
+              </div>
+            )}
 
-            {/* Progress Bar */}
-            <div
-              style={{
-                width: '100%',
-                height: '12px',
-                backgroundColor: 'var(--color-bg-darker)',
-                borderRadius: 'var(--radius-full)',
-                overflow: 'hidden',
-                border: '1px solid var(--color-border)',
-              }}
-            >
-              <div
-                style={{
-                  width: `${Math.min(100, Math.max(8, ((dashboard?.hours_delivered_this_month || 0) / Math.max(1, (dashboard?.hours_delivered_this_month || 0) * 1.2)) * 100))}%`,
-                  height: '100%',
-                  backgroundColor: 'var(--color-primary)',
-                  borderRadius: 'var(--radius-full)',
-                  transition: 'width 0.5s ease',
-                }}
-              />
-            </div>
-
-            {/* Small daily distribution simulation graph (SVG) */}
-            <div style={{ marginTop: '1.5rem' }}>
+            {/* Real 14-day Daily Delivery Trend */}
+            <div style={{ marginTop: '1.25rem' }}>
               <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', marginBottom: '0.5rem' }}>
                 Daily Delivery Trend (Last 14 Days)
               </div>
-              <svg width="100%" height="60" style={{ overflow: 'visible' }}>
-                <defs>
-                  <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--color-primary)" stopOpacity="0.8" />
-                    <stop offset="100%" stopColor="var(--color-primary)" stopOpacity="0.15" />
-                  </linearGradient>
-                </defs>
-                {Array.from({ length: 14 }).map((_, i) => {
-                  const h = Math.max(12, Math.min(50, ((i * 7 + 19) % 35) + 15));
-                  const x = `${(i / 13) * 92 + 2}%`;
-                  return (
-                    <rect
-                      key={i}
-                      x={x}
-                      y={60 - h}
-                      width="12"
-                      height={h}
-                      rx="3"
-                      fill="url(#chartGradient)"
-                    />
-                  );
-                })}
-              </svg>
+              {hasAnyTrendHours ? (
+                <div>
+                  <svg width="100%" height="76" viewBox="0 0 280 76" preserveAspectRatio="none" style={{ overflow: 'visible', display: 'block' }}>
+                    <defs>
+                      <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="var(--color-primary)" stopOpacity="0.9" />
+                        <stop offset="100%" stopColor="var(--color-primary)" stopOpacity="0.25" />
+                      </linearGradient>
+                    </defs>
+                    {dailyTrend.map((day, i) => {
+                      const barH = day.hours > 0 ? Math.max(6, Math.round((day.hours / maxTrendHours) * 60)) : 2;
+                      const x = i * 20 + 4;
+                      return (
+                        <g key={day.date}>
+                          <rect
+                            x={x}
+                            y={66 - barH}
+                            width="12"
+                            height={barH}
+                            rx="3"
+                            fill={day.hours > 0 ? 'url(#chartGradient)' : 'var(--color-border)'}
+                          >
+                            <title>{`${day.date}: ${day.hours.toFixed(2)} hrs`}</title>
+                          </rect>
+                        </g>
+                      );
+                    })}
+                  </svg>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: '0.6875rem',
+                      color: 'var(--color-text-dim)',
+                      marginTop: '0.25rem',
+                    }}
+                  >
+                    <span>{dailyTrend[0]?.label}</span>
+                    <span>{dailyTrend[Math.floor(dailyTrend.length / 2)]?.label}</span>
+                    <span>{dailyTrend[dailyTrend.length - 1]?.label}</span>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: '1rem',
+                    backgroundColor: 'var(--color-bg-darker)',
+                    border: '1px solid var(--color-border)',
+                    borderRadius: 'var(--radius-md)',
+                    fontSize: '0.8125rem',
+                    color: 'var(--color-text-muted)',
+                    textAlign: 'center',
+                  }}
+                >
+                  No delivered shift hours recorded in the last 14 days.
+                </div>
+              )}
             </div>
           </div>
         </Card>
@@ -480,46 +559,126 @@ export const Dashboard: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', maxHeight: '180px', overflowY: 'auto' }}>
-            {branches.map((b) => (
-              <div
-                key={b.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '0.625rem 0.875rem',
-                  backgroundColor: 'var(--color-bg-darker)',
-                  border: '1px solid var(--color-border)',
-                  borderRadius: 'var(--radius-md)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
-                  <Building size={16} color="var(--color-text-muted)" />
-                  <div>
-                    <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--color-text)' }}>
-                      {b.name}
-                    </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                      {b.address || 'Address on file'}
-                    </div>
-                  </div>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <span
+            {branches.length === 0 ? (
+              <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', padding: '0.5rem 0' }}>
+                No active branches assigned.
+              </div>
+            ) : (
+              branches.map((b) => {
+                const guardsCount = Array.isArray(b.on_duty_guards) ? b.on_duty_guards.length : 0;
+                return (
+                  <div
+                    key={b.id}
+                    onClick={() => navigate('/branches')}
                     style={{
-                      fontSize: '0.75rem',
-                      fontWeight: 600,
-                      color: b.on_duty_guards.length > 0 ? 'var(--color-success)' : 'var(--color-text-muted)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0.625rem 0.875rem',
+                      backgroundColor: 'var(--color-bg-darker)',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: 'var(--radius-md)',
+                      cursor: 'pointer',
                     }}
                   >
-                    {b.on_duty_guards.length} {b.on_duty_guards.length === 1 ? 'Guard' : 'Guards'} on site
-                  </span>
-                </div>
-              </div>
-            ))}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
+                      <Building size={16} color="var(--color-text-muted)" />
+                      <div>
+                        <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--color-text)' }}>
+                          {b.name}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                          {b.address || 'Address on file'}
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <span
+                        style={{
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          color: guardsCount > 0 ? 'var(--color-success)' : 'var(--color-text-muted)',
+                        }}
+                      >
+                        {guardsCount} {guardsCount === 1 ? 'Guard' : 'Guards'} on site
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </Card>
       </div>
+
+      {/* Open Exceptions / Active Operational Alerts (when any exist) */}
+      {openExceptions.length > 0 && (
+        <Card style={{ marginBottom: '1.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.875rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <AlertTriangle size={18} color="var(--color-warning)" />
+              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--color-text)' }}>
+                Active Operational Exceptions ({openExceptions.length})
+              </h3>
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
+            {openExceptions.map((ex) => {
+              const dt = new Date(ex.created_at);
+              const isHigh = ex.severity === 'critical' || ex.severity === 'high';
+              return (
+                <div
+                  key={ex.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    justifyContent: 'space-between',
+                    gap: '1rem',
+                    flexWrap: 'wrap',
+                    padding: '0.75rem 1rem',
+                    backgroundColor: 'var(--color-bg-darker)',
+                    border: '1px solid var(--color-border)',
+                    borderLeft: `3px solid ${isHigh ? 'var(--color-danger)' : 'var(--color-warning)'}`,
+                    borderRadius: 'var(--radius-md)',
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: '220px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          padding: '0.125rem 0.5rem',
+                          borderRadius: 'var(--radius-sm)',
+                          fontSize: '0.6875rem',
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                          backgroundColor: isHigh ? 'var(--color-danger-bg)' : 'var(--color-warning-bg)',
+                          color: isHigh ? 'var(--color-danger)' : 'var(--color-warning)',
+                        }}
+                      >
+                        {ex.severity}
+                      </span>
+                      {ex.branch_name && (
+                        <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-text)' }}>
+                          {ex.branch_name}
+                        </span>
+                      )}
+                      <span style={{ fontSize: '0.75rem', color: 'var(--color-text-dim)', textTransform: 'capitalize' }}>
+                        {ex.type.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', lineHeight: 1.4 }}>
+                      {ex.message}
+                    </div>
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--color-text-dim)', whiteSpace: 'nowrap' }}>
+                    {isNaN(dt.getTime()) ? ex.created_at : dt.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       {/* On-Duty Guards Section */}
       <Card padded={false}>

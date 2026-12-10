@@ -35,8 +35,8 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
     );
   }
 
-  // Check saved token from localStorage as required
-  if (!token && !user && !client && !isAuthenticated) {
+  // Require a valid saved access token
+  if (!token && !isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
 
@@ -61,8 +61,8 @@ const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     );
   }
 
-  // If saved token or user exists, navigate directly to Dashboard
-  if (token || user || client || isAuthenticated) {
+  // If saved token exists, navigate directly to Dashboard
+  if (token && (user || client || isAuthenticated)) {
     return <Navigate to="/dashboard" replace />;
   }
 
@@ -75,9 +75,17 @@ export const App: React.FC = () => {
       <AuthProvider>
         <BrowserRouter>
           <Routes>
-            {/* Public Login Route */}
+            {/* Public Login & Reset Password Routes */}
             <Route
               path="/login"
+              element={
+                <PublicRoute>
+                  <Login />
+                </PublicRoute>
+              }
+            />
+            <Route
+              path="/reset-password"
               element={
                 <PublicRoute>
                   <Login />

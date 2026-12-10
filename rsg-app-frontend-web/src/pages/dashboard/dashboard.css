@@ -1,0 +1,1048 @@
+/* ==========================================================================
+   RSG Admin Dashboard — Modern Bento Layout & GPU-Only Animations
+   - Uses ONLY theme.css CSS variables (no hardcoded hex values)
+   - Animates ONLY transform & opacity (+ one-time SVG stroke-dashoffset)
+   - Respects prefers-reduced-motion
+   ========================================================================== */
+
+.dash-root {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 1600px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* ── Shared Surface / Card Base ──────────────────────────────────────────── */
+.dash-card {
+  position: relative;
+  border-radius: 18px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+  overflow: hidden;
+}
+
+[data-theme='light'] .dash-card {
+  box-shadow: var(--shadow-md);
+}
+
+.dash-card-hero {
+  border-radius: 20px;
+  padding: 24px 28px;
+  min-height: 126px;
+}
+
+/* Faint red top accent hairline on hero card (kept subtle & small) */
+.dash-card-hero::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 24px;
+  right: 24px;
+  height: 2px;
+  background: var(--color-primary);
+  opacity: 0.7;
+  border-radius: 0 0 2px 2px;
+  pointer-events: none;
+}
+
+/* ── Entrance Stagger Animation (GPU transform + opacity, runs once) ─────── */
+@keyframes dashEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dash-enter {
+  animation: dashEnter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger, 0) * 40ms);
+}
+
+/* ── Interactive Card Hover / Press (GPU transform only) ─────────────────── */
+.dash-interactive {
+  cursor: pointer;
+  transition:
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    border-color 140ms ease;
+  will-change: transform;
+}
+
+.dash-interactive:hover {
+  transform: translateY(-3px);
+  border-color: var(--color-border-light);
+}
+
+.dash-interactive:active {
+  transform: translateY(-1px) scale(0.99);
+}
+
+.dash-interactive:focus-visible,
+.dash-action-btn:focus-visible,
+.dash-link-btn:focus-visible,
+.dash-ack-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* ── Typography Scale & Tabular Numbers ──────────────────────────────────── */
+.dash-title {
+  font-size: clamp(22px, 2.2vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.18;
+  color: var(--color-text);
+  margin: 0;
+}
+
+.dash-subtitle {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+  margin: 4px 0 0 0;
+}
+
+.dash-section-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  color: var(--color-text);
+  margin: 0;
+}
+
+.dash-section-sub {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+  margin: 2px 0 0 0;
+}
+
+.dash-micro-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  color: var(--color-text-muted);
+}
+
+.dash-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Welcome Hero Layout ─────────────────────────────────────────────────── */
+.dash-hero-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.dash-hero-left {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 260px;
+  flex: 1 1 320px;
+}
+
+.dash-clock-strip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  min-height: 28px;
+}
+
+.dash-clock-date {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.dash-clock-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 86px;
+  padding: 3px 10px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-darker);
+  border: 1px solid var(--color-border);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.dash-clock-utc {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 82px;
+}
+
+.dash-hero-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Weather Pill (fixed min dimensions to prevent CLS) */
+.dash-weather-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  min-width: 178px;
+  min-height: 58px;
+  border-radius: 14px;
+  background-color: var(--color-bg-darker);
+  border: 1px solid var(--color-border);
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.dash-weather-icon-tile {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dash-weather-temp {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.dash-weather-desc {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.dash-weather-city {
+  font-size: 11px;
+  color: var(--color-text-dim);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Quick Action Buttons */
+.dash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dash-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg-darker);
+  color: var(--color-text);
+  transition:
+    transform 90ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease;
+  white-space: nowrap;
+}
+
+.dash-action-btn:hover {
+  background-color: var(--color-surface-hover);
+  border-color: var(--color-border-light);
+  transform: translateY(-1px);
+}
+
+.dash-action-btn:active {
+  transform: scale(0.97);
+}
+
+.dash-action-btn-primary {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-text-on-primary);
+}
+
+.dash-action-btn-primary:hover {
+  background-color: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+}
+
+.dash-action-btn-icon {
+  width: 36px;
+  padding: 0;
+  color: var(--color-text-muted);
+}
+
+.dash-action-btn-icon:hover {
+  color: var(--color-text);
+}
+
+@keyframes dashSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.dash-spin {
+  animation: dashSpin 0.8s linear infinite;
+}
+
+/* ── 5 Stat Cards Bento Row ──────────────────────────────────────────────── */
+.dash-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 1280px) {
+  .dash-stats-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .dash-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .dash-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dash-stat-card {
+  padding: 18px 20px;
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dash-stat-card-alert {
+  border-color: var(--color-primary-border);
+}
+
+.dash-stat-card-alert::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 16px;
+  bottom: 16px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background-color: var(--color-primary);
+}
+
+.dash-stat-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dash-stat-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dash-stat-mid {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dash-stat-value {
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-sparkline {
+  width: 74px;
+  height: 28px;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+@keyframes dashDrawStroke {
+  from {
+    stroke-dashoffset: var(--dash-len, 120);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.dash-spark-path {
+  stroke-dasharray: var(--dash-len, 120);
+  stroke-dashoffset: 0;
+  animation: dashDrawStroke 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dash-stat-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Plugin Badge Slot Wrapper ───────────────────────────────────────────── */
+.dash-plugin-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dash-plugin-slot .pr-dash-badge-card {
+  border-radius: 16px;
+  font-variant-numeric: tabular-nums;
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms ease;
+}
+
+.dash-plugin-slot .pr-dash-badge-card:hover {
+  transform: translateY(-2px);
+}
+
+/* ── Main Operations Bento Grid (Roster + Alerts) ────────────────────────── */
+.dash-ops-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: stretch;
+}
+
+@media (max-width: 1100px) {
+  .dash-ops-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dash-panel {
+  padding: 20px 22px;
+  min-height: 492px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dash-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dash-panel-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dash-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform 90ms ease, background-color 120ms ease, color 120ms ease;
+  white-space: nowrap;
+}
+
+.dash-link-btn:hover {
+  background-color: var(--color-bg-darker);
+  color: var(--color-text);
+}
+
+.dash-link-btn:active {
+  transform: scale(0.97);
+}
+
+/* Pulsing Live & Critical Dots (GPU transform + opacity only) */
+@keyframes dashPulseRing {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+.dash-live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-success-bg);
+  color: var(--color-success);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-dot-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+}
+
+.dash-dot-ping {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  animation: dashPulseRing 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.dash-dot-core {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: block;
+}
+
+/* ── Roster Rows & Virtual List ──────────────────────────────────────────── */
+.dash-roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dash-roster-virtual {
+  position: relative;
+  height: 372px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.dash-roster-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: var(--color-bg-darker);
+  border: 1px solid var(--color-border);
+  min-height: 58px;
+  transition: transform 110ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.dash-roster-row:hover {
+  border-color: var(--color-border-light);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 680px) {
+  .dash-roster-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 6px;
+  }
+}
+
+.dash-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background-color: var(--color-primary-muted);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-weight: 700;
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-transform: uppercase;
+}
+
+.dash-avatar img {
+  width: 38px;
+  height: 38px;
+  object-fit: cover;
+  display: block;
+}
+
+.dash-officer-cell {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.dash-officer-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-officer-meta {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-branch-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  min-width: 0;
+}
+
+.dash-branch-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-duration-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dash-roster-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+/* ── Alerts Queue Items ──────────────────────────────────────────────────── */
+.dash-alerts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dash-alert-item {
+  position: relative;
+  padding: 12px 14px 12px 16px;
+  border-radius: 12px;
+  background-color: var(--color-bg-darker);
+  border: 1px solid var(--color-border);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  transition: transform 110ms ease, border-color 140ms ease;
+}
+
+.dash-alert-item:hover {
+  transform: translateY(-1px);
+  border-color: var(--color-border-light);
+}
+
+.dash-alert-edge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  border-radius: 12px 0 0 12px;
+}
+
+.dash-alert-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.dash-alert-type {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text);
+  letter-spacing: 0.02em;
+}
+
+.dash-alert-branch {
+  font-size: 11.5px;
+  color: var(--color-text-dim);
+}
+
+.dash-alert-msg {
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+  line-height: 1.42;
+}
+
+.dash-ack-btn {
+  padding: 5px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 90ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.dash-ack-btn:hover:not(:disabled) {
+  background-color: var(--color-surface-hover);
+  border-color: var(--color-border-light);
+}
+
+.dash-ack-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.dash-ack-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ── Charts Bento Row (Lazy-Loaded, Reserved Height for Zero CLS) ────────── */
+.dash-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+@media (max-width: 960px) {
+  .dash-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dash-chart-card {
+  padding: 22px 24px;
+  min-height: 274px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dash-bars-stage {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  height: 164px;
+  padding-top: 26px;
+}
+
+.dash-bar-col {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  cursor: default;
+}
+
+.dash-bar-track {
+  width: 100%;
+  max-width: 34px;
+  height: 104px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background-color: var(--color-bg-darker);
+  border-radius: 8px;
+  padding: 3px;
+}
+
+@keyframes dashBarGrow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.dash-bar-fill {
+  width: 100%;
+  border-radius: 6px;
+  transform-origin: bottom;
+  animation: dashBarGrow 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--bar-idx, 0) * 35ms);
+  transition: opacity 100ms ease;
+}
+
+.dash-bar-col:hover .dash-bar-fill {
+  opacity: 0.86;
+}
+
+/* Instant Tooltip */
+.dash-tooltip {
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-100%);
+  padding: 5px 9px;
+  border-radius: 8px;
+  background-color: var(--color-bg-darker);
+  border: 1px solid var(--color-border-light);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 15;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Donut Ring Chart */
+.dash-donut-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 24px;
+  min-height: 164px;
+  flex-wrap: wrap;
+}
+
+.dash-donut-svg-box {
+  position: relative;
+  width: 124px;
+  height: 124px;
+  flex-shrink: 0;
+}
+
+@keyframes dashRingDraw {
+  from {
+    stroke-dashoffset: var(--ring-circ, 289);
+  }
+  to {
+    stroke-dashoffset: var(--ring-target, 0);
+  }
+}
+
+.dash-ring-arc {
+  animation: dashRingDraw 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dash-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.dash-donut-pct {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--color-text);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-donut-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 160px;
+}
+
+.dash-legend-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-legend-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dash-legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* ── Friendly Empty State ────────────────────────────────────────────────── */
+.dash-empty {
+  flex: 1;
+  min-height: 164px;
+  padding: 28px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.dash-empty-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background-color: var(--color-bg-darker);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dash-empty-text {
+  font-size: 13px;
+  color: var(--color-text-muted);
+  margin: 0;
+}
+
+/* ── GPU Shimmer Skeleton (transform-only, zero background-position paint) ─ */
+@keyframes dashShimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.dash-skel {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--color-bg-darker);
+  border-radius: var(--radius-md);
+}
+
+.dash-skel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--color-primary-muted) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: dashShimmer 1.4s ease-in-out infinite;
+}
+
+/* ── Reduced Motion Support ──────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .dash-enter {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .dash-interactive:hover,
+  .dash-interactive:active,
+  .dash-action-btn:hover,
+  .dash-action-btn:active,
+  .dash-roster-row:hover,
+  .dash-alert-item:hover,
+  .dash-plugin-slot .pr-dash-badge-card:hover {
+    transform: none;
+  }
+  .dash-dot-ping,
+  .dash-spin,
+  .dash-skel::after,
+  .dash-bar-fill,
+  .dash-ring-arc,
+  .dash-spark-path {
+    animation: none;
+  }
+  .dash-card {
+    transition: none;
+  }
+}

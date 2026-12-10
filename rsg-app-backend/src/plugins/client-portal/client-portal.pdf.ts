@@ -178,26 +178,26 @@ export async function generateClientIncidentPdf(incident: ClientApprovedIncident
 
       drawField('Incident Title:', incident.title);
       drawField('Category:', incident.category_name);
-      drawField('Severity Level:', incident.severity.toUpperCase());
+      drawField('Severity Level:', (incident.severity || 'medium').toUpperCase());
       drawField('Branch / Site:', incident.branch_name);
       drawField('Specific Location:', incident.location_name);
       drawField('Time of Event (UTC):', incident.time_of_event);
       drawField('Reporting Officer:', incident.guard_name);
-      drawField('Approval Status:', 'APPROVED');
-      drawField('Approved By:', incident.approved_by_name || 'Operations Management');
-      drawField('Approved Date (UTC):', incident.approved_at || 'Verified');
+      drawField('Status:', (incident.status || 'approved').toUpperCase());
+      drawField('Approved By:', incident.approved_by_name || (incident.status === 'approved' ? 'Operations Management' : 'Pending Review'));
+      drawField('Approved Date (UTC):', incident.approved_at || (incident.status === 'approved' ? 'Verified' : 'Pending'));
 
       y += 10;
       doc.fillColor('#333333').fontSize(11).text('Incident Description', 40, y);
       doc.strokeColor('#e2e8f0').lineWidth(0.5).moveTo(40, y + 14).lineTo(555, y + 14).stroke();
       y += 20;
-      doc.fontSize(9).fillColor('#2d3748').text(incident.description, 40, y, { width: 515 });
+      doc.fontSize(9).fillColor('#2d3748').text(incident.description || 'N/A', 40, y, { width: 515 });
       y = doc.y + 15;
 
       doc.fillColor('#333333').fontSize(11).text('Immediate Actions Taken', 40, y);
       doc.strokeColor('#e2e8f0').lineWidth(0.5).moveTo(40, y + 14).lineTo(555, y + 14).stroke();
       y += 20;
-      doc.fontSize(9).fillColor('#2d3748').text(incident.actions_taken, 40, y, { width: 515 });
+      doc.fontSize(9).fillColor('#2d3748').text(incident.actions_taken || 'N/A', 40, y, { width: 515 });
       y = doc.y + 15;
 
       if (incident.witnesses) {

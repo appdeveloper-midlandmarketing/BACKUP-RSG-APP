@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Shield, Mail, Lock, ArrowRight, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Shield, Mail, Lock, ArrowRight, CheckCircle2, KeyRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { clientApi } from '../api/client';
 import { Button } from '../components/common/Button';
@@ -11,6 +11,7 @@ import { ErrorBanner } from '../components/common/ErrorBanner';
 export const Login: React.FC = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -23,6 +24,23 @@ export const Login: React.FC = () => {
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotSuccess, setForgotSuccess] = useState<string | null>(null);
   const [forgotError, setForgotError] = useState<string | null>(null);
+
+  // Reset password state (triggered via /reset-password?token=...)
+  const [isResetModalOpen, setIsResetModalOpen] = useState(false);
+  const [resetToken, setResetToken] = useState('');
+  const [resetPasswordVal, setResetPasswordVal] = useState('');
+  const [resetConfirmVal, setResetConfirmVal] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetSuccess, setResetSuccess] = useState<string | null>(null);
+  const [resetError, setResetError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const tokenParam = searchParams.get('token');
+    if (tokenParam) {
+      setResetToken(tokenParam);
+      setIsResetModalOpen(true);
+    }
+  }, [searchParams]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,6 +91,38 @@ export const Login: React.FC = () => {
       setForgotError(err.message || 'Unable to process reset request at this time.');
     } finally {
       setForgotLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError(null);
+    setResetSuccess(null);
+
+    if (!resetToken.trim()) {
+      setResetError('Reset token is required.');
+      return;
+    }
+    if (resetPasswordVal.length < 6) {
+      setResetError('New password must be at least 6 characters.');
+      return;
+    }
+    if (resetPasswordVal !== resetConfirmVal) {
+      setResetError('Passwords do not match.');
+      return;
+    }
+
+    setResetLoading(true);
+    try {
+      const res = await clientApi.resetPassword(resetToken.trim(), resetPasswordVal);
+      setResetSuccess(res.message || 'Password has been reset successfully. You may now sign in.');
+      setResetPasswordVal('');
+      setResetConfirmVal('');
+      setSearchParams({}, { replace: true });
+    } catch (err: any) {
+      setResetError(err.message || 'Invalid or expired reset token.');
+    } finally {
+      setResetLoading(false);
     }
   };
 
@@ -305,6 +355,98 @@ export const Login: React.FC = () => {
               </Button>
               <Button type="submit" variant="primary" loading={forgotLoading}>
                 Send Reset Link
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Complete Password Reset Modal */}
+      <Modal
+        isOpen={isResetModalOpen}
+        onClose={() => setIsResetModalOpen(false)}
+        title="Set New Client Password"
+      >
+        {resetSuccess ? (
+          <div style={{ textAlign: 'center', padding: '1rem 0' }}>
+            <CheckCircle2
+              size={48}
+              color="var(--color-success)"
+              style={{ marginBottom: '1rem' }}
+            />
+            <h4 style={{ margin: '0 0 0.5rem 0', color: 'var(--color-text)' }}>
+              Password Updated
+            </h4>
+            <p style={{ color: 'var(--color-text-muted)', fontSize: '0.875rem' }}>
+              {resetSuccess}
+            </p>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setIsResetModalOpen(false);
+                navigate('/login', { replace: true });
+              }}
+              style={{ marginTop: '1.25rem' }}
+            >
+              Return to Sign In
+            </Button>
+          </div>
+        ) : (
+          <form onSubmit={handleResetPassword}>
+            {resetError && (
+              <ErrorBanner
+                message={resetError}
+                type="error"
+                onDismiss={() => setResetError(null)}
+              />
+            )}
+
+            <Input
+              label="Reset Token"
+              value={resetToken}
+              onChange={(e) => setResetToken(e.target.value)}
+              placeholder="Paste reset token"
+              icon={<KeyRound size={16} />}
+              required
+            />
+
+            <Input
+              label="New Password"
+              type="password"
+              value={resetPasswordVal}
+              onChange={(e) => setResetPasswordVal(e.target.value)}
+              placeholder="Minimum 6 characters"
+              icon={<Lock size={16} />}
+              required
+            />
+
+            <Input
+              label="Confirm New Password"
+              type="password"
+              value={resetConfirmVal}
+              onChange={(e) => setResetConfirmVal(e.target.value)}
+              placeholder="Re-enter new password"
+              icon={<Lock size={16} />}
+              required
+            />
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '0.75rem',
+                marginTop: '1.5rem',
+              }}
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setIsResetModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" loading={resetLoading}>
+                Reset Password
               </Button>
             </div>
           </form>

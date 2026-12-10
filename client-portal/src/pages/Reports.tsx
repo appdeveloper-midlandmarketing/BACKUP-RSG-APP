@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, Download, Calendar, History, FileSpreadsheet } from 'lucide-react';
+import { FileText, Calendar, History, FileSpreadsheet, RefreshCw } from 'lucide-react';
 import { clientApi } from '../api/client';
 import { ClientAccessLogItem } from '../types';
 import { Card } from '../components/common/Card';
@@ -20,23 +20,52 @@ export const Reports: React.FC = () => {
   const [loadingLogs, setLoadingLogs] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Generate options for last 12 months
+  // Generate options for last 12 months (anchor on day 1 to avoid 29th-31st month-rollover bug)
   const monthOptions = Array.from({ length: 12 }).map((_, i) => {
-    const d = new Date();
-    d.setMonth(d.getMonth() - i);
+    const now = new Date();
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     const value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     const label = d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
     return { value, label };
   });
 
+  const formatActionLabel = (action: string) => {
+    switch ((action || '').toUpperCase()) {
+      case 'LOGIN':
+        return 'Portal Sign-In';
+      case 'REPORT_DOWNLOAD_PDF':
+        return 'Monthly PDF Report';
+      case 'REPORT_DOWNLOAD_EXCEL':
+        return 'Monthly Excel Report';
+      case 'INCIDENT_PDF_DOWNLOAD':
+        return 'Incident PDF Report';
+      default:
+        return (action || 'Activity').replace(/_/g, ' ');
+    }
+  };
+
+  const formatDetails = (details: any) => {
+    if (!details) return '—';
+    if (typeof details === 'string') return details;
+    if (typeof details === 'object') {
+      const parts: string[] = [];
+      if (details.period) parts.push(`Period: ${details.period}`);
+      if (details.incidentNumber) parts.push(`Incident: #${details.incidentNumber}`);
+      if (details.email) parts.push(`Account: ${details.email}`);
+      if (details.method) parts.push(`Method: ${details.method}`);
+      if (parts.length > 0) return parts.join(' • ');
+      return JSON.stringify(details);
+    }
+    return String(details);
+  };
+
   const loadLogs = async () => {
     setLoadingLogs(true);
     try {
       const res = await clientApi.getAccessLogs();
-      const logs = (res || []).filter((l: any) => l.action.includes('report') || l.action.includes('login'));
-      setAccessLogs(logs);
+      setAccessLogs(Array.isArray(res) ? res : []);
     } catch (err: any) {
-      console.error('Could not load access history', err);
+      setError((prev) => prev || err.message || 'Could not load portal activity history.');
     } finally {
       setLoadingLogs(false);
     }
@@ -98,7 +127,7 @@ export const Reports: React.FC = () => {
             color: 'var(--color-text)',
           }}
         >
-          {item.action}
+          {formatActionLabel(item.action)}
         </span>
       ),
     },
@@ -116,8 +145,7 @@ export const Reports: React.FC = () => {
       header: 'Details',
       render: (item) => {
         if (!item.details) return <span style={{ color: 'var(--color-text-dim)' }}>—</span>;
-        const text = typeof item.details === 'object' ? JSON.stringify(item.details) : String(item.details);
-        return <span style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)' }}>{text}</span>;
+        return <span style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)' }}>{formatDetails(item.details)}</span>;
       },
     },
   ];
@@ -209,13 +237,25 @@ export const Reports: React.FC = () => {
             padding: '1.25rem 1.25rem 0.75rem 1.25rem',
             display: 'flex',
             alignItems: 'center',
+            justifyContent: 'space-between',
             gap: '0.5rem',
           }}
         >
-          <History size={18} color="var(--color-text-muted)" />
-          <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--color-text)' }}>
-            Portal Activity & Report Access History
-          </h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <History size={18} color="var(--color-text-muted)" />
+            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--color-text)' }}>
+              Portal Activity & Report Access History
+            </h3>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={loadLogs}
+            loading={loadingLogs}
+            icon={<RefreshCw size={14} className={loadingLogs ? 'spin' : ''} />}
+          >
+            Refresh
+          </Button>
         </div>
 
         <Table

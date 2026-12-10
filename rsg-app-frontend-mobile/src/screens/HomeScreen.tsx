@@ -1296,7 +1296,25 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       time: string;
       status: string;
       isRed: boolean;
+      icon: 'login' | 'check-circle-outline' | 'timer-sand' | 'silverware-fork-knife';
+      breakDetail?: string;
     }> = [];
+
+    if (isClockedIn && (isOnBreak || totalBreakSeconds > 0)) {
+      const breakStartLabel =
+        isOnBreak && breakStartMs !== null
+          ? `Started ${formatTime12(new Date(breakStartMs).toISOString())}`
+          : activeShift?.name || branch?.name || 'Active Duty';
+      items.push({
+        id: 'live-break',
+        title: 'Break Time',
+        subtitle: breakStartLabel,
+        time: formatTimer(totalBreakSeconds),
+        status: isOnBreak ? 'On Break' : 'Recorded',
+        isRed: isOnBreak,
+        icon: isOnBreak ? 'timer-sand' : 'silverware-fork-knife',
+      });
+    }
 
     if (isClockedIn && checkInTimestamp) {
       items.push({
@@ -1306,11 +1324,16 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         time: formatTime12(checkInTimestamp),
         status: isAttendancePending ? 'Pending' : 'On Duty',
         isRed: true,
+        icon: 'login',
       });
     }
 
     for (const rec of attendanceHistory.slice(0, activityLimit + 1)) {
       if (isClockedIn && rec.id === currentAttendance?.id) continue;
+      const recBreakSeconds =
+        typeof rec.break_seconds === 'number'
+          ? rec.break_seconds
+          : (rec.break_minutes ?? rec.lunch_deducted_minutes ?? rec.lunch_deduction ?? 0) * 60;
       items.push({
         id: rec.id,
         title: rec.check_out_at ? 'Shift Completed' : 'Check In',
@@ -1318,6 +1341,8 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         time: formatTime12(rec.check_out_at || rec.check_in_at || rec.device_time),
         status: rec.status.replace('_', ' '),
         isRed: rec.status === 'late' || rec.status === 'absent',
+        icon: rec.check_out_at ? 'check-circle-outline' : 'login',
+        breakDetail: `Break: ${formatTimer(recBreakSeconds)}`,
       });
     }
 
@@ -1325,6 +1350,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   }, [
     isUnfolded,
     isClockedIn,
+    isOnBreak,
+    totalBreakSeconds,
+    breakStartMs,
     checkInTimestamp,
     activeShift?.name,
     branch?.name,
@@ -1808,7 +1836,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                     <View style={styles.activityRow}>
                       <View style={act.isRed ? styles.activityIconRed : styles.activityIconInk}>
                         <MaterialCommunityIcons
-                          name={act.title === 'Check In' ? 'login' : 'check-circle-outline'}
+                          name={act.icon}
                           size={18}
                           color={act.isRed ? theme.colors.primary : theme.colors.ink}
                         />
@@ -1818,6 +1846,18 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                         <Text style={styles.activitySub} numberOfLines={1}>
                           {act.subtitle}
                         </Text>
+                        {act.breakDetail ? (
+                          <View style={styles.activityBreakRow}>
+                            <MaterialCommunityIcons
+                              name="silverware-fork-knife"
+                              size={12}
+                              color={theme.colors.textDim}
+                            />
+                            <Text style={styles.activityBreakText} numberOfLines={1}>
+                              {act.breakDetail}
+                            </Text>
+                          </View>
+                        ) : null}
                       </View>
                       <View style={styles.activityRight}>
                         <Text style={styles.activityTime}>{act.time}</Text>
@@ -2462,6 +2502,17 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.fontSizes.xs,
     color: theme.colors.textMuted,
     marginTop: 2,
+  },
+  activityBreakRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 3,
+  },
+  activityBreakText: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textDim,
+    fontWeight: '600',
   },
   activityRight: {
     alignItems: 'flex-end',

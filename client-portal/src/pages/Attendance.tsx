@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarCheck, Filter, Download, Clock } from 'lucide-react';
+import { Filter, RefreshCw } from 'lucide-react';
 import { clientApi } from '../api/client';
 import { ClientAttendanceItem, ClientBranchItem } from '../types';
 import { Card } from '../components/common/Card';
@@ -9,25 +9,38 @@ import { Table, Column } from '../components/common/Table';
 import { Skeleton } from '../components/common/Skeleton';
 import { ErrorBanner } from '../components/common/ErrorBanner';
 
+const toLocalDateStr = (d: Date): string => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const getDefaultStartDate = (daysAgo = 7): string => {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  return toLocalDateStr(d);
+};
+
 export const Attendance: React.FC = () => {
   const [attendance, setAttendance] = useState<ClientAttendanceItem[]>([]);
   const [branches, setBranches] = useState<ClientBranchItem[]>([]);
+  const [totalHoursFromApi, setTotalHoursFromApi] = useState<number | null>(null);
+  const [pendingApprovalHours, setPendingApprovalHours] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Filters
   const [filters] = useSearchParams();
   const [branchFilter, setBranchFilter] = useState<string>(filters.get('branch_id') ?? '');
-  const [startDate, setStartDate] = useState<string>(() => {
-    if (filters.has('start_date')) return filters.get('start_date') ?? '';
-    const d = new Date();
-    d.setDate(d.getDate() - 7);
-    return d.toISOString().split('T')[0];
-  });
-  const [endDate, setEndDate] = useState<string>(() => {
-    if (filters.has('end_date')) return filters.get('end_date') ?? '';
-    return new Date().toISOString().split('T')[0];
-  });
+  const [startDate, setStartDate] = useState<string>(() =>
+    filters.has('start_date') ? filters.get('start_date') ?? '' : getDefaultStartDate(7)
+  );
+  const [endDate, setEndDate] = useState<string>(() =>
+    filters.has('end_date') ? filters.get('end_date') ?? '' : toLocalDateStr(new Date())
+  );
+
   useEffect(() => {
     if (filters.has('branch_id') || filters.has('start_date') || filters.has('end_date')) {
       setBranchFilter(filters.get('branch_id') ?? '');
@@ -36,33 +49,105 @@ export const Attendance: React.FC = () => {
     }
   }, [filters]);
 
-  const loadData = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [attRes, branchRes] = await Promise.all([
-        clientApi.getAttendance({
+  // Load branches once on mount
+  useEffect(() => {
+    clientApi
+      .getBranches()
+      .then((res) => setBranches(res || []))
+      .catch(() => {
+        // Non-blocking; attendance query will surface auth/network errors
+      });
+  }, []);
+
+  const loadData = useCallback(
+    async (isManualRefresh = false) => {
+      if (isManualRefresh) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        const attRes = await clientApi.getAttendance({
           branch_id: branchFilter || undefined,
           start_date: startDate || undefined,
           end_date: endDate || undefined,
-        }),
-        clientApi.getBranches(),
-      ]);
-      setAttendance(attRes.items || []);
-      setBranches(branchRes || []);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load attendance logs.');
-    } finally {
-      setLoading(false);
-    }
-  };
+        });
+        setAttendance(attRes?.items || []);
+        setTotalHoursFromApi(typeof attRes?.total_hours === 'number' ? attRes.total_hours : null);
+        setPendingApprovalHours(Number(attRes?.pending_approval_hours || 0));
+      } catch (err: any) {
+        setError(err.message || 'Failed to load attendance logs.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [branchFilter, startDate, endDate]
+  );
 
   useEffect(() => {
     loadData();
-  }, [branchFilter, startDate, endDate]);
+  }, [loadData]);
 
-  const totalDeliveredHours = attendance.reduce((sum, item) => sum + (Number(item.total_hours) || 0), 0);
+  const totalDeliveredHours =
+    totalHoursFromApi !== null
+      ? totalHoursFromApi
+      : attendance.reduce((sum, item) => sum + (Number(item.total_hours) || 0), 0);
   const completedShifts = attendance.filter((a) => a.clock_out_time !== null).length;
+  const activeShifts = attendance.filter(
+    (a) => a.clock_out_time === null && Boolean(a.clock_in_time)
+  ).length;
+
+  const formatDateTime = (value: string | null | undefined, fallbackDate?: string) => {
+    if (!value) {
+      return fallbackDate ? (
+        <span style={{ color: 'var(--color-text-muted)' }}>{fallbackDate}</span>
+      ) : (
+        <span style={{ color: 'var(--color-text-dim)' }}>—</span>
+      );
+    }
+    const d = new Date(value);
+    return (
+      <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+        {isNaN(d.getTime()) ? value : d.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+      </span>
+    );
+  };
+
+  const getStatusStyle = (status: string, hasClockOut: boolean, hasClockIn: boolean) => {
+    const s = (status || '').toLowerCase();
+    if (s === 'absent') {
+      return {
+        bg: 'var(--color-danger-bg)',
+        color: 'var(--color-danger)',
+        label: 'Absent',
+      };
+    }
+    if (s === 'late' || s === 'half_day') {
+      return {
+        bg: 'var(--color-warning-bg)',
+        color: 'var(--color-warning)',
+        label: s === 'half_day' ? 'Half Day' : 'Late',
+      };
+    }
+    if (s === 'checked_in' || (hasClockIn && !hasClockOut)) {
+      return {
+        bg: 'var(--color-info-bg)',
+        color: 'var(--color-info)',
+        label: 'On Duty',
+      };
+    }
+    if (s === 'present' || s === 'approved' || s === 'locked') {
+      return {
+        bg: 'var(--color-success-bg)',
+        color: 'var(--color-success)',
+        label: s.charAt(0).toUpperCase() + s.slice(1),
+      };
+    }
+    return {
+      bg: 'var(--color-bg-darker)',
+      color: 'var(--color-text-muted)',
+      label: status || 'Recorded',
+    };
+  };
 
   const columns: Column<ClientAttendanceItem>[] = [
     {
@@ -95,20 +180,16 @@ export const Attendance: React.FC = () => {
     {
       key: 'clock_in_time',
       header: 'Clock In',
-      render: (item) => {
-        const d = new Date(item.clock_in_time);
-        return (
-          <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-            {isNaN(d.getTime()) ? item.clock_in_time : d.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
-          </span>
-        );
-      },
+      render: (item) => formatDateTime(item.clock_in_time, item.work_date),
     },
     {
       key: 'clock_out_time',
       header: 'Clock Out',
       render: (item) => {
         if (!item.clock_out_time) {
+          if (!item.clock_in_time || item.status === 'absent') {
+            return <span style={{ color: 'var(--color-text-dim)' }}>—</span>;
+          }
           return (
             <span
               style={{
@@ -125,12 +206,7 @@ export const Attendance: React.FC = () => {
             </span>
           );
         }
-        const d = new Date(item.clock_out_time);
-        return (
-          <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-            {isNaN(d.getTime()) ? item.clock_out_time : d.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
-          </span>
-        );
+        return formatDateTime(item.clock_out_time);
       },
     },
     {
@@ -146,7 +222,7 @@ export const Attendance: React.FC = () => {
       key: 'status',
       header: 'Status',
       render: (item) => {
-        const isPresent = item.status === 'present' || !item.clock_out_time;
+        const badge = getStatusStyle(item.status, Boolean(item.clock_out_time), Boolean(item.clock_in_time));
         return (
           <span
             style={{
@@ -154,13 +230,12 @@ export const Attendance: React.FC = () => {
               borderRadius: 'var(--radius-sm)',
               fontSize: '0.75rem',
               fontWeight: 600,
-              textTransform: 'capitalize',
-              backgroundColor: isPresent ? 'var(--color-success-bg)' : 'var(--color-bg-darker)',
-              color: isPresent ? 'var(--color-success)' : 'var(--color-text-muted)',
+              backgroundColor: badge.bg,
+              color: badge.color,
               border: '1px solid var(--color-border)',
             }}
           >
-            {item.status}
+            {badge.label}
           </span>
         );
       },
@@ -169,20 +244,41 @@ export const Attendance: React.FC = () => {
 
   return (
     <div>
-      <div style={{ marginBottom: '1.5rem' }}>
-        <h1
-          style={{
-            fontSize: '1.625rem',
-            fontWeight: 800,
-            color: 'var(--color-text)',
-            margin: '0 0 0.25rem 0',
-          }}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '1rem',
+          marginBottom: '1.5rem',
+        }}
+      >
+        <div>
+          <h1
+            style={{
+              fontSize: '1.625rem',
+              fontWeight: 800,
+              color: 'var(--color-text)',
+              margin: '0 0 0.25rem 0',
+            }}
+          >
+            Attendance Summary
+          </h1>
+          <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>
+            Review delivered guard shifts and hours across your specified date range.
+          </p>
+        </div>
+
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => loadData(true)}
+          loading={refreshing}
+          icon={<RefreshCw size={15} className={refreshing ? 'spin' : ''} />}
         >
-          Attendance Summary
-        </h1>
-        <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>
-          Review delivered guard shifts and hours across your specified date range.
-        </p>
+          Refresh
+        </Button>
       </div>
 
       {error && <ErrorBanner message={error} type="error" onDismiss={() => setError(null)} />}
@@ -191,7 +287,7 @@ export const Attendance: React.FC = () => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
           gap: '1rem',
           marginBottom: '1.5rem',
         }}
@@ -201,7 +297,8 @@ export const Attendance: React.FC = () => {
             TOTAL HOURS IN RANGE
           </div>
           <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-text)', marginTop: '0.5rem' }}>
-            {totalDeliveredHours.toFixed(1)} <span style={{ fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>hrs</span>
+            {totalDeliveredHours.toFixed(2)}{' '}
+            <span style={{ fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>hrs</span>
           </div>
         </Card>
 
@@ -216,12 +313,33 @@ export const Attendance: React.FC = () => {
 
         <Card>
           <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', fontWeight: 600 }}>
+            ACTIVE ON DUTY
+          </div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: activeShifts > 0 ? 'var(--color-success)' : 'var(--color-text)', marginTop: '0.5rem' }}>
+            {activeShifts}
+          </div>
+        </Card>
+
+        <Card>
+          <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', fontWeight: 600 }}>
             TOTAL SHIFT RECORDS
           </div>
           <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-text)', marginTop: '0.5rem' }}>
             {attendance.length}
           </div>
         </Card>
+
+        {pendingApprovalHours > 0 && (
+          <Card>
+            <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', fontWeight: 600 }}>
+              PENDING APPROVAL
+            </div>
+            <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-warning)', marginTop: '0.5rem' }}>
+              {pendingApprovalHours.toFixed(2)}{' '}
+              <span style={{ fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>hrs</span>
+            </div>
+          </Card>
+        )}
       </div>
 
       {/* Filter Toolbar */}
@@ -231,7 +349,7 @@ export const Attendance: React.FC = () => {
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
-            gap: '1rem',
+            gap: '0.875rem',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--color-text-muted)' }}>
@@ -302,21 +420,40 @@ export const Attendance: React.FC = () => {
             />
           </div>
 
-          {(branchFilter || startDate || endDate) && (
+          {/* Quick date presets */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setStartDate(getDefaultStartDate(7));
+                setEndDate(toLocalDateStr(new Date()));
+              }}
+            >
+              Last 7 Days
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setStartDate(getDefaultStartDate(30));
+                setEndDate(toLocalDateStr(new Date()));
+              }}
+            >
+              Last 30 Days
+            </Button>
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
                 setBranchFilter('');
-                const d = new Date();
-                d.setDate(d.getDate() - 7);
-                setStartDate(d.toISOString().split('T')[0]);
-                setEndDate(new Date().toISOString().split('T')[0]);
+                setStartDate('');
+                setEndDate('');
               }}
             >
-              Reset
+              Show All
             </Button>
-          )}
+          </div>
         </div>
       </Card>
 

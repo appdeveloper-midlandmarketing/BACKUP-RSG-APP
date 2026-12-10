@@ -17,6 +17,8 @@ export interface ClientSession {
   code: string;
   contact_name: string;
   contact_email: string;
+  contact_phone?: string | null;
+  contact_photo?: string | null;
   status: string;
   portal_access: boolean;
 }
@@ -92,6 +94,17 @@ export interface ClientBranchHoursTotal {
   pending_approval_hours: number;
 }
 
+export interface ClientOpenExceptionItem {
+  id: string;
+  branch_id: string | null;
+  branch_name: string | null;
+  type: string;
+  severity: string;
+  status: string;
+  message: string;
+  created_at: string;
+}
+
 export interface ClientDashboardData {
   guards_on_duty_count: number;
   hours_delivered_today: number;
@@ -100,6 +113,8 @@ export interface ClientDashboardData {
   pending_approval_hours_this_month: number;
   patrol_completion_pct: number;
   open_exceptions_count: number;
+  open_exceptions?: ClientOpenExceptionItem[];
+  incidents_this_month_count?: number;
   branches_count: number;
   client_name: string;
   client_code: string;

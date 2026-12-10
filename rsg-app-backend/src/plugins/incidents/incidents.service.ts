@@ -159,14 +159,44 @@ export class IncidentsService {
       throw new AppError('CATEGORY_NOT_FOUND', `Category '${input.category_id}' was not found`, 404);
     }
 
-    // Determine branch
-    let branchId = input.branch_id || user.branch_id;
+    // Determine branch: prefer explicit branch_id, then shift's branch, then user's branch,
+    // then guard's currently active attendance/shift assignment branch, and finally fallback.
+    let branchId = input.branch_id || null;
+    if (!branchId && input.shift_id) {
+      const shiftRow = await prisma.shift.findUnique({
+        where: { id: input.shift_id },
+        select: { branch_id: true },
+      });
+      branchId = shiftRow?.branch_id || null;
+    }
+    if (!branchId && user.branch_id) {
+      branchId = user.branch_id;
+    }
+    if (!branchId) {
+      const activeAtt = await prisma.attendance.findFirst({
+        where: { user_id: user.id, check_out_at: null, shift_id: { not: null } },
+        orderBy: { check_in_at: 'desc' },
+        select: { shift: { select: { branch_id: true } } },
+      });
+      branchId = activeAtt?.shift?.branch_id || null;
+    }
+    if (!branchId) {
+      const latestAssignment = await prisma.shiftAssignment.findFirst({
+        where: {
+          user_id: user.id,
+          shift: { is_active: true, deleted_at: null },
+        },
+        orderBy: { start_date: 'desc' },
+        select: { shift: { select: { branch_id: true } } },
+      });
+      branchId = latestAssignment?.shift?.branch_id || null;
+    }
     if (!branchId) {
       const firstBranch = await prisma.branch.findFirst({
-        where: { is_active: true },
+        where: { is_active: true, deleted_at: null },
         select: { id: true },
       });
-      branchId = firstBranch?.id;
+      branchId = firstBranch?.id || null;
     }
     if (!branchId) {
       throw new AppError('BRANCH_REQUIRED', 'Branch assignment is required to log an incident', 400);

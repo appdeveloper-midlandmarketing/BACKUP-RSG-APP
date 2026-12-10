@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,8 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../services/api';
+import { offlineDb } from '../services/database';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { theme } from '../theme';
 import { SplashScreen } from '../screens/SplashScreen';
@@ -252,14 +254,50 @@ const renderNavIcon = (routeName: string, isFocused: boolean, color: string) => 
   }
 };
 
+const isActiveAttendanceRecord = (att: any): boolean =>
+  Boolean(att && (att.status === 'checked_in' || att.status === 'in_progress') && !att.check_out_at);
+
 const CustomTabBar: React.FC<BottomTabBarProps> = ({
   state,
   descriptors,
   navigation,
   insets,
 }) => {
+  const { user } = useAuth();
   const [sosModalVisible, setSosModalVisible] = useState(false);
+  const [activeAttendance, setActiveAttendance] = useState<any | null>(null);
+  const isCheckedIn = isActiveAttendanceRecord(activeAttendance);
   const { isUnfolded, tabBarMaxWidth } = useResponsiveLayout();
+
+  useEffect(() => {
+    let mounted = true;
+
+    const applyAttendance = (att: any) => {
+      if (!mounted) return;
+      if (isActiveAttendanceRecord(att)) {
+        setActiveAttendance(att);
+      } else {
+        setActiveAttendance(null);
+        setSosModalVisible(false);
+      }
+    };
+
+    const unsubscribe = offlineDb.subscribeCache('active_attendance', applyAttendance);
+
+    // Sync initial check-in status from server (with offline cache fallback)
+    api
+      .getCurrentAttendance()
+      .then((att) => applyAttendance(att))
+      .catch(async () => {
+        const cached = await offlineDb.getCache<any>('active_attendance');
+        applyAttendance(cached);
+      });
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [user?.id]);
 
   const handlePress = (route: (typeof state.routes)[number], isFocused: boolean) => {
     const event = navigation.emit({
@@ -367,15 +405,21 @@ const CustomTabBar: React.FC<BottomTabBarProps> = ({
           {state.routes.slice(2).map((route, idx) => renderTabItem(route, idx + 2))}
         </View>
 
-        {/* Center Raised Glowing Red SOS Action Button */}
+        {/* Center Raised Red SOS Action Button (dimmed & disabled until check-in) */}
         <View pointerEvents="box-none" style={styles.floatingButtonOverlay}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Emergency SOS Panic"
-            onPress={() => setSosModalVisible(true)}
+            accessibilityState={{ disabled: !isCheckedIn }}
+            disabled={!isCheckedIn}
+            onPress={() => {
+              if (!isCheckedIn) return;
+              setSosModalVisible(true);
+            }}
             style={({ pressed }) => [
               styles.floatingSosButton,
-              pressed && styles.floatingSosButtonPressed,
+              !isCheckedIn && styles.floatingSosButtonDisabled,
+              isCheckedIn && pressed && styles.floatingSosButtonPressed,
             ]}
           >
             <Text style={styles.floatingSosButtonText}>SOS</Text>
@@ -384,10 +428,13 @@ const CustomTabBar: React.FC<BottomTabBarProps> = ({
       </View>
 
       {/* SOS Trigger & Emergency Console Modal */}
-      <SosTriggerModal
-        visible={sosModalVisible}
-        onClose={() => setSosModalVisible(false)}
-      />
+      {isCheckedIn && (
+        <SosTriggerModal
+          visible={sosModalVisible}
+          onClose={() => setSosModalVisible(false)}
+          activeShift={activeAttendance?.shift}
+        />
+      )}
     </View>
   );
 };
@@ -607,6 +654,11 @@ const styles = StyleSheet.create({
   floatingSosButtonPressed: {
     transform: [{ scale: 0.94 }],
     backgroundColor: theme.colors.primaryHover || '#cc0404',
+  },
+  floatingSosButtonDisabled: {
+    opacity: 0.4,
+    shadowOpacity: 0.15,
+    elevation: 4,
   },
   floatingSosButtonText: {
     color: theme.colors.textOnPrimary || '#ffffff',

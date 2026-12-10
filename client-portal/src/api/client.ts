@@ -2,7 +2,7 @@ import {
   ClientUser,
   ClientDashboardData,
   ClientBranchItem,
-  ClientAttendanceItem,
+  ClientAttendanceResponse,
   ClientPatrolLogItem,
   ClientApprovedIncidentItem,
   ClientRequestItem,
@@ -88,12 +88,18 @@ export const clearClientAuthSession = () => {
 
 // ─── Refresh Token Queuing ────────────────────────────────────────────────────
 let isRefreshing = false;
-let refreshSubscribers: ((token: string) => void)[] = [];
+let refreshSubscribers: Array<{ resolve: (token: string) => void; reject: (err: Error) => void }> = [];
 
-const subscribeTokenRefresh = (cb: (token: string) => void) =>
-  refreshSubscribers.push(cb);
+const subscribeTokenRefresh = () =>
+  new Promise<string>((resolve, reject) => {
+    refreshSubscribers.push({ resolve, reject });
+  });
 const onRefreshed = (token: string) => {
-  refreshSubscribers.forEach((cb) => cb(token));
+  refreshSubscribers.forEach((sub) => sub.resolve(token));
+  refreshSubscribers = [];
+};
+const onRefreshFailed = (err: Error) => {
+  refreshSubscribers.forEach((sub) => sub.reject(err));
   refreshSubscribers = [];
 };
 
@@ -135,7 +141,10 @@ export async function apiFetch<T>(
   // Handle 401 Silent Token Refresh ONLY for expired tokens on protected routes
   const isAuthEndpoint =
     endpoint.includes('/client/auth/login') ||
-    endpoint.includes('/client/auth/refresh');
+    endpoint.includes('/client/auth/refresh') ||
+    endpoint.includes('/client/auth/logout') ||
+    endpoint.includes('/client/auth/forgot-password') ||
+    endpoint.includes('/client/auth/reset-password');
 
   if (response.status === 401 && !isAuthEndpoint) {
     const refreshToken = getRefreshToken();
@@ -181,20 +190,19 @@ export async function apiFetch<T>(
         onRefreshed(newAccess);
       } catch {
         isRefreshing = false;
-        refreshSubscribers = [];
         clearClientAuthSession();
         window.dispatchEvent(new Event('rsg:client-unauthorized'));
-        throw new ApiClientError(
+        const sessionErr = new ApiClientError(
           'Client session expired. Please log in again.',
           401,
           'SESSION_EXPIRED',
           false
         );
+        onRefreshFailed(sessionErr);
+        throw sessionErr;
       }
     } else {
-      retryToken = await new Promise<string>((resolve) => {
-        subscribeTokenRefresh((t) => resolve(t));
-      });
+      retryToken = await subscribeTokenRefresh();
     }
 
     try {
@@ -316,9 +324,7 @@ export const clientApi = {
     if (params?.end_date) q.append('end_date', params.end_date);
     if (params?.branch_id) q.append('branch_id', params.branch_id);
     const qs = q.toString() ? `?${q.toString()}` : '';
-    return apiFetch<{ items: ClientAttendanceItem[]; total_hours: number; total_records: number }>(
-      `/client/attendance${qs}`
-    );
+    return apiFetch<ClientAttendanceResponse>(`/client/attendance${qs}`);
   },
 
   getPatrols: async (params?: { start_date?: string; end_date?: string; branch_id?: string }) => {
@@ -332,11 +338,19 @@ export const clientApi = {
     );
   },
 
-  getIncidents: async (params?: { start_date?: string; end_date?: string; branch_id?: string }) => {
+  getIncidents: async (params?: {
+    start_date?: string;
+    end_date?: string;
+    branch_id?: string;
+    severity?: string;
+    search?: string;
+  }) => {
     const q = new URLSearchParams();
     if (params?.start_date) q.append('start_date', params.start_date);
     if (params?.end_date) q.append('end_date', params.end_date);
     if (params?.branch_id) q.append('branch_id', params.branch_id);
+    if (params?.severity) q.append('severity', params.severity);
+    if (params?.search) q.append('search', params.search);
     const qs = q.toString() ? `?${q.toString()}` : '';
     return apiFetch<ClientApprovedIncidentItem[]>(`/client/incidents${qs}`);
   },

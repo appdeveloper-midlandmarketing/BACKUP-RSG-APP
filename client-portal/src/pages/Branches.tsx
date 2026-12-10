@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Circle } from 'react-leaflet';
 import L from 'leaflet';
-import { Building2, MapPin, Users, ShieldCheck, Navigation } from 'lucide-react';
+import { Building2, MapPin, Users, RefreshCw } from 'lucide-react';
 import { clientApi } from '../api/client';
 import { ClientBranchItem } from '../types';
 import { Card } from '../components/common/Card';
+import { Button } from '../components/common/Button';
 import { Skeleton } from '../components/common/Skeleton';
 import { ErrorBanner } from '../components/common/ErrorBanner';
 import { EmptyState } from '../components/common/EmptyState';
@@ -24,50 +25,83 @@ export const Branches: React.FC = () => {
   const [branches, setBranches] = useState<ClientBranchItem[]>([]);
   const [selectedBranch, setSelectedBranch] = useState<ClientBranchItem | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const loadBranches = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await clientApi.getBranches();
-        const list = res || [];
-        setBranches(list);
-        if (list.length > 0) {
-          setSelectedBranch(list[0]);
+  const loadBranches = useCallback(async (isManualRefresh = false) => {
+    if (isManualRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const res = await clientApi.getBranches();
+      const list = res || [];
+      setBranches(list);
+      setSelectedBranch((prev) => {
+        if (prev) {
+          const updated = list.find((b) => b.id === prev.id);
+          if (updated) return updated;
         }
-      } catch (err: any) {
-        setError(err.message || 'Failed to retrieve branch sites.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadBranches();
+        return list.length > 0 ? list[0] : null;
+      });
+    } catch (err: any) {
+      setError(err.message || 'Failed to retrieve branch sites.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
-  const defaultCenter: [number, number] = selectedBranch
-    ? [selectedBranch.lat, selectedBranch.lng]
-    : branches.length > 0
-    ? [branches[0].lat, branches[0].lng]
+  useEffect(() => {
+    loadBranches();
+  }, [loadBranches]);
+
+  const hasValidCoords = (b?: ClientBranchItem | null): b is ClientBranchItem =>
+    Boolean(b && Number.isFinite(Number(b.lat)) && Number.isFinite(Number(b.lng)));
+
+  const mappableBranches = branches.filter(hasValidCoords);
+  const centerBranch = hasValidCoords(selectedBranch) ? selectedBranch : mappableBranches[0];
+
+  const defaultCenter: [number, number] = centerBranch
+    ? [Number(centerBranch.lat), Number(centerBranch.lng)]
     : [52.4862, -1.8904]; // Default UK coords
 
   return (
     <div>
-      <div style={{ marginBottom: '1.5rem' }}>
-        <h1
-          style={{
-            fontSize: '1.625rem',
-            fontWeight: 800,
-            color: 'var(--color-text)',
-            margin: '0 0 0.25rem 0',
-          }}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '1rem',
+          marginBottom: '1.5rem',
+        }}
+      >
+        <div>
+          <h1
+            style={{
+              fontSize: '1.625rem',
+              fontWeight: 800,
+              color: 'var(--color-text)',
+              margin: '0 0 0.25rem 0',
+            }}
+          >
+            Branches & Site Map
+          </h1>
+          <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>
+            Assigned premises, geographical boundaries, and active guard deployment status.
+          </p>
+        </div>
+
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => loadBranches(true)}
+          loading={refreshing}
+          icon={<RefreshCw size={15} className={refreshing ? 'spin' : ''} />}
         >
-          Branches & Site Map
-        </h1>
-        <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>
-          Assigned premises, geographical boundaries, and active guard deployment status.
-        </p>
+          Refresh
+        </Button>
       </div>
 
       {error && <ErrorBanner message={error} type="error" onDismiss={() => setError(null)} />}
@@ -247,33 +281,36 @@ export const Branches: React.FC = () => {
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
 
-              {branches.map((b) => (
-                <React.Fragment key={b.id}>
-                  <Marker position={[b.lat, b.lng]} icon={customIcon}>
-                    <Popup>
-                      <div style={{ color: '#1a1a1a', fontSize: '0.875rem' }}>
-                        <strong>{b.name}</strong>
-                        <br />
-                        {b.address || 'Client Site'}
-                        <br />
-                        <span style={{ color: '#10b981', fontWeight: 600 }}>
-                          {b.on_duty_guards.length} guards on duty
-                        </span>
-                      </div>
-                    </Popup>
-                  </Marker>
-                  <Circle
-                    center={[b.lat, b.lng]}
-                    radius={b.radius_m}
-                    pathOptions={{
-                      color: '#eb0505',
-                      fillColor: '#eb0505',
-                      fillOpacity: 0.15,
-                      weight: 2,
-                    }}
-                  />
-                </React.Fragment>
-              ))}
+              {mappableBranches.map((b) => {
+                const guards = Array.isArray(b.on_duty_guards) ? b.on_duty_guards : [];
+                return (
+                  <React.Fragment key={b.id}>
+                    <Marker position={[Number(b.lat), Number(b.lng)]} icon={customIcon}>
+                      <Popup>
+                        <div style={{ color: '#1a1a1a', fontSize: '0.875rem' }}>
+                          <strong>{b.name}</strong>
+                          <br />
+                          {b.address || 'Client Site'}
+                          <br />
+                          <span style={{ color: '#10b981', fontWeight: 600 }}>
+                            {guards.length} guards on duty
+                          </span>
+                        </div>
+                      </Popup>
+                    </Marker>
+                    <Circle
+                      center={[Number(b.lat), Number(b.lng)]}
+                      radius={Number(b.radius_m) || 100}
+                      pathOptions={{
+                        color: '#eb0505',
+                        fillColor: '#eb0505',
+                        fillOpacity: 0.15,
+                        weight: 2,
+                      }}
+                    />
+                  </React.Fragment>
+                );
+              })}
             </MapContainer>
 
             {/* Map overlay legend */}

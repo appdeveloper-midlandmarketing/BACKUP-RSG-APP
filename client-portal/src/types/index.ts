@@ -10,15 +10,47 @@ export interface ClientUser {
   portal_access: boolean;
 }
 
+export interface ClientBranchDailyHours {
+  branch_id: string;
+  branch_name: string;
+  date: string;
+  approved_hours: number;
+  pending_approval_hours: number;
+}
+
+export interface ClientBranchHoursTotal {
+  branch_id: string;
+  branch_name: string;
+  approved_hours: number;
+  pending_approval_hours: number;
+}
+
+export interface ClientOpenExceptionItem {
+  id: string;
+  branch_id: string | null;
+  branch_name: string | null;
+  type: string;
+  severity: string;
+  status: string;
+  message: string;
+  created_at: string;
+}
+
 export interface ClientDashboardData {
   guards_on_duty_count: number;
   hours_delivered_today: number;
+  pending_approval_hours_today?: number;
   hours_delivered_this_month: number;
+  pending_approval_hours_this_month?: number;
   patrol_completion_pct: number;
   open_exceptions_count: number;
+  open_exceptions?: ClientOpenExceptionItem[];
+  incidents_this_month_count?: number;
   branches_count: number;
   client_name: string;
   client_code: string;
+  branch_totals?: ClientBranchHoursTotal[];
+  branch_daily_hours?: ClientBranchDailyHours[];
 }
 
 export interface OnDutyGuardItem {
@@ -43,12 +75,23 @@ export interface ClientAttendanceItem {
   id: string;
   branch_id: string;
   branch_name: string;
+  work_date?: string;
   guard_name: string;
   shift_name: string;
   clock_in_time: string;
   clock_out_time: string | null;
   total_hours: number;
   status: string;
+}
+
+export interface ClientAttendanceResponse {
+  items: ClientAttendanceItem[];
+  total_hours: number;
+  approved_hours?: number;
+  pending_approval_hours?: number;
+  total_records: number;
+  branch_daily_summary?: ClientBranchDailyHours[];
+  branch_totals?: ClientBranchHoursTotal[];
 }
 
 export interface ClientPatrolLogItem {
@@ -73,9 +116,12 @@ export interface ClientApprovedIncidentItem {
   incident_number: string;
   category_name: string;
   severity: string;
+  status?: string;
   title: string;
   description: string;
   location_name: string;
+  lat?: number | null;
+  lng?: number | null;
   time_of_event: string;
   actions_taken: string;
   witnesses: string | null;
@@ -84,6 +130,7 @@ export interface ClientApprovedIncidentItem {
   guard_name: string;
   approved_at: string | null;
   approved_by_name: string | null;
+  approval_notes?: string | null;
   photos: ClientIncidentPhoto[];
 }
 

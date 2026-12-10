@@ -107,7 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const hasValidAuth = Boolean(client || getAccessToken());
+  const hasValidAuth = Boolean(getAccessToken() && client);
 
   return (
     <AuthContext.Provider

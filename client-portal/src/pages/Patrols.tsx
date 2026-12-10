@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { QrCode, Filter, AlertCircle, CheckCircle2, Shield } from 'lucide-react';
+import { QrCode, Filter, AlertCircle, CheckCircle2, Shield, RefreshCw } from 'lucide-react';
 import { clientApi } from '../api/client';
 import { ClientPatrolLogItem, ClientBranchItem } from '../types';
 import { Card } from '../components/common/Card';
@@ -9,25 +9,39 @@ import { Table, Column } from '../components/common/Table';
 import { Skeleton } from '../components/common/Skeleton';
 import { ErrorBanner } from '../components/common/ErrorBanner';
 
+const toLocalDateStr = (d: Date): string => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const getDefaultStartDate = (daysAgo = 7): string => {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  return toLocalDateStr(d);
+};
+
 export const Patrols: React.FC = () => {
   const [patrolLogs, setPatrolLogs] = useState<ClientPatrolLogItem[]>([]);
+  const [disclaimer, setDisclaimer] = useState<string>(
+    'A QR scan confirms the physical scan event at the checkpoint, not all site conditions.'
+  );
   const [branches, setBranches] = useState<ClientBranchItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Filters
   const [filters] = useSearchParams();
   const [branchFilter, setBranchFilter] = useState<string>(filters.get('branch_id') ?? '');
-  const [startDate, setStartDate] = useState<string>(() => {
-    if (filters.has('start_date')) return filters.get('start_date') ?? '';
-    const d = new Date();
-    d.setDate(d.getDate() - 7);
-    return d.toISOString().split('T')[0];
-  });
-  const [endDate, setEndDate] = useState<string>(() => {
-    if (filters.has('end_date')) return filters.get('end_date') ?? '';
-    return new Date().toISOString().split('T')[0];
-  });
+  const [startDate, setStartDate] = useState<string>(() =>
+    filters.has('start_date') ? filters.get('start_date') ?? '' : getDefaultStartDate(7)
+  );
+  const [endDate, setEndDate] = useState<string>(() =>
+    filters.has('end_date') ? filters.get('end_date') ?? '' : toLocalDateStr(new Date())
+  );
+
   useEffect(() => {
     if (filters.has('branch_id') || filters.has('start_date') || filters.has('end_date')) {
       setBranchFilter(filters.get('branch_id') ?? '');
@@ -36,30 +50,46 @@ export const Patrols: React.FC = () => {
     }
   }, [filters]);
 
-  const loadData = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [patrolRes, branchRes] = await Promise.all([
-        clientApi.getPatrols({
+  useEffect(() => {
+    clientApi
+      .getBranches()
+      .then((res) => setBranches(res || []))
+      .catch(() => {
+        // Non-blocking; patrol query will surface auth/network errors
+      });
+  }, []);
+
+  const loadData = useCallback(
+    async (isManualRefresh = false) => {
+      if (isManualRefresh) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        const patrolRes = await clientApi.getPatrols({
           branch_id: branchFilter || undefined,
           start_date: startDate || undefined,
           end_date: endDate || undefined,
-        }),
-        clientApi.getBranches(),
-      ]);
-      setPatrolLogs(patrolRes.items || []);
-      setBranches(branchRes || []);
-    } catch (err: any) {
-      setError(err.message || 'Failed to retrieve patrol scans.');
-    } finally {
-      setLoading(false);
-    }
-  };
+        });
+        setPatrolLogs(patrolRes?.items || []);
+        if (patrolRes?.disclaimer) {
+          setDisclaimer(patrolRes.disclaimer);
+        }
+      } catch (err: any) {
+        setError(err.message || 'Failed to retrieve patrol scans.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [branchFilter, startDate, endDate]
+  );
 
   useEffect(() => {
     loadData();
-  }, [branchFilter, startDate, endDate]);
+  }, [loadData]);
+
+  const verifiedCount = patrolLogs.filter((p) => p.verification_status === 'verified').length;
+  const unverifiedCount = patrolLogs.length - verifiedCount;
 
   const columns: Column<ClientPatrolLogItem>[] = [
     {
@@ -97,7 +127,7 @@ export const Patrols: React.FC = () => {
     },
     {
       key: 'scan_time',
-      header: 'Scan Timestamp (UTC)',
+      header: 'Scan Timestamp',
       render: (item) => {
         const d = new Date(item.scan_time);
         return (
@@ -137,23 +167,44 @@ export const Patrols: React.FC = () => {
 
   return (
     <div>
-      <div style={{ marginBottom: '1.5rem' }}>
-        <h1
-          style={{
-            fontSize: '1.625rem',
-            fontWeight: 800,
-            color: 'var(--color-text)',
-            margin: '0 0 0.25rem 0',
-          }}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '1rem',
+          marginBottom: '1.5rem',
+        }}
+      >
+        <div>
+          <h1
+            style={{
+              fontSize: '1.625rem',
+              fontWeight: 800,
+              color: 'var(--color-text)',
+              margin: '0 0 0.25rem 0',
+            }}
+          >
+            Patrol Scans & Checkpoints
+          </h1>
+          <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>
+            Real-time verification of security officer rounds and checkpoint tag interactions.
+          </p>
+        </div>
+
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => loadData(true)}
+          loading={refreshing}
+          icon={<RefreshCw size={15} className={refreshing ? 'spin' : ''} />}
         >
-          Patrol Scans & Checkpoints
-        </h1>
-        <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>
-          Real-time verification of security officer rounds and checkpoint tag interactions.
-        </p>
+          Refresh
+        </Button>
       </div>
 
-      {/* Mandatory QR disclaimer note as per Domain Rule & User Requirement */}
+      {/* Mandatory QR disclaimer note as per Domain Rule */}
       <div
         style={{
           display: 'flex',
@@ -172,13 +223,53 @@ export const Patrols: React.FC = () => {
         <Shield size={20} color="var(--color-primary)" style={{ flexShrink: 0 }} />
         <div>
           <strong style={{ color: 'var(--color-text)' }}>Security Notice: </strong>
-          <span style={{ color: 'var(--color-text-muted)' }}>
-            A QR scan confirms the scan, not all conditions.
-          </span>
+          <span style={{ color: 'var(--color-text-muted)' }}>{disclaimer}</span>
         </div>
       </div>
 
       {error && <ErrorBanner message={error} type="error" onDismiss={() => setError(null)} />}
+
+      {/* Summary KPI Strip */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+          gap: '1rem',
+          marginBottom: '1.5rem',
+        }}
+      >
+        <Card>
+          <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', fontWeight: 600 }}>
+            TOTAL PATROL SCANS
+          </div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-text)', marginTop: '0.5rem' }}>
+            {patrolLogs.length}
+          </div>
+        </Card>
+        <Card>
+          <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', fontWeight: 600 }}>
+            VERIFIED SCANS
+          </div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-success)', marginTop: '0.5rem' }}>
+            {verifiedCount}
+          </div>
+        </Card>
+        <Card>
+          <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', fontWeight: 600 }}>
+            FLAGGED / UNVERIFIED
+          </div>
+          <div
+            style={{
+              fontSize: '1.75rem',
+              fontWeight: 800,
+              color: unverifiedCount > 0 ? 'var(--color-warning)' : 'var(--color-text)',
+              marginTop: '0.5rem',
+            }}
+          >
+            {unverifiedCount}
+          </div>
+        </Card>
+      </div>
 
       {/* Filter Bar */}
       <Card style={{ marginBottom: '1.5rem' }}>
@@ -187,7 +278,7 @@ export const Patrols: React.FC = () => {
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
-            gap: '1rem',
+            gap: '0.875rem',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--color-text-muted)' }}>
@@ -253,6 +344,40 @@ export const Patrols: React.FC = () => {
                 outline: 'none',
               }}
             />
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setStartDate(getDefaultStartDate(7));
+                setEndDate(toLocalDateStr(new Date()));
+              }}
+            >
+              Last 7 Days
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setStartDate(getDefaultStartDate(30));
+                setEndDate(toLocalDateStr(new Date()));
+              }}
+            >
+              Last 30 Days
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setBranchFilter('');
+                setStartDate('');
+                setEndDate('');
+              }}
+            >
+              Show All
+            </Button>
           </div>
         </div>
       </Card>

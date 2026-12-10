@@ -1,13 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   MessageSquareText,
   Plus,
   Send,
-  Building,
   CheckCircle2,
   Clock,
   AlertCircle,
-  HelpCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { clientApi } from '../api/client';
 import {
@@ -28,7 +27,9 @@ export const Requests: React.FC = () => {
   const [requests, setRequests] = useState<ClientRequestItem[]>([]);
   const [branches, setBranches] = useState<ClientBranchItem[]>([]);
   const [incidents, setIncidents] = useState<ClientApprovedIncidentItem[]>([]);
+  const [statusFilter, setStatusFilter] = useState<string>('all');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // New Request Modal state
@@ -42,28 +43,39 @@ export const Requests: React.FC = () => {
   const [formTitle, setFormTitle] = useState<string>('');
   const [formMessage, setFormMessage] = useState<string>('');
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = useCallback(async (isManualRefresh = false) => {
+    if (isManualRefresh) setRefreshing(true);
+    else setLoading(true);
     setError(null);
     try {
-      const [reqRes, branchRes, incRes] = await Promise.all([
+      const [reqResult, branchResult, incResult] = await Promise.allSettled([
         clientApi.getRequests(),
         clientApi.getBranches(),
         clientApi.getIncidents(),
       ]);
-      setRequests(reqRes || []);
-      setBranches(branchRes || []);
-      setIncidents(incRes || []);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load requests and support inquiries.');
+      if (reqResult.status === 'fulfilled') {
+        setRequests(reqResult.value || []);
+      } else {
+        setError(reqResult.reason?.message || 'Failed to load requests and support inquiries.');
+      }
+      if (branchResult.status === 'fulfilled') {
+        setBranches(branchResult.value || []);
+      }
+      if (incResult.status === 'fulfilled') {
+        setIncidents(incResult.value || []);
+      }
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
+
+  const filteredRequests =
+    statusFilter === 'all' ? requests : requests.filter((r) => r.status === statusFilter);
 
   const handleCreateRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -194,17 +206,48 @@ export const Requests: React.FC = () => {
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          onClick={() => {
-            setModalError(null);
-            setIsModalOpen(true);
-          }}
-          icon={<Plus size={16} />}
-        >
-          Send New Request
-        </Button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => loadData(true)}
+            loading={refreshing}
+            icon={<RefreshCw size={15} className={refreshing ? 'spin' : ''} />}
+          >
+            Refresh
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setModalError(null);
+              setIsModalOpen(true);
+            }}
+            icon={<Plus size={16} />}
+          >
+            Send New Request
+          </Button>
+        </div>
       </div>
+
+      {requests.length > 0 && (
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+          {[
+            { value: 'all', label: `All (${requests.length})` },
+            { value: 'open', label: `Pending (${requests.filter((r) => r.status === 'open').length})` },
+            { value: 'in_progress', label: `In Progress (${requests.filter((r) => r.status === 'in_progress').length})` },
+            { value: 'done', label: `Resolved (${requests.filter((r) => r.status === 'done').length})` },
+          ].map((tab) => (
+            <Button
+              key={tab.value}
+              variant={statusFilter === tab.value ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => setStatusFilter(tab.value)}
+            >
+              {tab.label}
+            </Button>
+          ))}
+        </div>
+      )}
 
       {error && <ErrorBanner message={error} type="error" onDismiss={() => setError(null)} />}
 
@@ -213,22 +256,28 @@ export const Requests: React.FC = () => {
           <Skeleton height="120px" />
           <Skeleton height="120px" />
         </div>
-      ) : requests.length === 0 ? (
+      ) : filteredRequests.length === 0 ? (
         <Card>
           <EmptyState
             icon={<MessageSquareText size={40} />}
-            title="No requests submitted yet"
-            description="Have a question or operational request regarding a site or incident? Submit a new request to notify your operations manager."
+            title={requests.length === 0 ? 'No requests submitted yet' : 'No requests match this status'}
+            description={
+              requests.length === 0
+                ? 'Have a question or operational request regarding a site or incident? Submit a new request to notify your operations manager.'
+                : 'Select another status tab to view your submitted requests.'
+            }
             action={
-              <Button variant="primary" onClick={() => setIsModalOpen(true)} icon={<Plus size={16} />}>
-                Send First Request
-              </Button>
+              requests.length === 0 ? (
+                <Button variant="primary" onClick={() => setIsModalOpen(true)} icon={<Plus size={16} />}>
+                  Send First Request
+                </Button>
+              ) : undefined
             }
           />
         </Card>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {requests.map((req) => (
+          {filteredRequests.map((req) => (
             <Card key={req.id}>
               <div
                 style={{

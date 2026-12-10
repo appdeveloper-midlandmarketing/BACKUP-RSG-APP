@@ -12,6 +12,9 @@ const fallbackQueue: OfflineQueueItem[] = [];
 const fallbackCache = new Map<string, string>();
 let fallbackQueueCounter = 1;
 
+type CacheListener = (data: unknown) => void;
+const cacheListeners = new Map<string, Set<CacheListener>>();
+
 function initDatabaseSync(db: SQLite.SQLiteDatabase): void {
   db.execSync(`
     PRAGMA journal_mode = WAL;
@@ -287,6 +290,37 @@ export const offlineDb = {
         }
       }
     );
+
+    const listeners = cacheListeners.get(key);
+    if (listeners && listeners.size > 0) {
+      listeners.forEach((listener) => {
+        try {
+          listener(data);
+        } catch {
+          // Ignore individual listener errors
+        }
+      });
+    }
+  },
+
+  /**
+   * Subscribe to updates for a specific cache key. Returns an unsubscribe function.
+   */
+  subscribeCache: (key: string, listener: CacheListener): (() => void) => {
+    let listeners = cacheListeners.get(key);
+    if (!listeners) {
+      listeners = new Set<CacheListener>();
+      cacheListeners.set(key, listeners);
+    }
+    listeners.add(listener);
+    return () => {
+      const current = cacheListeners.get(key);
+      if (!current) return;
+      current.delete(listener);
+      if (current.size === 0) {
+        cacheListeners.delete(key);
+      }
+    };
   },
 
   /**

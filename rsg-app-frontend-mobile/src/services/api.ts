@@ -100,6 +100,7 @@ export const api = {
     } catch {
       // Ignore network errors on logout – we clear locally regardless.
     } finally {
+      await offlineDb.setCache('active_attendance', null);
       await authStorage.clearAuth();
     }
   },
