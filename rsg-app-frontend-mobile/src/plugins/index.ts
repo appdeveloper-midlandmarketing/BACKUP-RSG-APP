@@ -97,6 +97,19 @@ export const getPluginHomeWidgets = (): React.ComponentType<any>[] => {
 };
 
 /**
+ * Collects profile quick-grid card components from all enabled plugins.
+ */
+export const getPluginProfileCards = (): React.ComponentType<any>[] => {
+  const cards: React.ComponentType<any>[] = [];
+  for (const plugin of getEnabledMobilePlugins()) {
+    if (plugin.profileQuickCard) {
+      cards.push(plugin.profileQuickCard);
+    }
+  }
+  return cards;
+};
+
+/**
  * Collects global root overlay/listener components from all enabled plugins.
  * Mounted once when the user is authenticated.
  */

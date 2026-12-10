@@ -26,6 +26,7 @@ const app: Application = express();
 app.use(
   helmet({
     contentSecurityPolicy: env.NODE_ENV === 'production',
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
   })
 );
 app.use(cors());
@@ -34,7 +35,17 @@ app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use(globalLimiter);
 
 // Serve uploaded assets
-app.use('/uploads', express.static(path.resolve(__dirname, '../uploads')));
+app.use(
+  '/uploads',
+  express.static(path.resolve(__dirname, '../uploads'), {
+    setHeaders: (res, filePath) => {
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      if (filePath.toLowerCase().endsWith('.jfif')) {
+        res.setHeader('Content-Type', 'image/jpeg');
+      }
+    },
+  })
+);
 
 // Swagger API documentation (served only when NODE_ENV is not production)
 if (env.NODE_ENV !== 'production') {

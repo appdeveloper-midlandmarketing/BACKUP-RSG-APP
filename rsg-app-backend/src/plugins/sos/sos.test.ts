@@ -366,4 +366,150 @@ describe('RSG SOS Emergency Panic & Escalation System', () => {
       expect(res.body.error.code).toBe('SOS_ALREADY_RESOLVED');
     });
   });
+
+  describe('6. Auto-Resolve Assigned Shift & Branch When Not Checked In', () => {
+    const rosteredEmail = 'rostered-sos-test@region.com';
+    let rosteredToken: string;
+    let rosteredUserId: string;
+    let assignedBranchId: string;
+    let assignedShiftId: string;
+    let voidedShiftId: string;
+
+    beforeAll(async () => {
+      const passwordHash = await bcrypt.hash(testPassword, 10);
+
+      const assignedBranch = await prisma.branch.create({
+        data: {
+          name: 'North Face SOS Test Apartments',
+          address: '10 North Face Way, London',
+          lat: 51.52,
+          lng: -0.1,
+          radius_m: 150,
+          timezone: 'Europe/London',
+          is_active: true,
+        },
+      });
+      assignedBranchId = assignedBranch.id;
+
+      // Voided shift on testBranchId (simulating removed AMM Bank assignment)
+      const voidedShift = await prisma.shift.create({
+        data: {
+          branch_id: testBranchId,
+          name: 'Voided Day Shift',
+          start_time: '08:00',
+          end_time: '16:00',
+          is_active: true,
+        },
+      });
+      voidedShiftId = voidedShift.id;
+
+      // Active shift on assignedBranchId (simulating Night Gate at North Face Apartments)
+      const assignedShift = await prisma.shift.create({
+        data: {
+          branch_id: assignedBranchId,
+          name: 'Night Gate SOS Test',
+          start_time: '16:00',
+          end_time: '08:00',
+          is_active: true,
+        },
+      });
+      assignedShiftId = assignedShift.id;
+
+      // Guard with branch_id = null (like Parker)
+      const rosteredGuard = await prisma.user.create({
+        data: {
+          name: 'Rostered Guard SOS Test',
+          email: rosteredEmail,
+          password_hash: passwordHash,
+          role: Role.employee,
+          status: UserStatus.active,
+          branch_id: null,
+          phone: '+447000000099',
+        },
+      });
+      rosteredUserId = rosteredGuard.id;
+
+      const todayUtc = new Date();
+      const todayMidnight = new Date(
+        Date.UTC(todayUtc.getUTCFullYear(), todayUtc.getUTCMonth(), todayUtc.getUTCDate(), 0, 0, 0, 0)
+      );
+      const yesterdayEnd = new Date(todayMidnight.getTime() - 1);
+      const nextMonth = new Date(todayMidnight.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+      // Voided assignment (end_date < start_date) on testBranchId
+      await prisma.shiftAssignment.create({
+        data: {
+          shift_id: voidedShiftId,
+          user_id: rosteredUserId,
+          start_date: todayMidnight,
+          end_date: yesterdayEnd,
+        },
+      });
+
+      // Active assignment on assignedBranchId
+      await prisma.shiftAssignment.create({
+        data: {
+          shift_id: assignedShiftId,
+          user_id: rosteredUserId,
+          start_date: todayMidnight,
+          end_date: nextMonth,
+        },
+      });
+
+      const loginRes = await request(app).post('/auth/login').send({
+        email: rosteredEmail,
+        password: testPassword,
+      });
+      rosteredToken = loginRes.body.data.accessToken;
+    });
+
+    afterAll(async () => {
+      try {
+        await prisma.$executeRawUnsafe(
+          `DELETE FROM sos_history WHERE sos_id IN (SELECT id FROM sos_alerts WHERE user_id = '${rosteredUserId}')`
+        );
+        await prisma.$executeRawUnsafe(
+          `DELETE FROM sos_alerts WHERE user_id = '${rosteredUserId}'`
+        );
+        await prisma.alert.deleteMany({ where: { owner_id: rosteredUserId } });
+        await prisma.shiftAssignment.deleteMany({ where: { user_id: rosteredUserId } });
+        await prisma.shift.deleteMany({ where: { id: { in: [assignedShiftId, voidedShiftId] } } });
+        await prisma.user.deleteMany({ where: { id: rosteredUserId } });
+        await prisma.branch.deleteMany({ where: { id: assignedBranchId } });
+      } catch {
+        // ignore cleanup errors
+      }
+    });
+
+    it('should resolve today assigned shift and branch when guard triggers SOS without branch_id/shift_id and is not checked in', async () => {
+      const res = await request(app)
+        .post('/sos')
+        .set('Authorization', `Bearer ${rosteredToken}`)
+        .send({
+          lat: 51.5201,
+          lng: -0.1002,
+          accuracy_m: 10,
+          device_time: new Date().toISOString(),
+          note: 'Emergency SOS triggered before check-in',
+          request_id: `req-sos-rostered-${Date.now()}`,
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.alert.branch_id).toBe(assignedBranchId);
+      expect(res.body.data.alert.branch_name).toBe('North Face SOS Test Apartments');
+      expect(res.body.data.alert.shift_id).toBe(assignedShiftId);
+      expect(res.body.data.alert.shift_name).toBe('Night Gate SOS Test');
+    });
+
+    it('should resolve assigned shift branch in GET /sos/config when user.branch_id is null', async () => {
+      const res = await request(app)
+        .get('/sos/config')
+        .set('Authorization', `Bearer ${rosteredToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.branch_name).toBe('North Face SOS Test Apartments');
+    });
+  });
 });

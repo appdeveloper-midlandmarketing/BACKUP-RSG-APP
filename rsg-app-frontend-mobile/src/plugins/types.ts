@@ -34,5 +34,6 @@ export interface MobilePlugin {
   homeWidget?: React.ComponentType<any>;
   homeSpot?: PluginHomeSpot;
   homeOrder?: number;
+  profileQuickCard?: React.ComponentType<any>;
   rootOverlay?: React.ComponentType<any>;
 }

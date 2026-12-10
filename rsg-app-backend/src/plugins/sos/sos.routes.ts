@@ -206,9 +206,14 @@ sosRouter.get(
       let controlRoomPhone = '+44 800 002 9494';
       let branchName = 'Main Operational Hub';
 
-      if (req.user?.branch_id) {
+      const resolved = await sosService.resolveGuardShiftAndBranch(req.user!.id, {
+        userBranchId: req.user?.branch_id,
+        allowAnyBranchFallback: false,
+      });
+
+      if (resolved.branchId) {
         const branch = await prisma.branch.findUnique({
-          where: { id: req.user.branch_id },
+          where: { id: resolved.branchId },
           include: { client: true },
         });
         if (branch) {

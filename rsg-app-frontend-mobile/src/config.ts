@@ -72,20 +72,24 @@ export const API_URL: string = resolveApiUrl();
  */
 export function resolvePhotoUri(photoUrl?: string | null, customBaseUrl?: string | null): string | null {
   if (!photoUrl || typeof photoUrl !== 'string') return null;
-  const trimmed = photoUrl.trim();
+  const trimmed = photoUrl.trim().replace(/\\/g, '/');
   if (!trimmed) return null;
-
-  if (
-    trimmed.startsWith('http://') ||
-    trimmed.startsWith('https://') ||
-    trimmed.startsWith('file:') ||
-    trimmed.startsWith('data:')
-  ) {
-    return trimmed;
-  }
 
   const base = (customBaseUrl && customBaseUrl.trim() !== '') ? customBaseUrl.trim() : API_URL;
   const cleanBase = base.replace(/\/+$/, '');
+
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    const loopbackUploadMatch = trimmed.match(/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(\/uploads\/.+)$/i);
+    if (loopbackUploadMatch) {
+      return `${cleanBase}${loopbackUploadMatch[1]}`;
+    }
+    return trimmed;
+  }
+
+  if (trimmed.startsWith('file:') || trimmed.startsWith('data:')) {
+    return trimmed;
+  }
+
   const cleanPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
   return `${cleanBase}${cleanPath}`;
 }

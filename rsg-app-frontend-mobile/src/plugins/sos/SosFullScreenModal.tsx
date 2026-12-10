@@ -63,6 +63,10 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
             id: res.alert.id,
             status: 'sent',
             server_time: res.alert.server_time,
+            shift_id: res.alert.shift_id ?? alert.shift_id,
+            shift_name: res.alert.shift_name || alert.shift_name,
+            branch_id: res.alert.branch_id || alert.branch_id,
+            branch_name: res.alert.branch_name || alert.branch_name,
           };
           if (payload.request_id) {
             await sosStorage.removePendingOfflineSos(payload.request_id);
@@ -118,6 +122,10 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
         const updated: SosMobileAlert = {
           ...alert,
           status: mobileStatus,
+          shift_id: serverAlert.shift_id ?? alert.shift_id,
+          shift_name: serverAlert.shift_name || alert.shift_name,
+          branch_id: serverAlert.branch_id || alert.branch_id,
+          branch_name: serverAlert.branch_name || alert.branch_name,
           acknowledged_by_name: ackName || alert.acknowledged_by_name,
           acknowledged_at: ackTime || alert.acknowledged_at,
           resolution_note: resNote || alert.resolution_note,

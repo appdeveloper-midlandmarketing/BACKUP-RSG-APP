@@ -18,6 +18,7 @@ import {
   KeyRound,
   ChevronDown,
   ChevronRight,
+  PoundSterling,
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -26,24 +27,60 @@ import { Modal } from '../common/Modal';
 import { Input } from '../common/Input';
 import { api } from '../../api/client';
 import { ThemeToggle } from '../../features/theme-switcher';
-import { getPluginNavItems } from '../../plugins';
+import { getPluginNavItems, type NavRole } from '../../plugins';
 import rsgLogo from '/RSG logo.png';
 
-const DROPDOWNS_STORAGE_KEY = 'rsg_sidebar_open_menus';
+const OPEN_GROUP_STORAGE_KEY = 'rsg_sidebar_open_group';
 
 interface SubNavItem {
   to: string;
   label: string;
   icon: React.ReactNode;
+  roles?: NavRole[];
 }
 
-interface MainNavItem {
-  key: string;
-  to: string;
-  label: string;
-  icon: React.ReactNode;
-  children?: SubNavItem[];
-}
+type SidebarEntry =
+  | {
+      kind: 'link';
+      key: string;
+      to: string;
+      label: string;
+      icon: React.ReactNode;
+    }
+  | {
+      kind: 'group';
+      key: string;
+      label: string;
+      icon: React.ReactNode;
+      children: SubNavItem[];
+    };
+
+const isSubActive = (to: string, pathname: string): boolean => {
+  if (to === '/shifts') {
+    return (
+      (pathname === '/shifts' || pathname.startsWith('/shifts/')) &&
+      !pathname.startsWith('/shifts/history')
+    );
+  }
+  if (to === '/shifts/history') {
+    return pathname === '/shifts/history' || pathname.startsWith('/shifts/history/');
+  }
+  if (to === '/payroll/periods') {
+    return (
+      pathname === '/payroll' ||
+      pathname === '/payroll/periods' ||
+      pathname.startsWith('/payroll/periods/')
+    );
+  }
+  return pathname === to || pathname.startsWith(`${to}/`);
+};
+
+const isTopLinkActive = (to: string, pathname: string): boolean => {
+  if (to === '/dashboard') {
+    return pathname === '/dashboard' || pathname === '/';
+  }
+  return pathname === to || pathname.startsWith(`${to}/`);
+};
 
 export const AppLayout: React.FC = () => {
   const { user, logout } = useAuth();
@@ -51,164 +88,207 @@ export const AppLayout: React.FC = () => {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const menuItems: MainNavItem[] = [
-    {
-      key: 'dashboard',
-      to: '/dashboard',
-      label: 'Dashboard',
-      icon: <LayoutDashboard size={20} />,
-    },
-    {
+  const isVisibleForRole = (roles?: NavRole[]): boolean => {
+    if (!roles || roles.length === 0) return true;
+    return Boolean(user?.role && roles.includes(user.role));
+  };
+
+  // Build ordered sidebar groups and top-level links from core + plugin registry
+  const sidebarEntries: SidebarEntry[] = (() => {
+    const clientsGroup: Extract<SidebarEntry, { kind: 'group' }> = {
+      kind: 'group',
       key: 'clients',
-      to: '/clients',
       label: 'Clients',
       icon: <Briefcase size={20} />,
       children: [
+        { to: '/clients', label: 'Client Details', icon: <Briefcase size={16} /> },
         { to: '/branches', label: 'Branches', icon: <Building2 size={16} /> },
       ],
-    },
-    {
+    };
+
+    const employeesGroup: Extract<SidebarEntry, { kind: 'group' }> = {
+      kind: 'group',
       key: 'employees',
-      to: '/employees',
       label: 'Employees',
       icon: <Users size={20} />,
       children: [
+        { to: '/employees', label: 'Employee Details', icon: <Users size={16} /> },
         { to: '/attendance', label: 'Attendance', icon: <Clock size={16} /> },
       ],
-    },
-    {
+    };
+
+    const shiftsGroup: Extract<SidebarEntry, { kind: 'group' }> = {
+      kind: 'group',
       key: 'shifts',
-      to: '/shifts',
-      label: 'Shifts & Rota',
+      label: 'Shifts',
       icon: <CalendarDays size={20} />,
       children: [
-        { to: '/shifts/history', label: 'Shift History', icon: <History size={16} /> },
+        { to: '/shifts', label: 'Shifts & Rota', icon: <CalendarDays size={16} /> },
+        { to: '/shifts/history', label: 'History', icon: <History size={16} /> },
       ],
-    },
-    {
-      key: 'patrol',
-      to: '/patrol',
-      label: 'Patrol QRs & Logs',
-      icon: <QrCode size={20} />,
-    },
-    {
-      key: 'alerts',
-      to: '/alerts',
-      label: 'Alerts Queue',
-      icon: <AlertTriangle size={20} />,
-    },
-    {
-      key: 'live-map',
-      to: '/live-map',
-      label: 'Live Map',
-      icon: <Map size={20} />,
-    },
-    ...getPluginNavItems().map((item) => ({
-      key: item.key,
-      to: item.to,
-      label: item.label,
-      icon: item.icon || <Sparkles size={20} />,
-      children: item.children?.map((sub) => ({
-        to: sub.to,
-        label: sub.label,
-        icon: sub.icon || <ChevronRight size={16} />,
-      })),
-    })),
-  ];
+    };
 
-  const [openMenus, setOpenMenus] = useState<Record<string, boolean>>(() => {
-    let savedObj: Record<string, boolean> = {};
+    const payrollGroup: Extract<SidebarEntry, { kind: 'group' }> = {
+      kind: 'group',
+      key: 'payroll',
+      label: 'Payroll',
+      icon: <PoundSterling size={20} />,
+      children: [],
+    };
+
+    const groupMap: Record<string, Extract<SidebarEntry, { kind: 'group' }>> = {
+      clients: clientsGroup,
+      employees: employeesGroup,
+      shifts: shiftsGroup,
+      payroll: payrollGroup,
+    };
+
+    const topLevelPlugins: SidebarEntry[] = [];
+
+    for (const item of getPluginNavItems()) {
+      if (!isVisibleForRole(item.roles)) continue;
+
+      const targetGroup = item.group ? groupMap[item.group] : undefined;
+
+      if (targetGroup) {
+        if (item.children && item.children.length > 0) {
+          if (item.icon && targetGroup.children.length === 0) {
+            targetGroup.icon = item.icon;
+          }
+          for (const sub of item.children) {
+            if (!isVisibleForRole(sub.roles)) continue;
+            targetGroup.children.push({
+              to: sub.to,
+              label: sub.label,
+              icon: sub.icon || <ChevronRight size={16} />,
+              roles: sub.roles,
+            });
+          }
+        } else {
+          targetGroup.children.push({
+            to: item.to,
+            label: item.label,
+            icon: item.icon || <ChevronRight size={16} />,
+            roles: item.roles,
+          });
+        }
+      } else if (item.children && item.children.length > 0) {
+        // Plugin with its own children and no matching predefined group -> top-level accordion group
+        const visibleChildren: SubNavItem[] = item.children
+          .filter((sub) => isVisibleForRole(sub.roles))
+          .map((sub) => ({
+            to: sub.to,
+            label: sub.label,
+            icon: sub.icon || <ChevronRight size={16} />,
+            roles: sub.roles,
+          }));
+        if (visibleChildren.length > 0) {
+          topLevelPlugins.push({
+            kind: 'group',
+            key: item.key,
+            label: item.label,
+            icon: item.icon || <Sparkles size={20} />,
+            children: visibleChildren,
+          });
+        }
+      } else {
+        // Top-level plugin item (or fallback when plugin names an unknown group)
+        topLevelPlugins.push({
+          kind: 'link',
+          key: item.key,
+          to: item.to,
+          label: item.label,
+          icon: item.icon || <Sparkles size={20} />,
+        });
+      }
+    }
+
+    const ordered: SidebarEntry[] = [
+      {
+        kind: 'link',
+        key: 'dashboard',
+        to: '/dashboard',
+        label: 'Dashboard',
+        icon: <LayoutDashboard size={20} />,
+      },
+      clientsGroup,
+      employeesGroup,
+      shiftsGroup,
+      payrollGroup,
+      {
+        kind: 'link',
+        key: 'patrol',
+        to: '/patrol',
+        label: 'Patrol QRs & Logs',
+        icon: <QrCode size={20} />,
+      },
+      {
+        kind: 'link',
+        key: 'alerts',
+        to: '/alerts',
+        label: 'Alerts Queue',
+        icon: <AlertTriangle size={20} />,
+      },
+      {
+        kind: 'link',
+        key: 'live-map',
+        to: '/live-map',
+        label: 'Live Map',
+        icon: <Map size={20} />,
+      },
+      ...topLevelPlugins,
+    ];
+
+    // Hide any group that has no visible sub-items for the current user / enabled plugins
+    return ordered.filter((entry) => entry.kind === 'link' || entry.children.length > 0);
+  })();
+
+  const activeGroupKey =
+    sidebarEntries.find(
+      (entry): entry is Extract<SidebarEntry, { kind: 'group' }> =>
+        entry.kind === 'group' &&
+        entry.children.some((sub) => isSubActive(sub.to, location.pathname))
+    )?.key ?? null;
+
+  const [openGroup, setOpenGroup] = useState<string | null>(() => activeGroupKey);
+
+  // Sync accordion state when route changes (click, typed URL, Back button, refresh)
+  useEffect(() => {
+    setOpenGroup(activeGroupKey);
     try {
-      const saved = localStorage.getItem(DROPDOWNS_STORAGE_KEY);
-      if (saved) {
-        savedObj = JSON.parse(saved);
+      if (activeGroupKey) {
+        localStorage.setItem(OPEN_GROUP_STORAGE_KEY, activeGroupKey);
+      } else {
+        localStorage.removeItem(OPEN_GROUP_STORAGE_KEY);
       }
     } catch {
       // Ignore storage errors
     }
+  }, [location.pathname, activeGroupKey]);
 
-    const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
-    if (pathname.startsWith('/branches')) savedObj['clients'] = true;
-    if (pathname.startsWith('/attendance')) savedObj['employees'] = true;
-    if (pathname.startsWith('/shifts/history')) savedObj['shifts'] = true;
-
-    for (const pluginItem of getPluginNavItems()) {
-      if (pluginItem.children?.some((c) => pathname.startsWith(c.to))) {
-        savedObj[pluginItem.key] = true;
-      }
-    }
-
-    return savedObj;
-  });
-
-  // When a sub page is opened, automatically open its main menu and keep it open
-  useEffect(() => {
-    const pathname = location.pathname;
-    let autoOpenKey: string | null = null;
-    if (pathname.startsWith('/branches')) autoOpenKey = 'clients';
-    else if (pathname.startsWith('/attendance')) autoOpenKey = 'employees';
-    else if (pathname.startsWith('/shifts/history')) autoOpenKey = 'shifts';
-    else {
-      const matched = getPluginNavItems().find((p) =>
-        p.children?.some((c) => pathname.startsWith(c.to))
-      );
-      if (matched) autoOpenKey = matched.key;
-    }
-
-    if (autoOpenKey) {
-      setOpenMenus((prev) => {
-        if (prev[autoOpenKey!]) return prev;
-        const next = { ...prev, [autoOpenKey!]: true };
-        try {
-          localStorage.setItem(DROPDOWNS_STORAGE_KEY, JSON.stringify(next));
-        } catch {}
-        return next;
-      });
-    }
-  }, [location.pathname]);
-
-  const toggleMenu = (key: string) => {
-    setOpenMenus((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
+  const toggleGroup = (key: string) => {
+    setOpenGroup((prev) => {
+      const next = prev === key ? null : key;
       try {
-        localStorage.setItem(DROPDOWNS_STORAGE_KEY, JSON.stringify(next));
-      } catch {}
+        if (next) {
+          localStorage.setItem(OPEN_GROUP_STORAGE_KEY, next);
+        } else {
+          localStorage.removeItem(OPEN_GROUP_STORAGE_KEY);
+        }
+      } catch {
+        // Ignore storage errors
+      }
       return next;
     });
   };
 
-  const isMainActive = (item: MainNavItem) => {
-    const path = location.pathname;
-    if (item.key === 'dashboard') {
-      return path === '/dashboard' || path === '/';
+  const closeAllGroups = () => {
+    setOpenGroup(null);
+    try {
+      localStorage.removeItem(OPEN_GROUP_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
     }
-    if (item.key === 'clients') {
-      return (path === '/clients' || path.startsWith('/clients/')) && !path.startsWith('/branches');
-    }
-    if (item.key === 'employees') {
-      return (path === '/employees' || path.startsWith('/employees/')) && !path.startsWith('/attendance');
-    }
-    if (item.key === 'shifts') {
-      return (path === '/shifts' || path.startsWith('/shifts/')) && !path.startsWith('/shifts/history');
-    }
-    if (item.key === 'patrol') {
-      return path === '/patrol' || path.startsWith('/patrol/');
-    }
-    if (item.key === 'alerts') {
-      return path === '/alerts' || path.startsWith('/alerts/');
-    }
-    if (item.key === 'live-map') {
-      return path === '/live-map' || path.startsWith('/live-map/');
-    }
-    return path === item.to;
-  };
-
-  const isSubActive = (to: string) => {
-    const path = location.pathname;
-    if (to === '/shifts/history') {
-      return path.startsWith('/shifts/history');
-    }
-    return path === to || path.startsWith(`${to}/`);
   };
 
   const handleLogout = async () => {
@@ -369,109 +449,137 @@ export const AppLayout: React.FC = () => {
             overflowY: 'auto',
           }}
         >
-          {menuItems.map((item) => {
-            const hasChildren = Boolean(item.children && item.children.length > 0);
-            const isOpen = Boolean(openMenus[item.key]);
-            const active = isMainActive(item);
-
-            return (
-              <div key={item.key} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <div
+          {sidebarEntries.map((entry) => {
+            if (entry.kind === 'link') {
+              const active = isTopLinkActive(entry.to, location.pathname);
+              return (
+                <NavLink
+                  key={entry.key}
+                  to={entry.to}
+                  onClick={() => {
+                    closeAllGroups();
+                    setMobileMenuOpen(false);
+                  }}
+                  className={() => (active ? 'active' : '')}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'space-between',
-                    width: '100%',
-                    position: 'relative',
+                    gap: '12px',
+                    padding: '10px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    fontSize: '14px',
+                    fontWeight: active ? 600 : 500,
+                    color: active ? 'var(--color-primary)' : 'var(--color-text-muted)',
+                    backgroundColor: active ? 'var(--color-primary-muted)' : 'transparent',
+                    borderLeft: active ? '4px solid var(--color-primary)' : '4px solid transparent',
+                    transition: 'all var(--transition-fast)',
+                    textDecoration: 'none',
+                    minWidth: 0,
+                  }}
+                  onMouseEnter={(e) => {
+                    if (!active) {
+                      e.currentTarget.style.color = 'var(--color-text)';
+                      e.currentTarget.style.backgroundColor = 'var(--color-surface-hover)';
+                    }
+                  }}
+                  onMouseLeave={(e) => {
+                    if (!active) {
+                      e.currentTarget.style.color = 'var(--color-text-muted)';
+                      e.currentTarget.style.backgroundColor = 'transparent';
+                    }
                   }}
                 >
-                  <NavLink
-                    to={item.to}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={() => (active ? 'active' : '')}
+                  <span style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>{entry.icon}</span>
+                  <span
                     style={{
                       flex: 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '12px',
-                      padding: '10px 14px',
-                      borderRadius: 'var(--radius-md)',
-                      fontSize: '14px',
-                      fontWeight: active ? 600 : 500,
-                      color: active ? 'var(--color-primary)' : 'var(--color-text-muted)',
-                      backgroundColor: active ? 'var(--color-primary-muted)' : 'transparent',
-                      borderLeft: active ? '4px solid var(--color-primary)' : '4px solid transparent',
-                      transition: 'all var(--transition-fast)',
-                      textDecoration: 'none',
-                      minWidth: 0,
-                    }}
-                    onMouseEnter={(e) => {
-                      if (!active) {
-                        e.currentTarget.style.color = 'var(--color-text)';
-                        e.currentTarget.style.backgroundColor = 'var(--color-surface-hover)';
-                      }
-                    }}
-                    onMouseLeave={(e) => {
-                      if (!active) {
-                        e.currentTarget.style.color = 'var(--color-text-muted)';
-                        e.currentTarget.style.backgroundColor = 'transparent';
-                      }
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
                     }}
                   >
-                    <span style={{ display: 'flex', alignItems: 'center' }}>{item.icon}</span>
-                    <span
-                      style={{
-                        flex: 1,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {item.label}
-                    </span>
-                  </NavLink>
+                    {entry.label}
+                  </span>
+                </NavLink>
+              );
+            }
 
-                  {hasChildren && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        toggleMenu(item.key);
-                      }}
-                      aria-label={isOpen ? `Collapse ${item.label} menu` : `Expand ${item.label} menu`}
-                      title={isOpen ? `Collapse ${item.label}` : `Expand ${item.label}`}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        width: '28px',
-                        height: '28px',
-                        borderRadius: 'var(--radius-sm)',
-                        color: 'var(--color-text-muted)',
-                        backgroundColor: 'transparent',
-                        border: 'none',
-                        cursor: 'pointer',
-                        transition: 'all var(--transition-fast)',
-                        marginLeft: '2px',
-                        flexShrink: 0,
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.color = 'var(--color-text)';
-                        e.currentTarget.style.backgroundColor = 'var(--color-primary-muted)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.color = 'var(--color-text-muted)';
-                        e.currentTarget.style.backgroundColor = 'transparent';
-                      }}
-                    >
-                      {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                    </button>
-                  )}
-                </div>
+            const isOpen = openGroup === entry.key;
+            const hasActiveChild = activeGroupKey === entry.key;
 
-                {/* Sub Items Dropdown (indented, smaller text, thin line on left) */}
-                {hasChildren && isOpen && (
+            return (
+              <div key={entry.key} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(entry.key)}
+                  aria-expanded={isOpen}
+                  aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${entry.label} menu`}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '12px',
+                    padding: '10px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    fontSize: '14px',
+                    fontWeight: hasActiveChild ? 600 : 500,
+                    color: hasActiveChild ? 'var(--color-text)' : 'var(--color-text-muted)',
+                    backgroundColor: hasActiveChild ? 'var(--color-primary-muted)' : 'transparent',
+                    borderLeft: hasActiveChild
+                      ? '4px solid var(--color-primary-border)'
+                      : '4px solid transparent',
+                    transition: 'all var(--transition-fast)',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    minWidth: 0,
+                  }}
+                  onMouseEnter={(e) => {
+                    if (!hasActiveChild) {
+                      e.currentTarget.style.color = 'var(--color-text)';
+                      e.currentTarget.style.backgroundColor = 'var(--color-surface-hover)';
+                    }
+                  }}
+                  onMouseLeave={(e) => {
+                    if (!hasActiveChild) {
+                      e.currentTarget.style.color = 'var(--color-text-muted)';
+                      e.currentTarget.style.backgroundColor = 'transparent';
+                    }
+                  }}
+                >
+                  <span
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      flexShrink: 0,
+                      color: hasActiveChild ? 'var(--color-primary)' : 'inherit',
+                    }}
+                  >
+                    {entry.icon}
+                  </span>
+                  <span
+                    style={{
+                      flex: 1,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {entry.label}
+                  </span>
+                  <span
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      flexShrink: 0,
+                      color: hasActiveChild ? 'var(--color-text)' : 'var(--color-text-muted)',
+                    }}
+                  >
+                    {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                  </span>
+                </button>
+
+                {/* Sub Items (indented, smaller text, thin line on left) */}
+                {isOpen && (
                   <div
                     style={{
                       marginLeft: '24px',
@@ -484,8 +592,8 @@ export const AppLayout: React.FC = () => {
                       marginBottom: '4px',
                     }}
                   >
-                    {item.children!.map((sub) => {
-                      const subActive = isSubActive(sub.to);
+                    {entry.children.map((sub) => {
+                      const subActive = isSubActive(sub.to, location.pathname);
                       return (
                         <NavLink
                           key={sub.to}
@@ -502,7 +610,9 @@ export const AppLayout: React.FC = () => {
                             fontWeight: subActive ? 600 : 500,
                             color: subActive ? 'var(--color-primary)' : 'var(--color-text-muted)',
                             backgroundColor: subActive ? 'var(--color-primary-muted)' : 'transparent',
-                            borderLeft: subActive ? '3px solid var(--color-primary)' : '3px solid transparent',
+                            borderLeft: subActive
+                              ? '3px solid var(--color-primary)'
+                              : '3px solid transparent',
                             transition: 'all var(--transition-fast)',
                             textDecoration: 'none',
                           }}
@@ -519,8 +629,18 @@ export const AppLayout: React.FC = () => {
                             }
                           }}
                         >
-                          <span style={{ display: 'flex', alignItems: 'center' }}>{sub.icon}</span>
-                          <span>{sub.label}</span>
+                          <span style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+                            {sub.icon}
+                          </span>
+                          <span
+                            style={{
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {sub.label}
+                          </span>
                         </NavLink>
                       );
                     })}

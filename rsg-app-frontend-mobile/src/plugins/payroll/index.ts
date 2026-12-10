@@ -1,5 +1,5 @@
 import type { MobilePlugin } from '../types';
-import { PayrollHomeCard } from './PayrollHomeCard';
+import { PayrollProfileCard } from './PayrollProfileCard';
 import { PayrollNotificationOverlay } from './PayrollNotificationOverlay';
 import { MyPayScreen } from './MyPayScreen';
 import { PayDayDetailScreen } from './PayDayDetailScreen';
@@ -10,9 +10,7 @@ import { PayQueryDetailScreen } from './PayQueryDetailScreen';
 export const payrollPlugin: MobilePlugin = {
   name: 'payroll',
   enabled: true,
-  homeWidget: PayrollHomeCard,
-  homeSpot: 'bottom',
-  homeOrder: 40,
+  profileQuickCard: PayrollProfileCard,
   rootOverlay: PayrollNotificationOverlay,
   screens: [
     { name: 'MyPay', component: MyPayScreen },

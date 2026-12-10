@@ -15,11 +15,74 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { theme } from '../../theme';
+import { api } from '../../services/api';
+import { offlineDb } from '../../services/database';
 import { generateRequestId } from '../../utils/uuid';
 import { SosMobileAlert, PendingOfflineSos } from './types';
 import { sosMobileApi } from './api';
 import { sosStorage } from './storage';
 import { SosFullScreenModal } from './SosFullScreenModal';
+
+const toLocalIsoDate = (d: Date): string => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const isRotaItemActiveOnDate = (r: any, dateStr: string, dow: number): boolean => {
+  const start = String(r.start_date || '').slice(0, 10);
+  const end = r.end_date ? String(r.end_date).slice(0, 10) : null;
+  if (!start || (end && end < start)) return false;
+  if (start > dateStr || (end && end < dateStr)) return false;
+  const isExcluded = Boolean(Array.isArray(r.excluded_dates) && r.excluded_dates.includes(dateStr));
+  if (isExcluded) return false;
+  const dowMatches =
+    !r.days_of_week ||
+    !Array.isArray(r.days_of_week) ||
+    r.days_of_week.length === 0 ||
+    r.days_of_week.includes(dow);
+  return dowMatches;
+};
+
+const pickCurrentShiftFromRota = (rota: any[] | null | undefined): any | null => {
+  if (!Array.isArray(rota) || rota.length === 0) return null;
+  const now = new Date();
+  const todayStr = toLocalIsoDate(now);
+  const todayDow = now.getDay();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const yesterdayStr = toLocalIsoDate(yesterday);
+  const yesterdayDow = yesterday.getDay();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  const parseMin = (t?: string): number => {
+    if (!t) return 0;
+    const [h, m] = t.split(':').map(Number);
+    return Number.isNaN(h) || Number.isNaN(m) ? 0 : h * 60 + m;
+  };
+
+  // Prefer a shift currently in progress (including overnight shift started yesterday)
+  for (const r of rota) {
+    const shift = r?.shift;
+    if (!shift) continue;
+    const startMin = parseMin(shift.start_time);
+    const endMin = parseMin(shift.end_time);
+    const isOvernight = endMin < startMin;
+    const activeToday = isRotaItemActiveOnDate(r, todayStr, todayDow);
+    const activeYesterday = isRotaItemActiveOnDate(r, yesterdayStr, yesterdayDow);
+
+    const inProgress = isOvernight
+      ? (activeToday && nowMinutes >= startMin) || (activeYesterday && nowMinutes < endMin)
+      : activeToday && nowMinutes >= startMin && nowMinutes < endMin;
+
+    if (inProgress) return shift;
+  }
+
+  // Otherwise pick a shift scheduled for today
+  const todayItem = rota.find((r) => r?.shift && isRotaItemActiveOnDate(r, todayStr, todayDow));
+  return todayItem?.shift || null;
+};
 
 interface SosTriggerModalProps {
   visible: boolean;
@@ -37,8 +100,40 @@ export const SosTriggerModal: React.FC<SosTriggerModalProps> = ({
   const [isTriggering, setIsTriggering] = useState(false);
   const [controlRoomPhone, setControlRoomPhone] = useState('+44 800 002 9494');
   const [emergencyNumber, setEmergencyNumber] = useState('999');
+  const [resolvedShift, setResolvedShift] = useState<any>(null);
+  const [configBranchName, setConfigBranchName] = useState<string | undefined>(undefined);
 
-  // Load active alert and config on open
+  const resolveCurrentShift = useCallback(async (): Promise<any | null> => {
+    if (activeShift) return activeShift;
+
+    try {
+      let activeAtt: any = null;
+      try {
+        activeAtt = await api.getCurrentAttendance();
+      } catch {
+        activeAtt = await offlineDb.getCache<any>('active_attendance');
+      }
+      if (
+        activeAtt &&
+        (activeAtt.status === 'checked_in' || activeAtt.status === 'in_progress') &&
+        activeAtt.shift
+      ) {
+        return activeAtt.shift;
+      }
+
+      let rota: any[] | null = null;
+      try {
+        rota = await api.getMyRota();
+      } catch {
+        rota = await offlineDb.getCache<any[]>('my_rota');
+      }
+      return pickCurrentShiftFromRota(rota);
+    } catch {
+      return null;
+    }
+  }, [activeShift]);
+
+  // Load active alert, resolved shift, and config on open
   useEffect(() => {
     if (!visible) return;
 
@@ -53,6 +148,12 @@ export const SosTriggerModal: React.FC<SosTriggerModalProps> = ({
       }
     });
 
+    resolveCurrentShift().then((shift) => {
+      if (isMounted) {
+        setResolvedShift(shift);
+      }
+    });
+
     sosMobileApi.getConfig().then((cfg) => {
       if (isMounted && cfg) {
         if (cfg.control_room_phone) {
@@ -62,13 +163,16 @@ export const SosTriggerModal: React.FC<SosTriggerModalProps> = ({
         if (cfg.emergency_services_number) {
           setEmergencyNumber(cfg.emergency_services_number);
         }
+        if (cfg.branch_name) {
+          setConfigBranchName(cfg.branch_name);
+        }
       }
     });
 
     return () => {
       isMounted = false;
     };
-  }, [visible]);
+  }, [visible, resolveCurrentShift]);
 
   const handleCall = async (phone: string, label: string) => {
     const cleanPhone = phone.replace(/\s+/g, '');
@@ -97,6 +201,8 @@ export const SosTriggerModal: React.FC<SosTriggerModalProps> = ({
 
     const requestId = generateRequestId();
     const deviceTime = new Date().toISOString();
+
+    const effectiveShift = activeShift || resolvedShift || (await resolveCurrentShift());
 
     let lat = 51.5074;
     let lng = -0.1278;
@@ -132,16 +238,16 @@ export const SosTriggerModal: React.FC<SosTriggerModalProps> = ({
         if (accuracy_m && accuracy_m > 150) {
           isLastKnown = true;
         }
-      } else if (activeShift?.branch?.lat && activeShift?.branch?.lng) {
-        lat = Number(activeShift.branch.lat);
-        lng = Number(activeShift.branch.lng);
+      } else if (effectiveShift?.branch?.lat && effectiveShift?.branch?.lng) {
+        lat = Number(effectiveShift.branch.lat);
+        lng = Number(effectiveShift.branch.lng);
         isLastKnown = true;
       }
     } catch {
       isLastKnown = true;
-      if (activeShift?.branch?.lat && activeShift?.branch?.lng) {
-        lat = Number(activeShift.branch.lat);
-        lng = Number(activeShift.branch.lng);
+      if (effectiveShift?.branch?.lat && effectiveShift?.branch?.lng) {
+        lat = Number(effectiveShift.branch.lat);
+        lng = Number(effectiveShift.branch.lng);
       }
     }
 
@@ -153,10 +259,10 @@ export const SosTriggerModal: React.FC<SosTriggerModalProps> = ({
       accuracy_m,
       is_last_known: isLastKnown,
       device_time: deviceTime,
-      shift_id: activeShift?.id || null,
-      shift_name: activeShift?.name || 'On-Duty Shift',
-      branch_id: activeShift?.branch_id || activeShift?.branch?.id,
-      branch_name: activeShift?.branch?.name || 'Current Site',
+      shift_id: effectiveShift?.id || null,
+      shift_name: effectiveShift?.name || 'On-Duty Shift',
+      branch_id: effectiveShift?.branch_id || effectiveShift?.branch?.id,
+      branch_name: effectiveShift?.branch?.name || configBranchName || 'Current Site',
       created_at: deviceTime,
     };
 
@@ -185,6 +291,10 @@ export const SosTriggerModal: React.FC<SosTriggerModalProps> = ({
           id: res.alert.id,
           status: 'sent',
           server_time: res.alert.server_time,
+          shift_id: res.alert.shift_id ?? newAlert.shift_id,
+          shift_name: res.alert.shift_name || newAlert.shift_name,
+          branch_id: res.alert.branch_id || newAlert.branch_id,
+          branch_name: res.alert.branch_name || newAlert.branch_name,
         };
         setActiveAlert(confirmedAlert);
         await sosStorage.saveActiveAlert(confirmedAlert);

@@ -409,7 +409,7 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.geoCardBorder,
     padding: 14,
     marginBottom: theme.spacing.base,
-    shadowColor: theme.colors.shadow,
+    shadowColor: theme.colors.geoCardShadow,
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.28,
     shadowRadius: 10,

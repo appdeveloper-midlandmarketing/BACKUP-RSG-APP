@@ -23,6 +23,8 @@ export const payrollPlugin: WebPlugin = {
     to: '/payroll',
     label: 'Payroll',
     icon: <PoundSterling size={20} />,
+    group: 'payroll',
+    roles: ['admin'],
     children: [
       {
         to: '/payroll/periods',

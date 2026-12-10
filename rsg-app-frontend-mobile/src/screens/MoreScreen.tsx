@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -13,13 +13,16 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { useOffline } from '../context/OfflineContext';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { theme } from '../theme';
 import { resolvePhotoUri, API_URL } from '../config';
+import { authStorage } from '../services/storage';
 import { FaceAuthModal } from '../plugins/faceAuth';
+import { getPluginProfileCards } from '../plugins';
 
 export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { isUnfolded, horizontalPadding, maxContentWidth } = useResponsiveLayout();
@@ -34,23 +37,48 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   } = useAuth();
 
   const {
-    pendingCount,
     isSyncing,
     queueItems,
     syncNow,
-    refreshQueue,
   } = useOffline();
 
   const [profileModalVisible, setProfileModalVisible] = useState<boolean>(false);
   const [showFaceRegisterModal, setShowFaceRegisterModal] = useState<boolean>(false);
+  const [serverBaseUrl, setServerBaseUrl] = useState<string | null>(() =>
+    authStorage.getCachedServerUrl()
+  );
   const [photoError, setPhotoError] = useState<boolean>(false);
   const [heroPhotoError, setHeroPhotoError] = useState<boolean>(false);
 
-  useEffect(() => {
-    refreshUser().catch(() => {});
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      authStorage
+        .getServerUrl()
+        .then((url) => {
+          if (active) {
+            setServerBaseUrl(url || API_URL);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setServerBaseUrl(API_URL);
+          }
+        });
+      refreshUser().catch(() => {});
+      return () => {
+        active = false;
+      };
+    }, [refreshUser])
+  );
 
-  const photoUri = resolvePhotoUri(user?.photo_url, API_URL);
+  const rawPhotoUrl = user?.photo_url || (user as any)?.profile_image;
+  const photoUri = serverBaseUrl ? resolvePhotoUri(rawPhotoUrl, serverBaseUrl) : null;
+
+  useEffect(() => {
+    setPhotoError(false);
+    setHeroPhotoError(false);
+  }, [photoUri]);
 
   const handleToggleBiometrics = async (value: boolean) => {
     if (value) {
@@ -102,6 +130,7 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     if (hasPhoto) {
       return (
         <Image
+          key={photoUri}
           source={{ uri: photoUri }}
           style={{
             width: size,
@@ -268,29 +297,10 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
         {/* ─── 3. Quick 2-Column Grid Cards ────────────────────────── */}
         <View style={styles.gridRow}>
-          {/* Card 1: Offline Queue Storage (Interactive Sync) */}
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={syncNow}
-            style={styles.gridCard}
-          >
-            <View style={styles.gridCardTop}>
-              <View style={[styles.pillBadge, pendingCount > 0 ? styles.pillWarning : styles.pillSuccess]}>
-                <Text style={[styles.pillBadgeText, pendingCount > 0 ? styles.pillWarningText : styles.pillSuccessText]}>
-                  {pendingCount > 0 ? `${pendingCount} PENDING` : 'SYNCED'}
-                </Text>
-              </View>
-              {isSyncing ? (
-                <ActivityIndicator size="small" color={theme.colors.primary} />
-              ) : (
-                <MaterialCommunityIcons name="arrow-top-right" size={18} color={theme.colors.textDim} />
-              )}
-            </View>
-            <Text style={styles.gridCardTitle}>Offline Queue</Text>
-            <Text style={styles.gridCardSub} numberOfLines={1}>
-              {pendingCount > 0 ? 'Tap to sync SQLite' : 'All transactions live'}
-            </Text>
-          </TouchableOpacity>
+          {/* Card 1: Plugin Quick Card (e.g. My Pay) */}
+          {getPluginProfileCards().map((ProfileCard, idx) => (
+            <ProfileCard key={`plugin-profile-card-${idx}`} navigation={navigation} />
+          ))}
 
           {/* Card 2: Assigned Branch (Non-clickable, button function removed) */}
           <View style={styles.gridCard}>

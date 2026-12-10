@@ -24,6 +24,7 @@ export const DEFAULT_SERVER_URL = API_URL;
 
 // In-memory fallback for environments without SecureStore support
 const memoryFallback = new Map<string, string>();
+let cachedServerUrl: string | null = null;
 
 async function setItem(key: string, value: string): Promise<void> {
   try {
@@ -137,14 +138,25 @@ export const authStorage = {
   setBiometricsEnabled: (enabled: boolean) =>
     setItem(BIOMETRICS_KEY, enabled ? 'true' : 'false'),
 
+  getCachedServerUrl: (): string | null => cachedServerUrl,
   getServerUrl: async (): Promise<string> => {
     const custom = await getItem(SERVER_URL_KEY);
     if (custom && custom.includes('192.168.1.40')) {
       await deleteItem(SERVER_URL_KEY);
+      cachedServerUrl = DEFAULT_SERVER_URL;
       return DEFAULT_SERVER_URL;
     }
-    return custom || DEFAULT_SERVER_URL;
+    const resolved = custom || DEFAULT_SERVER_URL;
+    cachedServerUrl = resolved;
+    return resolved;
   },
-  setServerUrl: (url: string) => setItem(SERVER_URL_KEY, url.trim()),
-  clearServerUrl: () => deleteItem(SERVER_URL_KEY),
+  setServerUrl: (url: string) => {
+    const trimmed = url.trim();
+    cachedServerUrl = trimmed;
+    return setItem(SERVER_URL_KEY, trimmed);
+  },
+  clearServerUrl: () => {
+    cachedServerUrl = DEFAULT_SERVER_URL;
+    return deleteItem(SERVER_URL_KEY);
+  },
 };

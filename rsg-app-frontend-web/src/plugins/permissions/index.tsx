@@ -10,7 +10,8 @@ export const permissionsPlugin: WebPlugin = {
     key: 'permissions',
     to: '/permissions',
     label: 'Permissions',
-    icon: <Clock size={20} />,
+    icon: <Clock size={16} />,
+    group: 'employees',
   },
   routes: [
     {

@@ -23,6 +23,366 @@ export class SosService {
   }
 
   /**
+   * Convert HH:mm time string to minutes from midnight.
+   */
+  private parseTimeToMinutes(timeStr: string): number {
+    const [h, m] = timeStr.split(':').map(Number);
+    if (Number.isNaN(h) || Number.isNaN(m)) return 0;
+    return h * 60 + m;
+  }
+
+  /**
+   * Resolve local wall-clock date string (YYYY-MM-DD), minutes from midnight,
+   * and day of week (0-6, Sun-Sat) for a branch's IANA timezone.
+   */
+  private getBranchWallClock(
+    date: Date,
+    timeZone?: string | null
+  ): { dateStr: string; minutesFromMidnight: number; dayOfWeek: number } {
+    const tz = timeZone || 'Europe/London';
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        weekday: 'short',
+      }).formatToParts(date);
+
+      const get = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+      const year = get('year');
+      const month = get('month');
+      const day = get('day');
+      const hour = Number(get('hour')) % 24;
+      const minute = Number(get('minute'));
+      const weekdayMap: Record<string, number> = {
+        Sun: 0,
+        Mon: 1,
+        Tue: 2,
+        Wed: 3,
+        Thu: 4,
+        Fri: 5,
+        Sat: 6,
+      };
+      const dayOfWeek = weekdayMap[get('weekday')] ?? date.getUTCDay();
+
+      return {
+        dateStr: `${year}-${month}-${day}`,
+        minutesFromMidnight: hour * 60 + minute,
+        dayOfWeek,
+      };
+    } catch {
+      return {
+        dateStr: date.toISOString().slice(0, 10),
+        minutesFromMidnight: date.getUTCHours() * 60 + date.getUTCMinutes(),
+        dayOfWeek: date.getUTCDay(),
+      };
+    }
+  }
+
+  /**
+   * Fetch approved leave dates (YYYY-MM-DD) for a guard around the target date.
+   * Gracefully returns an empty set if the leave plugin table does not exist.
+   */
+  private async getApprovedLeaveDates(userId: string, referenceDate: Date): Promise<Set<string>> {
+    const leaveDates = new Set<string>();
+    try {
+      const from = new Date(referenceDate.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const to = new Date(referenceDate.getTime() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const rows = await prisma.$queryRawUnsafe<{ start_date: string; end_date: string }[]>(
+        `SELECT start_date, end_date FROM leave_requests
+         WHERE status = 'approved' AND user_id = ? AND end_date >= ? AND start_date <= ?`,
+        userId,
+        from,
+        to
+      );
+
+      for (const row of rows) {
+        const startStr = String(row.start_date).slice(0, 10);
+        const endStr = String(row.end_date).slice(0, 10);
+        const effStart = startStr > from ? startStr : from;
+        const effEnd = endStr < to ? endStr : to;
+        if (!effStart || !effEnd || effStart > effEnd) continue;
+
+        const [sy, sm, sd] = effStart.split('-').map(Number);
+        const [ey, em, ed] = effEnd.split('-').map(Number);
+        const cur = new Date(Date.UTC(sy, sm - 1, sd));
+        const end = new Date(Date.UTC(ey, em - 1, ed));
+        while (cur <= end) {
+          leaveDates.add(cur.toISOString().slice(0, 10));
+          cur.setUTCDate(cur.getUTCDate() + 1);
+        }
+      }
+    } catch {
+      // Leave plugin table may not be initialized
+    }
+    return leaveDates;
+  }
+
+  /**
+   * Check whether a shift assignment is active on a given calendar date (YYYY-MM-DD).
+   */
+  private isAssignmentActiveOnDate(
+    assignment: {
+      start_date: Date;
+      end_date: Date | null;
+      days_of_week: unknown;
+      excluded_dates: unknown;
+    },
+    targetDateStr: string,
+    targetDow: number,
+    approvedLeaveDates: Set<string>
+  ): boolean {
+    const startStr = assignment.start_date.toISOString().slice(0, 10);
+    const endStr = assignment.end_date ? assignment.end_date.toISOString().slice(0, 10) : null;
+
+    if (endStr && endStr < startStr) return false;
+    if (targetDateStr < startStr) return false;
+    if (endStr && targetDateStr > endStr) return false;
+
+    if (Array.isArray(assignment.days_of_week) && assignment.days_of_week.length > 0) {
+      if (!(assignment.days_of_week as number[]).includes(targetDow)) {
+        return false;
+      }
+    }
+
+    const excluded = Array.isArray(assignment.excluded_dates)
+      ? (assignment.excluded_dates as string[])
+      : [];
+    if (excluded.includes(targetDateStr)) return false;
+    if (approvedLeaveDates.has(targetDateStr)) return false;
+
+    return true;
+  }
+
+  /**
+   * Resolves the guard's shift and branch for an SOS alert or config lookup.
+   * Priority:
+   * 1. Explicit shift_id (deriving branch_id from that shift if not explicitly given)
+   * 2. Active checked-in attendance record
+   * 3. Active / today's shift assignment (in branch timezone, handling overnight shifts)
+   * 4. Guard profile branch_id
+   * 5. Guard's nearest upcoming non-voided shift assignment branch (branch only)
+   * 6. First active branch fallback (ensures SOS never fails due to missing branch)
+   */
+  async resolveGuardShiftAndBranch(
+    userId: string,
+    options?: {
+      inputShiftId?: string | null;
+      inputBranchId?: string | null;
+      userBranchId?: string | null;
+      referenceDate?: Date;
+      allowAnyBranchFallback?: boolean;
+    }
+  ): Promise<{ shiftId?: string; branchId?: string }> {
+    const explicitBranchId = options?.inputBranchId || undefined;
+    let branchId = explicitBranchId;
+    let shiftId = options?.inputShiftId || undefined;
+    const referenceDate = options?.referenceDate || new Date();
+
+    // 1. If shift_id was explicitly provided, derive branch_id from it if needed
+    if (shiftId && !branchId) {
+      const explicitShift = await prisma.shift.findUnique({
+        where: { id: shiftId },
+        select: { id: true, branch_id: true },
+      });
+      if (explicitShift?.branch_id) {
+        branchId = explicitShift.branch_id;
+      }
+    }
+
+    // 2. Check active checked-in attendance to auto-detect shift & branch
+    if (!shiftId || !branchId) {
+      const activeAttendance = await prisma.attendance.findFirst({
+        where: {
+          user_id: userId,
+          status: 'checked_in',
+          check_out_at: null,
+        },
+        include: {
+          shift: { select: { id: true, branch_id: true, name: true } },
+        },
+        orderBy: { check_in_at: 'desc' },
+      });
+
+      if (activeAttendance) {
+        const attendanceBranchId = activeAttendance.shift?.branch_id;
+        if (!branchId && attendanceBranchId) {
+          branchId = attendanceBranchId;
+        }
+        if (
+          !shiftId &&
+          activeAttendance.shift_id &&
+          (!explicitBranchId || attendanceBranchId === explicitBranchId)
+        ) {
+          shiftId = activeAttendance.shift_id;
+        }
+      }
+    }
+
+    // 3. Check the guard's shift assignments (active now or scheduled for today)
+    let validAssignments: Array<{
+      id: string;
+      shift_id: string;
+      start_date: Date;
+      end_date: Date | null;
+      days_of_week: unknown;
+      excluded_dates: unknown;
+      shift: {
+        id: string;
+        branch_id: string;
+        name: string;
+        start_time: string;
+        end_time: string;
+        branch: { id: string; name: string; timezone: string; is_active: boolean; deleted_at: Date | null };
+      };
+    }> = [];
+
+    if (!shiftId || !branchId) {
+      const rawAssignments = await prisma.shiftAssignment.findMany({
+        where: {
+          user_id: userId,
+          shift: {
+            deleted_at: null,
+            is_active: true,
+          },
+        },
+        include: {
+          shift: {
+            select: {
+              id: true,
+              branch_id: true,
+              name: true,
+              start_time: true,
+              end_time: true,
+              branch: {
+                select: {
+                  id: true,
+                  name: true,
+                  timezone: true,
+                  is_active: true,
+                  deleted_at: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: { start_date: 'asc' },
+      });
+
+      // Filter out voided assignments (end_date < start_date) and inactive/deleted branches
+      validAssignments = rawAssignments.filter((a) => {
+        if (!a.shift?.branch || !a.shift.branch.is_active || a.shift.branch.deleted_at) {
+          return false;
+        }
+        if (a.end_date && a.end_date.getTime() < a.start_date.getTime()) {
+          return false;
+        }
+        if (explicitBranchId && a.shift.branch_id !== explicitBranchId) {
+          return false;
+        }
+        return true;
+      });
+
+      if (validAssignments.length > 0) {
+        const approvedLeaveDates = await this.getApprovedLeaveDates(userId, referenceDate);
+
+        let bestMatch: { shiftId: string; branchId: string; score: number } | null = null;
+
+        for (const a of validAssignments) {
+          const wall = this.getBranchWallClock(referenceDate, a.shift.branch.timezone);
+          const todayMidnight = new Date(`${wall.dateStr}T00:00:00.000Z`);
+          const yesterdayMidnight = new Date(todayMidnight.getTime() - 24 * 60 * 60 * 1000);
+          const yesterdayStr = yesterdayMidnight.toISOString().slice(0, 10);
+          const yesterdayDow = yesterdayMidnight.getUTCDay();
+
+          const assignedToday = this.isAssignmentActiveOnDate(
+            a,
+            wall.dateStr,
+            wall.dayOfWeek,
+            approvedLeaveDates
+          );
+          const assignedYesterday = this.isAssignmentActiveOnDate(
+            a,
+            yesterdayStr,
+            yesterdayDow,
+            approvedLeaveDates
+          );
+
+          const startMin = this.parseTimeToMinutes(a.shift.start_time);
+          const endMin = this.parseTimeToMinutes(a.shift.end_time);
+          const isOvernight = endMin < startMin;
+
+          const isInProgress = isOvernight
+            ? (assignedToday && wall.minutesFromMidnight >= startMin) ||
+              (assignedYesterday && wall.minutesFromMidnight < endMin)
+            : assignedToday &&
+              wall.minutesFromMidnight >= startMin &&
+              wall.minutesFromMidnight < endMin;
+
+          let score: number | null = null;
+          if (isInProgress) {
+            score = 0;
+          } else if (assignedToday) {
+            if (wall.minutesFromMidnight < startMin) {
+              // Upcoming shift later today — prefer the earliest upcoming shift
+              score = 10000 + (startMin - wall.minutesFromMidnight);
+            } else {
+              // Shift already finished earlier today — prefer the most recently ended shift
+              score = 20000 + Math.max(0, wall.minutesFromMidnight - endMin);
+            }
+          }
+
+          if (score !== null && (!bestMatch || score < bestMatch.score)) {
+            bestMatch = {
+              shiftId: a.shift.id,
+              branchId: a.shift.branch_id,
+              score,
+            };
+          }
+        }
+
+        if (bestMatch) {
+          if (!shiftId) shiftId = bestMatch.shiftId;
+          if (!branchId) branchId = bestMatch.branchId;
+        }
+      }
+    }
+
+    // 4. Fallback to guard's profile branch_id
+    if (!branchId && options?.userBranchId) {
+      branchId = options.userBranchId;
+    }
+
+    // 5. Fallback to guard's nearest upcoming (or most recent) non-voided shift assignment's branch
+    if (!branchId && validAssignments.length > 0) {
+      const todayUtcStr = referenceDate.toISOString().slice(0, 10);
+      const upcoming = validAssignments.find((a) => {
+        const endStr = a.end_date ? a.end_date.toISOString().slice(0, 10) : null;
+        return !endStr || endStr >= todayUtcStr;
+      });
+      const fallbackAssignment = upcoming || validAssignments[validAssignments.length - 1];
+      branchId = fallbackAssignment.shift.branch_id;
+    }
+
+    // 6. Absolute last resort: first active branch (so SOS never fails)
+    if (!branchId && options?.allowAnyBranchFallback !== false) {
+      const firstBranch = await prisma.branch.findFirst({
+        where: { is_active: true, deleted_at: null },
+        select: { id: true },
+      });
+      if (firstBranch) {
+        branchId = firstBranch.id;
+      }
+    }
+
+    return { shiftId, branchId };
+  }
+
+  /**
    * Triggers an SOS emergency alert from a guard or manager.
    * Saves: guard, shift, branch, time (device & server in UTC), GPS location, status (active).
    * Creates a critical alert in the Alerts queue with map location.
@@ -59,46 +419,29 @@ export class SosService {
       throw new AppError('USER_SUSPENDED', 'Suspended guards cannot access system resources', 403);
     }
 
-    // Determine branch_id
-    let branchId = input.branch_id;
-    let shiftId = input.shift_id;
+    // Parse device time or fallback to now (used for accurate shift/branch resolution too)
+    let deviceTime = new Date();
+    if (input.device_time) {
+      const parsed = new Date(input.device_time);
+      if (!isNaN(parsed.getTime())) {
+        deviceTime = parsed;
+      }
+    }
 
-    // Check active attendance to auto-detect shift & branch if not provided
-    const activeAttendance = await prisma.attendance.findFirst({
-      where: {
-        user_id: user.id,
-        status: 'checked_in',
-        check_out_at: null,
-      },
-      include: {
-        shift: { select: { id: true, branch_id: true, name: true } },
-      },
-      orderBy: { check_in_at: 'desc' },
+    // Resolve shift_id and branch_id (explicit -> active attendance -> assigned shift -> user branch -> fallback)
+    const resolved = await this.resolveGuardShiftAndBranch(user.id, {
+      inputShiftId: input.shift_id,
+      inputBranchId: input.branch_id,
+      userBranchId: guardUser.branch_id,
+      referenceDate: deviceTime,
+      allowAnyBranchFallback: true,
     });
 
-    if (activeAttendance) {
-      if (!shiftId && activeAttendance.shift_id) {
-        shiftId = activeAttendance.shift_id;
-      }
-      if (!branchId && activeAttendance.shift?.branch_id) {
-        branchId = activeAttendance.shift.branch_id;
-      }
-    }
+    const branchId = resolved.branchId;
+    const shiftId = resolved.shiftId;
 
     if (!branchId) {
-      branchId = guardUser.branch_id || undefined;
-    }
-
-    if (!branchId) {
-      // Fallback to first available active branch
-      const firstBranch = await prisma.branch.findFirst({
-        where: { is_active: true },
-        select: { id: true },
-      });
-      if (!firstBranch) {
-        throw new AppError('BRANCH_NOT_FOUND', 'No valid branch found to register SOS alert', 400);
-      }
-      branchId = firstBranch.id;
+      throw new AppError('BRANCH_NOT_FOUND', 'No valid branch found to register SOS alert', 400);
     }
 
     // Verify branch exists
@@ -108,15 +451,6 @@ export class SosService {
     });
     if (!branch) {
       throw new AppError('BRANCH_NOT_FOUND', `Branch '${branchId}' does not exist`, 404);
-    }
-
-    // Parse device time or fallback to now
-    let deviceTime = new Date();
-    if (input.device_time) {
-      const parsed = new Date(input.device_time);
-      if (!isNaN(parsed.getTime())) {
-        deviceTime = parsed;
-      }
     }
 
     const sosId = crypto.randomUUID();

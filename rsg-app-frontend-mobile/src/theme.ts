@@ -92,9 +92,10 @@ export const theme = {
     dateStripActiveText: '#ffffff',
     dateStripActiveWeekday: '#ffffff',
 
-    // Geofence Range Card (Dark capsule with glowing red accent bar)
-    geoCardBg: '#0f0f11',
-    geoCardBorder: '#27272a',
+    // Geofence Range Card (Pure black capsule with glowing red accent bar)
+    geoCardBg: '#000000',
+    geoCardBorder: '#262626',
+    geoCardShadow: '#000000',
     geoCardPinBg: '#ffffff',
     geoCardPinIcon: '#000000',
     geoCardTitle: '#ffffff',
@@ -108,8 +109,8 @@ export const theme = {
     geoCardGpsErrorText: '#f87171',
     geoCardGpsLocatingBg: 'rgba(217, 119, 6, 0.14)',
     geoCardGpsLocatingText: '#fbbf24',
-    geoCardInsetBg: '#1c1c1f',
-    geoCardInsetBorder: '#2e2e33',
+    geoCardInsetBg: '#141414',
+    geoCardInsetBorder: '#262626',
     geoCardActionBtnBg: '#eb0505',
     geoCardActionBtnIcon: '#ffffff',
     geoCardDistanceText: '#e4e4e7',

@@ -18,6 +18,7 @@ import { theme } from '../../theme';
 import { payrollMobileApi } from './api';
 import { emitPayrollDataChanged, navigateToPayrollScreen } from './navigationBridge';
 import { payrollStorage } from './storage';
+import { payrollSyncManager } from './syncManager';
 import type { PayrollReplyAlertItem } from './types';
 
 const POLL_MS = 35_000;
@@ -141,6 +142,7 @@ export const PayrollNotificationOverlay: React.FC = () => {
   useEffect(() => {
     if (!isAuthenticated || !user?.id) return;
 
+    payrollSyncManager.start(user.id);
     checkTicketsForUpdates().catch(() => {});
     const timer = setInterval(() => {
       if (!AppState.currentState || AppState.currentState === 'active') {

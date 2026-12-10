@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   FlatList,
+  ScrollView,
   RefreshControl,
   TouchableOpacity,
 } from 'react-native';
@@ -20,7 +21,7 @@ import { api } from '../services/api';
 import { RotaItem } from '../types/shift';
 
 export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
-  const { isUnfolded, horizontalPadding, bottomTabClearance } = useResponsiveLayout();
+  const { isUnfolded, horizontalPadding, paneGap, bottomTabClearance } = useResponsiveLayout();
   const [rotaItems, setRotaItems] = useState<RotaItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -51,21 +52,26 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
   const todayStr = new Date().toISOString().slice(0, 10);
 
-  const filteredRota = rotaItems.filter((item) => {
+  const todayShifts = rotaItems.filter((item) => {
     const start = String(item.start_date || '').slice(0, 10);
     const end = item.end_date ? String(item.end_date).slice(0, 10) : null;
     const isExcluded = Boolean(item.excluded_dates?.includes(todayStr));
-
-    if (filter === 'today') {
-      return start <= todayStr && (!end || end >= todayStr) && !isExcluded;
-    }
-    if (filter === 'upcoming') {
-      return !end || end >= todayStr;
-    }
-    return true;
+    return start <= todayStr && (!end || end >= todayStr) && !isExcluded;
   });
 
-  const renderItem = ({ item }: { item: RotaItem }) => {
+  const upcomingShifts = rotaItems.filter((item) => {
+    const end = item.end_date ? String(item.end_date).slice(0, 10) : null;
+    return !end || end >= todayStr;
+  });
+
+  const filteredRota =
+    filter === 'today'
+      ? todayShifts
+      : filter === 'upcoming'
+      ? upcomingShifts
+      : rotaItems;
+
+  const renderShiftCard = (item: RotaItem, key?: string) => {
     const shift = item.shift;
     const branch = shift.branch;
     const start = String(item.start_date || '').slice(0, 10);
@@ -77,7 +83,8 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
     return (
       <Card
-        style={isUnfolded ? { ...styles.shiftCard, flex: 1 } : styles.shiftCard}
+        key={key}
+        style={styles.shiftCard}
         highlightBorder={isToday}
       >
         <View style={styles.cardHeaderRow}>
@@ -141,6 +148,8 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     );
   };
 
+  const renderItem = ({ item }: { item: RotaItem }) => renderShiftCard(item);
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
       <Header
@@ -150,74 +159,78 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         onPressProfile={() => navigation.navigate('More')}
       />
 
-      {/* Filter Tabs */}
-      <View style={styles.filterRow}>
-        <TouchableOpacity
-          style={[styles.filterTab, filter === 'all' && styles.filterTabActive]}
-          onPress={() => setFilter('all')}
-        >
-          <Text
-            style={[
-              styles.filterTabText,
-              filter === 'all' && styles.filterTabTextActive,
-            ]}
+      {/* Filter Tabs (folded / standard phone only) */}
+      {!isUnfolded && (
+        <View style={styles.filterRow}>
+          <TouchableOpacity
+            style={[styles.filterTab, filter === 'all' && styles.filterTabActive]}
+            onPress={() => setFilter('all')}
           >
-            All Shifts ({rotaItems.length})
-          </Text>
-        </TouchableOpacity>
+            <Text
+              style={[
+                styles.filterTabText,
+                filter === 'all' && styles.filterTabTextActive,
+              ]}
+            >
+              All Shifts ({rotaItems.length})
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.filterTab, filter === 'today' && styles.filterTabActive]}
-          onPress={() => setFilter('today')}
-        >
-          <Text
-            style={[
-              styles.filterTabText,
-              filter === 'today' && styles.filterTabTextActive,
-            ]}
+          <TouchableOpacity
+            style={[styles.filterTab, filter === 'today' && styles.filterTabActive]}
+            onPress={() => setFilter('today')}
           >
-            Today's Duty
-          </Text>
-        </TouchableOpacity>
+            <Text
+              style={[
+                styles.filterTabText,
+                filter === 'today' && styles.filterTabTextActive,
+              ]}
+            >
+              Today's Duty
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.filterTab, filter === 'upcoming' && styles.filterTabActive]}
-          onPress={() => setFilter('upcoming')}
-        >
-          <Text
-            style={[
-              styles.filterTabText,
-              filter === 'upcoming' && styles.filterTabTextActive,
-            ]}
+          <TouchableOpacity
+            style={[styles.filterTab, filter === 'upcoming' && styles.filterTabActive]}
+            onPress={() => setFilter('upcoming')}
           >
-            Upcoming
-          </Text>
-        </TouchableOpacity>
-      </View>
+            <Text
+              style={[
+                styles.filterTabText,
+                filter === 'upcoming' && styles.filterTabTextActive,
+              ]}
+            >
+              Upcoming
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
-      {/* Insights Quick-Access Bar */}
-      <View style={[styles.insightsIconRow, { paddingHorizontal: horizontalPadding }]}>
-        <TouchableOpacity
-          style={styles.insightsIconBtn}
-          activeOpacity={0.8}
-          onPress={() => navigation.navigate('Insights')}
-          accessibilityRole="button"
-          accessibilityLabel="Shift and Attendance Insights"
-        >
-          <View style={styles.insightsBtnLeft}>
-            <View style={styles.insightsIconInner}>
-              <MaterialCommunityIcons name="chart-bar" size={20} color={theme.colors.primary} />
+      {/* Insights Quick-Access Bar (full width on folded phone; placed inside left pane when unfolded) */}
+      {!isUnfolded && (
+        <View style={[styles.insightsIconRow, { paddingHorizontal: horizontalPadding }]}>
+          <TouchableOpacity
+            style={styles.insightsIconBtn}
+            activeOpacity={0.8}
+            onPress={() => navigation.navigate('Insights')}
+            accessibilityRole="button"
+            accessibilityLabel="Shift and Attendance Insights"
+          >
+            <View style={styles.insightsBtnLeft}>
+              <View style={styles.insightsIconInner}>
+                <MaterialCommunityIcons name="chart-bar" size={20} color={theme.colors.primary} />
+              </View>
+              <View style={styles.insightsTextWrap}>
+                <Text style={styles.insightsBtnTitle}>Insights</Text>
+                <Text style={styles.insightsBtnSub} numberOfLines={1}>
+                  Worked hours, punctuality & logs
+                </Text>
+              </View>
             </View>
-            <View style={styles.insightsTextWrap}>
-              <Text style={styles.insightsBtnTitle}>Insights</Text>
-              <Text style={styles.insightsBtnSub} numberOfLines={1}>
-                Worked hours, punctuality & logs
-              </Text>
-            </View>
-          </View>
-          <MaterialCommunityIcons name="chevron-right" size={20} color={theme.colors.primary} />
-        </TouchableOpacity>
-      </View>
+            <MaterialCommunityIcons name="chevron-right" size={20} color={theme.colors.primary} />
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Real Server Error Notice */}
       {serverError && (
@@ -239,43 +252,217 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         </View>
       )}
 
-      <FlatList
-        key={isUnfolded ? 'rota-unfolded-2col' : 'rota-folded-1col'}
-        numColumns={isUnfolded ? 2 : 1}
-        columnWrapperStyle={isUnfolded ? { gap: 16 } : undefined}
-        data={filteredRota}
-        keyExtractor={(item) => item.id}
-        renderItem={renderItem}
-        contentContainerStyle={[
-          styles.listContent,
-          { paddingHorizontal: horizontalPadding, paddingBottom: bottomTabClearance },
-        ]}
-        refreshControl={
-          <RefreshControl
-            refreshing={isLoading}
-            onRefresh={fetchRota}
-            tintColor={theme.colors.primary}
-            colors={[theme.colors.primary]}
-          />
-        }
-        ListEmptyComponent={
-          !isLoading ? (
-            <View style={styles.emptyContainer}>
-              <MaterialCommunityIcons name="calendar-blank-outline" size={56} color={theme.colors.textDim} />
-              <Text style={styles.emptyTitle}>No shift assigned</Text>
-              <Text style={styles.emptySubtitle}>
-                You currently have no shifts assigned for the selected filter.
-              </Text>
-              <Button
-                title="Refresh"
-                onPress={fetchRota}
-                variant="primary"
-                style={{ marginTop: 16 }}
+      {isUnfolded ? (
+        <View
+          style={[
+            styles.splitContainer,
+            { paddingHorizontal: horizontalPadding, gap: paneGap },
+          ]}
+        >
+          {/* Left Pane: Compact Insights Banner + All Shifts */}
+          <ScrollView
+            style={styles.splitPane}
+            contentContainerStyle={[
+              styles.splitPaneContent,
+              { paddingBottom: bottomTabClearance },
+            ]}
+            showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl
+                refreshing={isLoading}
+                onRefresh={fetchRota}
+                tintColor={theme.colors.primary}
+                colors={[theme.colors.primary]}
               />
+            }
+          >
+            <TouchableOpacity
+              style={styles.insightsIconBtnCompact}
+              activeOpacity={0.8}
+              onPress={() => navigation.navigate('Insights')}
+              accessibilityRole="button"
+              accessibilityLabel="Shift and Attendance Insights"
+            >
+              <View style={styles.insightsBtnLeft}>
+                <View style={styles.insightsIconInnerCompact}>
+                  <MaterialCommunityIcons name="chart-bar" size={16} color={theme.colors.primary} />
+                </View>
+                <View style={styles.insightsTextWrap}>
+                  <Text style={styles.insightsBtnTitle}>Insights</Text>
+                  <Text style={styles.insightsBtnSub} numberOfLines={1}>
+                    Worked hours, punctuality & logs
+                  </Text>
+                </View>
+              </View>
+              <MaterialCommunityIcons name="chevron-right" size={18} color={theme.colors.primary} />
+            </TouchableOpacity>
+
+            <View style={styles.paneSectionHeader}>
+              <View style={styles.paneSectionTitleRow}>
+                <View style={styles.paneSectionIconPrimary}>
+                  <MaterialCommunityIcons
+                    name="briefcase-outline"
+                    size={16}
+                    color={theme.colors.primary}
+                  />
+                </View>
+                <Text style={styles.paneSectionTitle}>All Shifts</Text>
+              </View>
+              <View style={styles.paneCountPillPrimary}>
+                <Text style={styles.paneCountPillPrimaryText}>{rotaItems.length}</Text>
+              </View>
             </View>
-          ) : undefined
-        }
-      />
+
+            {rotaItems.length === 0 ? (
+              !isLoading && (
+                <Card style={styles.paneEmptyCard}>
+                  <MaterialCommunityIcons
+                    name="calendar-blank-outline"
+                    size={40}
+                    color={theme.colors.textDim}
+                  />
+                  <Text style={styles.paneEmptyTitle}>No shift assigned</Text>
+                  <Text style={styles.paneEmptySubtitle}>
+                    You currently have no shifts assigned.
+                  </Text>
+                  <Button
+                    title="Refresh"
+                    onPress={fetchRota}
+                    variant="primary"
+                    size="sm"
+                    style={{ marginTop: 12 }}
+                  />
+                </Card>
+              )
+            ) : (
+              rotaItems.map((item) => renderShiftCard(item, `all-${item.id}`))
+            )}
+          </ScrollView>
+
+          {/* Right Pane: Today's Duty & Upcoming */}
+          <ScrollView
+            style={styles.splitPane}
+            contentContainerStyle={[
+              styles.splitPaneContent,
+              { paddingBottom: bottomTabClearance },
+            ]}
+            showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl
+                refreshing={isLoading}
+                onRefresh={fetchRota}
+                tintColor={theme.colors.primary}
+                colors={[theme.colors.primary]}
+              />
+            }
+          >
+            {/* Today's Duty Section */}
+            <View style={styles.paneSectionHeader}>
+              <View style={styles.paneSectionTitleRow}>
+                <View style={styles.paneSectionIconSuccess}>
+                  <MaterialCommunityIcons
+                    name="calendar-today"
+                    size={16}
+                    color={theme.colors.success}
+                  />
+                </View>
+                <Text style={styles.paneSectionTitle}>Today's Duty</Text>
+              </View>
+              <View style={styles.paneCountPillSuccess}>
+                <Text style={styles.paneCountPillSuccessText}>{todayShifts.length}</Text>
+              </View>
+            </View>
+
+            {todayShifts.length === 0 ? (
+              !isLoading && (
+                <Card style={styles.paneEmptyCard}>
+                  <MaterialCommunityIcons
+                    name="calendar-check-outline"
+                    size={32}
+                    color={theme.colors.textDim}
+                  />
+                  <Text style={styles.paneEmptyTitle}>No duty for today</Text>
+                  <Text style={styles.paneEmptySubtitle}>
+                    You have no active shift scheduled for today.
+                  </Text>
+                </Card>
+              )
+            ) : (
+              todayShifts.map((item) => renderShiftCard(item, `today-${item.id}`))
+            )}
+
+            {/* Upcoming Section */}
+            <View style={[styles.paneSectionHeader, styles.paneSectionSpacer]}>
+              <View style={styles.paneSectionTitleRow}>
+                <View style={styles.paneSectionIconInk}>
+                  <MaterialCommunityIcons
+                    name="calendar-clock"
+                    size={16}
+                    color={theme.colors.ink}
+                  />
+                </View>
+                <Text style={styles.paneSectionTitle}>Upcoming</Text>
+              </View>
+              <View style={styles.paneCountPillInk}>
+                <Text style={styles.paneCountPillInkText}>{upcomingShifts.length}</Text>
+              </View>
+            </View>
+
+            {upcomingShifts.length === 0 ? (
+              !isLoading && (
+                <Card style={styles.paneEmptyCard}>
+                  <MaterialCommunityIcons
+                    name="calendar-blank-outline"
+                    size={32}
+                    color={theme.colors.textDim}
+                  />
+                  <Text style={styles.paneEmptyTitle}>No upcoming shifts</Text>
+                  <Text style={styles.paneEmptySubtitle}>
+                    Upcoming scheduled shifts will appear here.
+                  </Text>
+                </Card>
+              )
+            ) : (
+              upcomingShifts.map((item) => renderShiftCard(item, `upcoming-${item.id}`))
+            )}
+          </ScrollView>
+        </View>
+      ) : (
+        <FlatList
+          data={filteredRota}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingHorizontal: horizontalPadding, paddingBottom: bottomTabClearance },
+          ]}
+          refreshControl={
+            <RefreshControl
+              refreshing={isLoading}
+              onRefresh={fetchRota}
+              tintColor={theme.colors.primary}
+              colors={[theme.colors.primary]}
+            />
+          }
+          ListEmptyComponent={
+            !isLoading ? (
+              <View style={styles.emptyContainer}>
+                <MaterialCommunityIcons name="calendar-blank-outline" size={56} color={theme.colors.textDim} />
+                <Text style={styles.emptyTitle}>No shift assigned</Text>
+                <Text style={styles.emptySubtitle}>
+                  You currently have no shifts assigned for the selected filter.
+                </Text>
+                <Button
+                  title="Refresh"
+                  onPress={fetchRota}
+                  variant="primary"
+                  style={{ marginTop: 16 }}
+                />
+              </View>
+            ) : undefined
+          }
+        />
+      )}
     </SafeAreaView>
   );
 };
@@ -318,6 +505,31 @@ const styles = StyleSheet.create({
   insightsIconInner: {
     width: 32,
     height: 32,
+    borderRadius: theme.borderRadius.sm,
+    backgroundColor: theme.colors.primaryMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  insightsIconBtnCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 40,
+    paddingHorizontal: theme.spacing.md,
+    marginBottom: theme.spacing.sm,
+    borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.primaryBorder,
+    shadowColor: theme.colors.shadow,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  insightsIconInnerCompact: {
+    width: 26,
+    height: 26,
     borderRadius: theme.borderRadius.sm,
     backgroundColor: theme.colors.primaryMuted,
     alignItems: 'center',
@@ -432,6 +644,7 @@ const styles = StyleSheet.create({
   },
   metaCell: {
     width: '50%',
+    paddingRight: theme.spacing.sm,
   },
   metaCellLabel: {
     fontSize: theme.typography.fontSizes.xs,
@@ -485,5 +698,129 @@ const styles = StyleSheet.create({
     color: theme.colors.textOnPrimary,
     fontSize: theme.typography.fontSizes.xs,
     fontWeight: '700',
+  },
+  splitContainer: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  splitPane: {
+    flex: 1,
+    minWidth: 0,
+  },
+  splitPaneContent: {
+    paddingTop: theme.spacing.sm,
+  },
+  paneSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
+    marginBottom: theme.spacing.sm,
+    borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.backgroundDarker,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  paneSectionSpacer: {
+    marginTop: theme.spacing.sm,
+  },
+  paneSectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  paneSectionIconPrimary: {
+    width: 28,
+    height: 28,
+    borderRadius: theme.borderRadius.sm,
+    backgroundColor: theme.colors.primaryMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paneSectionIconSuccess: {
+    width: 28,
+    height: 28,
+    borderRadius: theme.borderRadius.sm,
+    backgroundColor: theme.colors.successBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paneSectionIconInk: {
+    width: 28,
+    height: 28,
+    borderRadius: theme.borderRadius.sm,
+    backgroundColor: theme.colors.inkMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paneSectionTitle: {
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: '700',
+    color: theme.colors.text,
+  },
+  paneCountPillPrimary: {
+    minWidth: 24,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paneCountPillPrimaryText: {
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: '700',
+    color: theme.colors.textOnPrimary,
+  },
+  paneCountPillSuccess: {
+    minWidth: 24,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.successBg,
+    borderWidth: 1,
+    borderColor: theme.colors.successBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paneCountPillSuccessText: {
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: '700',
+    color: theme.colors.success,
+  },
+  paneCountPillInk: {
+    minWidth: 24,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.inkMuted,
+    borderWidth: 1,
+    borderColor: theme.colors.inkBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paneCountPillInkText: {
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: '700',
+    color: theme.colors.ink,
+  },
+  paneEmptyCard: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: theme.spacing.xl,
+    marginBottom: theme.spacing.base,
+  },
+  paneEmptyTitle: {
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: '700',
+    color: theme.colors.textMuted,
+    marginTop: theme.spacing.sm,
+  },
+  paneEmptySubtitle: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.textDim,
+    textAlign: 'center',
+    marginTop: 4,
   },
 });

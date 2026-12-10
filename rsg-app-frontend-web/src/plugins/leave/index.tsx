@@ -10,7 +10,8 @@ export const leavePlugin: WebPlugin = {
     key: 'leave',
     to: '/leave',
     label: 'Leave',
-    icon: <CalendarOff size={20} />,
+    icon: <CalendarOff size={16} />,
+    group: 'employees',
   },
   routes: [
     {

@@ -15,7 +15,8 @@ const storage = multer.diskStorage({
     cb(null, uploadDir);
   },
   filename: (_req: Request, file: Express.Multer.File, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
+    const rawExt = path.extname(file.originalname).toLowerCase();
+    const ext = rawExt === '.jfif' ? '.jpg' : rawExt;
     const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
     cb(null, `employee-${uniqueSuffix}${ext}`);
   },
