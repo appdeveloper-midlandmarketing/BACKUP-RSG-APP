@@ -7,8 +7,12 @@ import {
   setAuthSession,
 } from '../../api/client';
 import type {
+  AdminLivePayrollResponse,
   ApprovalRefusalReason,
   BillingVarianceCategory,
+  DailyPayOverviewResponse,
+  DailyPayRowStatus,
+  PayrollRealtimeEvent,
   BranchOption,
   BranchRateOverride,
   EmployeeRateCard,
@@ -295,6 +299,49 @@ export const payrollApi = {
     return json.data !== undefined ? json.data : json;
   },
 
+  approveAndLockPeriod: async (
+    periodId: string,
+    payload: { request_id: string; reason?: string }
+  ): Promise<{ period: PayrollPeriod; idempotent_replay: boolean }> => {
+    const token = getAccessToken();
+    const res = await fetch(`/api/payroll/periods/${periodId}/approve-and-lock`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (res.status === 401) {
+      return apiFetch<{ period: PayrollPeriod; idempotent_replay: boolean }>(
+        `/payroll/periods/${periodId}/approve-and-lock`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+    }
+
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const errObj = json?.error;
+      if (errObj?.code === 'APPROVAL_REFUSED' && Array.isArray(errObj?.details?.reasons)) {
+        throw new PayrollApprovalRefusedError(
+          errObj.message || 'Approval refused',
+          errObj.details.reasons
+        );
+      }
+      throw new ApiClientError(
+        errObj?.message || `Approval failed (${res.status})`,
+        res.status,
+        errObj?.code || `HTTP_${res.status}`,
+        false
+      );
+    }
+    return json.data !== undefined ? json.data : json;
+  },
+
   lockPeriod: (periodId: string, payload: { request_id: string; reason?: string }) =>
     apiFetch<{ period: PayrollPeriod; idempotent_replay: boolean }>(
       `/payroll/periods/${periodId}/lock`,
@@ -328,6 +375,9 @@ export const payrollApi = {
     to_date?: string;
     user_id?: string;
     period_id?: string;
+    client_id?: string;
+    branch_id?: string;
+    status?: DailyPayRowStatus;
   }) => {
     const q = new URLSearchParams();
     if (params?.date) q.set('date', params.date);
@@ -335,10 +385,11 @@ export const payrollApi = {
     if (params?.to_date) q.set('to_date', params.to_date);
     if (params?.user_id) q.set('user_id', params.user_id);
     if (params?.period_id) q.set('period_id', params.period_id);
+    if (params?.client_id) q.set('client_id', params.client_id);
+    if (params?.branch_id) q.set('branch_id', params.branch_id);
+    if (params?.status) q.set('status', params.status);
     const qs = q.toString();
-    return apiFetch<{ date: string | null; records: PayrollDailyPayRecord[] }>(
-      `/payroll/daily${qs ? `?${qs}` : ''}`
-    );
+    return apiFetch<DailyPayOverviewResponse>(`/payroll/daily${qs ? `?${qs}` : ''}`);
   },
 
   listExceptions: (params?: {
@@ -666,6 +717,82 @@ export const payrollApi = {
     if (params?.month) q.set('month', params.month);
     const qs = q.toString();
     return apiFetch<PayrollExportRecord[]>(`/payroll/billing/exports${qs ? `?${qs}` : ''}`);
+  },
+
+  // ── Live Salary Tracking & Real-Time SSE Sync ──────────────────────────────
+
+  getLivePayroll: (params?: { client_id?: string; branch_id?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.client_id) q.set('client_id', params.client_id);
+    if (params?.branch_id) q.set('branch_id', params.branch_id);
+    const qs = q.toString();
+    return apiFetch<AdminLivePayrollResponse>(`/payroll/live${qs ? `?${qs}` : ''}`);
+  },
+
+  subscribePayrollEvents: (onEvent: (event: PayrollRealtimeEvent) => void): (() => void) => {
+    let closed = false;
+    let controller: AbortController | null = null;
+    let retryTimer: number | null = null;
+
+    const connect = async () => {
+      if (closed) return;
+      const token = getAccessToken();
+      if (!token) return;
+
+      controller = new AbortController();
+      try {
+        const res = await fetch('/api/payroll/events/stream', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'text/event-stream',
+          },
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`SSE status ${res.status}`);
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (!closed) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() || '';
+          for (const frame of frames) {
+            const dataLine = frame
+              .split('\n')
+              .find((l) => l.startsWith('data:'));
+            if (!dataLine) continue;
+            try {
+              const parsed = JSON.parse(dataLine.slice(5).trim());
+              if (parsed && parsed.type) {
+                onEvent(parsed as PayrollRealtimeEvent);
+              }
+            } catch {
+              // Ignore non-JSON heartbeat/connected frames
+            }
+          }
+        }
+      } catch {
+        // Reconnect gently unless unmounted
+      }
+
+      if (!closed) {
+        retryTimer = window.setTimeout(connect, 5000);
+      }
+    };
+
+    connect();
+
+    return () => {
+      closed = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      controller?.abort();
+    };
   },
 };
 

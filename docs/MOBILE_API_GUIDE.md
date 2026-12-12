@@ -1016,14 +1016,75 @@ For the comprehensive end-to-end lifecycle and field definitions, see `docs/LEAV
 
 ---
 
-### 5.7 Payroll My Pay & Pay Queries (New in v1.4.0)
+### 5.7 Payroll My Pay, Live Salary Tracking & Pay Queries (Updated in v1.8.0)
 
-Guards can view only their own daily pay, weekly pay periods (Monday to Sunday), and raise/follow pay queries (tickets). Requesting any other guard's `user_id` or ticket returns `403 FORBIDDEN`.
+Guards can view only their own assigned hourly & overtime rates, live shift earnings (computed by the same server engine as the Admin portal), auto-generated daily payroll, weekly pay periods (Monday to Sunday), and raise/follow pay queries (tickets). Requesting any other guard's `user_id` or ticket returns `403 FORBIDDEN`.
+
+#### 0. Live Salary Tracking & Real-Time Payroll Stream (Updated in v1.8.0)
+`GET /payroll/me/live`
+- **Headers**: `Authorization: Bearer <token>`
+- **Purpose**: Returns the guard's currently assigned hourly and overtime rate (`current_rate`), live active shift earnings (`active_shift`, computed by the Payroll calculation engine per `update_mode`: `HOURLY` or `EVERY_MINUTE`, with `current_rate_pence`, `current_rate_kind`, `earned_so_far_pence`, `next_update_at`, `next_update_local_time`, and `state`: `EARNING` | `WAITING_FOR_CLOCK_OUT`), and today's completed daily payroll (`today_completed`, generated automatically within one minute of clock-out). Admin screens and mobile read the exact same server figures.
+- **Success (200 OK)**:
+```json
+{
+  "success": true,
+  "data": {
+    "currency": "GBP",
+    "timezone": "Europe/London",
+    "today": "2026-12-10",
+    "server_time": "2026-12-10T11:30:00.000Z",
+    "update_mode": "HOURLY",
+    "current_rate": {
+      "hourly_rate_pence": 1450,
+      "hourly_rate_source": "employee_rate",
+      "overtime_type": "multiplier",
+      "overtime_rate_pence": 2175,
+      "overtime_multiplier": 1.5,
+      "effective_from": "2026-12-01",
+      "effective_from_time": null,
+      "has_rate": true
+    },
+    "active_shift": {
+      "attendance_id": "att-uuid-001",
+      "work_date": "2026-12-10",
+      "user_id": "user-uuid-001",
+      "shift_name": "Day Guard",
+      "branch_name": "London HQ",
+      "clock_in_at": "2026-12-10T08:00:00.000Z",
+      "check_in_at": "2026-12-10T08:00:00.000Z",
+      "is_on_break": false,
+      "accumulated_break_seconds": 0,
+      "lunch_deduction_minutes": 30,
+      "hourly_rate_pence": 1450,
+      "overtime_rate_pence": 2175,
+      "current_rate_pence": 1450,
+      "current_rate_kind": "normal",
+      "has_rate": true,
+      "time_on_duty_seconds": 12600,
+      "elapsed_seconds": 12600,
+      "net_worked_seconds": 10800,
+      "paid_minutes": 150,
+      "earned_so_far_pence": 3625,
+      "live_gross_pence": 3625,
+      "update_mode": "HOURLY",
+      "next_update_at": "2026-12-10T12:00:00.000Z",
+      "next_update_local_time": "12:00",
+      "state": "EARNING"
+    },
+    "today_completed": null
+  }
+}
+```
+
+`GET /payroll/me/events/stream`
+- **Headers**: `Authorization: Bearer <token>`, `Accept: text/event-stream`
+- **Purpose**: Real-time Server-Sent Events (SSE) stream scoped strictly to the authenticated guard. Emits `event: payroll` JSON payloads whenever an admin updates the guard's rate card (`rate_updated`), updates payroll settings (`settings_updated`), attendance changes (`attendance_changed`), or daily payroll is automatically generated upon shift completion (`daily_pay_generated`).
 
 #### 1. View My Daily Pay
 `GET /payroll/me/days?from=YYYY-MM-DD&to=YYYY-MM-DD`
 - **Headers**: `Authorization: Bearer <token>`
 - **Notes**:
+  - Also includes `current_rate` (`hourly_rate_pence`, `overtime_rate_pence`, `overtime_type`, `overtime_multiplier`, `has_rate`) so mobile screens always have the guard's latest hourly and overtime rates.
   - `status_chip`: `PROVISIONAL`, `APPROVED`, `LOCKED`, `PENDING_REVIEW`, or `IN_PROGRESS`.
   - When a day is held back by an exception (`PENDING_REVIEW` or `IN_PROGRESS`), `amount_pence` is `null` (never a final `0`) and `is_pending_review` is `true`.
   - `shift_name`, `branch_name`, and `attendance` (`{ id, branch_name, shift_name, check_in_at, check_out_at, system_generated, method, inside_geofence }`) give the exact clock-in/out and site used for that day even when lines are held back.
@@ -1036,6 +1097,13 @@ Guards can view only their own daily pay, weekly pay periods (Monday to Sunday),
     "from": "2026-11-30",
     "to": "2026-12-06",
     "currency": "GBP",
+    "current_rate": {
+      "hourly_rate_pence": 1200,
+      "overtime_rate_pence": 1800,
+      "overtime_type": "fixed",
+      "overtime_multiplier": null,
+      "has_rate": true
+    },
     "days": [
       {
         "work_date": "2026-11-30",

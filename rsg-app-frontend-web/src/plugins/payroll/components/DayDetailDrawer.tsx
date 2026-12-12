@@ -22,6 +22,7 @@ import {
   getTicketCategoryLabel,
   getTicketStatusBadgeClass,
   getTicketStatusLabel,
+  isPeriodApprovedFrozen,
 } from '../utils';
 import type {
   PayrollDailyPayRecord,
@@ -71,7 +72,7 @@ export const DayDetailDrawer: React.FC<DayDetailDrawerProps> = ({
   const [attendances, setAttendances] = useState<any[]>([]);
   const [attLoading, setAttLoading] = useState(false);
 
-  const isLocked = period.status === 'LOCKED';
+  const isLocked = isPeriodApprovedFrozen(period.status);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -193,26 +194,24 @@ export const DayDetailDrawer: React.FC<DayDetailDrawerProps> = ({
         {/* Body */}
         <div className="pr-drawer__body">
           {/* Quick Actions */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
-            <Button
-              size="sm"
-              variant="secondary"
-              leftIcon={<Plus size={14} />}
-              onClick={() => onAddAdjustment(userId, workDate)}
-              title={
-                isLocked
-                  ? 'Week is locked; new adjustments go into the next open period.'
-                  : 'Add an adjustment for this guard and day'
-              }
-            >
-              Add adjustment
-            </Button>
-            {dailyRecord?.differs_from_calculation && (
-              <span className="badge badge-warning">
-                Updated from earlier daily record
-              </span>
-            )}
-          </div>
+          {!isLocked && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+              <Button
+                size="sm"
+                variant="secondary"
+                leftIcon={<Plus size={14} />}
+                onClick={() => onAddAdjustment(userId, workDate)}
+                title="Add an adjustment for this guard and day"
+              >
+                Add adjustment
+              </Button>
+              {dailyRecord?.differs_from_calculation && (
+                <span className="badge badge-warning">
+                  Updated from earlier daily record
+                </span>
+              )}
+            </div>
+          )}
 
           {/* 1. Attendance Used */}
           <div className="pr-section-box">
@@ -384,17 +383,12 @@ export const DayDetailDrawer: React.FC<DayDetailDrawerProps> = ({
                       Resolution: {ex.resolution_note}
                     </div>
                   )}
-                  {ex.status === 'open' && (
+                  {ex.status === 'open' && !isLocked && (
                     <div>
                       <Button
                         size="sm"
                         variant="secondary"
-                        disabled={isLocked}
-                        title={
-                          isLocked
-                            ? 'This pay week is locked and read-only. Unlock with a reason to resolve exceptions.'
-                            : 'Resolve this exception'
-                        }
+                        title="Resolve this exception"
                         onClick={() => onResolveException(ex)}
                       >
                         Resolve

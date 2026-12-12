@@ -57,6 +57,8 @@ export interface AttendanceRecord {
   lunch_deducted_minutes?: number;
   break_seconds?: number;
   break_minutes?: number;
+  daily_break_seconds?: number;
+  daily_break_minutes?: number;
   allowed_break_minutes?: number | null;
   is_on_break?: boolean;
   break_started_at?: string | null;

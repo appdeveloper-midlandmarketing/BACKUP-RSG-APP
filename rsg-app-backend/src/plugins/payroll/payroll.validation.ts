@@ -120,6 +120,7 @@ export const updatePayrollSettingsSchema = z.object({
     .regex(/^[A-Z]{3}$/, 'Currency must be a 3-letter ISO code (e.g. GBP)')
     .default('GBP'),
   daily_pay_generation_time: hhmmSchema.default('06:00'),
+  live_update_mode: z.enum(['HOURLY', 'EVERY_MINUTE']).default('HOURLY'),
   query_reopen_days: z.number().int('query_reopen_days must be a whole number').min(0).max(365).default(7),
   block_approval_with_open_queries: z.boolean().default(false),
   overtime_mode: z.enum(['after_scheduled_end']).default('after_scheduled_end'),
@@ -213,6 +214,7 @@ export const createEmployeeRateSchema = z
       .optional()
       .default(null),
     effective_from: plainDateSchema,
+    effective_from_time: hhmmSchema.nullable().optional().default(null),
     effective_to: plainDateSchema.nullable().optional().default(null),
     reason: z
       .string({ required_error: 'A reason is required for every rate change' })
@@ -274,6 +276,7 @@ export const createBranchRateSchema = z
       .optional()
       .default(null),
     effective_from: plainDateSchema,
+    effective_from_time: hhmmSchema.nullable().optional().default(null),
     effective_to: plainDateSchema.nullable().optional().default(null),
     reason: z
       .string({ required_error: 'A reason is required for every branch rate override' })
@@ -377,6 +380,24 @@ export const listDailyPayQuerySchema = z.object({
   to_date: plainDateSchema.optional(),
   user_id: z.string().trim().min(1).optional(),
   period_id: z.string().trim().min(1).optional(),
+  client_id: z.string().trim().min(1).optional(),
+  clientId: z.string().trim().min(1).optional(),
+  client: z.string().trim().min(1).optional(),
+  branch_id: z.string().trim().min(1).optional(),
+  branchId: z.string().trim().min(1).optional(),
+  branch: z.string().trim().min(1).optional(),
+  status: z
+    .enum(['LIVE', 'FINAL', 'PENDING_REVIEW', 'NOT_STARTED', 'ON_LEAVE', 'ABSENT'])
+    .optional(),
+});
+
+export const livePayrollQuerySchema = z.object({
+  client_id: z.string().trim().min(1).optional(),
+  clientId: z.string().trim().min(1).optional(),
+  client: z.string().trim().min(1).optional(),
+  branch_id: z.string().trim().min(1).optional(),
+  branchId: z.string().trim().min(1).optional(),
+  branch: z.string().trim().min(1).optional(),
 });
 
 export const generateDailyPaySchema = z.object({
@@ -938,6 +959,7 @@ export type DryRunCalculateInput = z.infer<typeof dryRunCalculateSchema>;
 export type ListPeriodsQuery = z.infer<typeof listPeriodsQuerySchema>;
 export type CalculatePeriodInput = z.infer<typeof calculatePeriodSchema>;
 export type ListDailyPayQuery = z.infer<typeof listDailyPayQuerySchema>;
+export type LivePayrollQuery = z.infer<typeof livePayrollQuerySchema>;
 export type GenerateDailyPayInput = z.infer<typeof generateDailyPaySchema>;
 export type ListExceptionsQuery = z.infer<typeof listExceptionsQuerySchema>;
 export type ResolveExceptionInput = z.infer<typeof resolveExceptionSchema>;

@@ -135,8 +135,8 @@ export const AddAdjustmentModal: React.FC<AddAdjustmentModalProps> = ({
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
               <Lock size={16} style={{ flexShrink: 0, marginTop: '2px', color: 'var(--color-warning)' }} />
               <div>
-                <strong>Week is {period.status === 'LOCKED' ? 'locked' : 'approved'}.</strong>{' '}
-                This adjustment cannot alter {formatPeriodRange(period.start_date, period.end_date)} and will automatically be placed in the <strong>next open pay period</strong>.
+                <strong>This week is approved (frozen).</strong>{' '}
+                This adjustment cannot alter {formatPeriodRange(period.start_date, period.end_date)} and will automatically be placed in the <strong>next running week</strong>.
               </div>
             </div>
           </div>
@@ -313,7 +313,7 @@ export const ReverseAdjustmentModal: React.FC<ReverseAdjustmentModalProps> = ({
           <div className="pr-banner pr-banner--warning">
             <AlertTriangle size={16} style={{ color: 'var(--color-warning)', flexShrink: 0 }} />
             <span>
-              Because this week is {periodStatus?.toLowerCase()}, the opposite reversal entry will be placed in the <strong>next open period</strong>.
+              Because this week is approved (frozen), the opposite reversal entry will be placed in the <strong>next running week</strong>.
             </span>
           </div>
         )}

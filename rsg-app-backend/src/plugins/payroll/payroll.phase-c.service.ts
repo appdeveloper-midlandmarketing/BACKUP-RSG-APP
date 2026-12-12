@@ -3,6 +3,7 @@ import { Request } from 'express';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
+import { emitPayrollEvent } from './payroll.events';
 import {
   calculatePayroll,
   roundLineAmountHalfUp,
@@ -25,6 +26,7 @@ import { addDaysPlainDate, enumeratePlainDates } from './payroll.timezone';
 import type {
   PayrollAdjustmentRecord,
   PayrollAdjustmentType,
+  PayrollApprovalChecklist,
   PayrollChangedDateSummary,
   PayrollDailyPayRecord,
   PayrollDailyPayStatus,
@@ -1094,6 +1096,7 @@ export class PayrollPhaseCService {
     open_exception_count: number;
     open_queries_count: number;
     adjustments_count: number;
+    approval_checklist: PayrollApprovalChecklist;
   }> {
     let period = await this.getPeriodOrThrow(periodId);
     if (period.status === 'APPROVED' || period.status === 'LOCKED') {
@@ -1242,6 +1245,31 @@ export class PayrollPhaseCService {
       ? currentRun.totals.total_gross_pence
       : sumOfDailyPence;
 
+    let approvalChecklist: PayrollApprovalChecklist = {
+      can_approve: false,
+      has_current_run: Boolean(currentRun),
+      blocking_exceptions_count: Number(exCountRows[0]?.cnt ?? 0),
+      open_queries_count: openQueriesCount,
+      block_approval_with_open_queries: false,
+      data_changed_since_last_check: false,
+      reasons: [],
+    };
+    try {
+      // Lazy require avoids circular dependency with payroll.phase-d.service.ts
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { payrollPhaseDService } = require('./payroll.phase-d.service') as {
+        payrollPhaseDService: {
+          evaluatePeriodApprovalReadiness: (
+            p: PayrollPeriod
+          ) => Promise<{ checklist: PayrollApprovalChecklist }>;
+        };
+      };
+      const readiness = await payrollPhaseDService.evaluatePeriodApprovalReadiness(period);
+      approvalChecklist = readiness.checklist;
+    } catch {
+      // Safe fallback in isolated mocks
+    }
+
     return {
       period,
       current_run: currentRun,
@@ -1255,6 +1283,7 @@ export class PayrollPhaseCService {
       open_exception_count: Number(exCountRows[0]?.cnt ?? 0),
       open_queries_count: openQueriesCount,
       adjustments_count: Number(adjCountRows[0]?.cnt ?? 0),
+      approval_checklist: approvalChecklist,
     };
   }
 
@@ -1860,6 +1889,12 @@ export class PayrollPhaseCService {
     });
 
     const listRes = await this.listDailyPay({ date, user_id: userId });
+    emitPayrollEvent({
+      type: 'daily_pay_generated',
+      user_id: userId ?? null,
+      work_date: date,
+      period_id: period.id,
+    });
     return {
       date,
       period,

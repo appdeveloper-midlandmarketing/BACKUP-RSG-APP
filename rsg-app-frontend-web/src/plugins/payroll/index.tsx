@@ -3,11 +3,13 @@ import { Navigate } from 'react-router-dom';
 import {
   Building2,
   CalendarRange,
+  Clock,
   MessageSquareWarning,
   PoundSterling,
   SlidersHorizontal,
 } from 'lucide-react';
 import type { WebPlugin } from '../types';
+import { DailyPayPage } from './pages/DailyPayPage';
 import { RatesAndRulesPage } from './pages/RatesAndRulesPage';
 import { PayPeriodsPage } from './pages/PayPeriodsPage';
 import { PeriodDetailPage } from './pages/PeriodDetailPage';
@@ -26,6 +28,11 @@ export const payrollPlugin: WebPlugin = {
     group: 'payroll',
     roles: ['admin'],
     children: [
+      {
+        to: '/payroll/daily-pay',
+        label: 'Daily Pay',
+        icon: <Clock size={16} />,
+      },
       {
         to: '/payroll/periods',
         label: 'Pay Periods',
@@ -52,7 +59,11 @@ export const payrollPlugin: WebPlugin = {
   routes: [
     {
       path: 'payroll',
-      element: <Navigate to="/payroll/periods" replace />,
+      element: <Navigate to="/payroll/daily-pay" replace />,
+    },
+    {
+      path: 'payroll/daily-pay',
+      element: <DailyPayPage />,
     },
     {
       path: 'payroll/periods',

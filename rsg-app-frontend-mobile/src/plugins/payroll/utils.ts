@@ -2,6 +2,7 @@ import { theme } from '../../theme';
 import type {
   DayDisplayStatus,
   GuardDailyPayView,
+  LiveShiftEarnings,
   PayLineType,
   PayPeriodChipStatus,
   PayQueryCategory,
@@ -319,4 +320,49 @@ export function getQueryOutcomeLabel(outcome: PayQueryOutcome | null): string {
     default:
       return 'Resolved';
   }
+}
+
+export function formatDurationHms(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+}
+
+/**
+ * Computes live worked seconds and live earned pence matching the backend half-up integer math.
+ */
+export function computeLiveShiftMetrics(
+  shift: LiveShiftEarnings,
+  nowMs: number,
+  clockOffsetMs = 0
+): { netWorkedSeconds: number; liveGrossPence: number | null } {
+  const adjustedNow = nowMs + clockOffsetMs;
+  const checkInMs = new Date(shift.check_in_at).getTime();
+  if (Number.isNaN(checkInMs)) {
+    return {
+      netWorkedSeconds: shift.net_worked_seconds,
+      liveGrossPence: shift.live_gross_pence,
+    };
+  }
+  const elapsedSeconds = Math.max(0, Math.floor((adjustedNow - checkInMs) / 1000));
+  let totalBreakSeconds = Math.max(0, Math.floor(shift.accumulated_break_seconds || 0));
+  if (shift.is_on_break && shift.break_started_at) {
+    const breakStartMs = new Date(shift.break_started_at).getTime();
+    if (!Number.isNaN(breakStartMs)) {
+      totalBreakSeconds += Math.max(0, Math.floor((adjustedNow - breakStartMs) / 1000));
+    }
+  }
+  const lunchSeconds = Math.max(0, Math.floor(shift.lunch_deduction_minutes || 0)) * 60;
+  const appliedLunchSeconds =
+    lunchSeconds > 0 && elapsedSeconds > lunchSeconds ? lunchSeconds : 0;
+  const netWorkedSeconds = Math.max(0, elapsedSeconds - totalBreakSeconds - appliedLunchSeconds);
+  const liveGrossPence =
+    shift.hourly_rate_pence !== null && shift.hourly_rate_pence !== undefined
+      ? netWorkedSeconds === 0
+        ? 0
+        : Math.floor((netWorkedSeconds * shift.hourly_rate_pence + 1800) / 3600)
+      : null;
+  return { netWorkedSeconds, liveGrossPence };
 }

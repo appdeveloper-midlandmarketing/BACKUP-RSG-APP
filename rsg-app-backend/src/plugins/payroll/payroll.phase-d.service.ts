@@ -4,6 +4,7 @@ import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
 import { ensurePeriodForDate, formatPeriodRow } from './payroll.periods';
+import { emitPayrollEvent } from './payroll.events';
 import { payrollPhaseCService } from './payroll.phase-c.service';
 import { payrollService, getTodayInTimeZone, type PayrollActor } from './payroll.service';
 import { addDaysPlainDate, enumeratePlainDates, getLocalPartsInTimezone } from './payroll.timezone';
@@ -11,6 +12,8 @@ import type {
   GuardDailyAttendanceSummary,
   GuardDailyPayView,
   PayrollAdjustmentRecord,
+  PayrollApprovalChecklist,
+  PayrollApprovalChecklistReason,
   PayrollDailyPayStatus,
   PayrollPeriod,
   PayrollPeriodHistoryEntry,
@@ -355,33 +358,15 @@ export class PayrollPhaseDService {
   }
 
   // ──────────────────────────────────────────────────────────────────────────
-  // A. APPROVE, LOCK, UNLOCK & PERIOD HISTORY
+  // A. APPROVE, LOCK, APPROVE-AND-LOCK, UNLOCK & PERIOD HISTORY
   // ──────────────────────────────────────────────────────────────────────────
 
-  async approvePeriod(
-    periodId: string,
-    actor: PayrollActor,
-    input: ApprovePeriodInput,
-    req?: Request
-  ): Promise<{
-    period: PayrollPeriod;
-    idempotent_replay: boolean;
+  async evaluatePeriodApprovalReadiness(period: PayrollPeriod): Promise<{
+    checklist: PayrollApprovalChecklist;
+    currentRun: any | null;
   }> {
-    // Idempotency check
-    const existingHist: any[] = await prisma.$queryRawUnsafe(
-      `SELECT * FROM payroll_period_history
-       WHERE request_id = ? AND action = 'APPROVED'
-       LIMIT 1`,
-      input.request_id
-    );
-    if (existingHist.length > 0) {
-      const period = await payrollPhaseCService.getPeriodOrThrow(existingHist[0].period_id);
-      return { period, idempotent_replay: true };
-    }
-
-    const period = await payrollPhaseCService.getPeriodOrThrow(periodId);
     const settings = await payrollService.getSettings();
-    const reasons: Array<{ code: string; message: string; details?: unknown }> = [];
+    const reasons: PayrollApprovalChecklistReason[] = [];
 
     if (period.status === 'LOCKED') {
       reasons.push({
@@ -436,7 +421,8 @@ export class PayrollPhaseDService {
     }
 
     // 3. Source data has not changed since current run
-    if (currentRun) {
+    let dataChangedSinceLastCheck = false;
+    if (currentRun && period.status !== 'APPROVED' && period.status !== 'LOCKED') {
       const fresh = await payrollPhaseCService.runEngineWithPeriodContext({
         from_date: period.start_date,
         to_date: period.end_date,
@@ -444,6 +430,7 @@ export class PayrollPhaseDService {
         mode: 'period',
       });
       if (fresh.combined_input_hash !== currentRun.input_hash) {
+        dataChangedSinceLastCheck = true;
         reasons.push({
           code: 'SOURCE_DATA_CHANGED',
           message:
@@ -456,34 +443,76 @@ export class PayrollPhaseDService {
       }
     }
 
-    // 4. Block approval if open queries exist when setting is ON
-    if (settings.block_approval_with_open_queries) {
-      const openTicketRows: any[] = await prisma.$queryRawUnsafe(
+    // 4. Open pay queries (blocks approval when setting is ON)
+    let openTicketRows: any[] = [];
+    try {
+      openTicketRows = await prisma.$queryRawUnsafe(
         `SELECT id, ticket_number, status
          FROM payroll_tickets
          WHERE period_id = ? AND status != 'RESOLVED'`,
         period.id
       );
-      if (openTicketRows.length > 0) {
-        reasons.push({
-          code: 'OPEN_PAY_QUERIES',
-          message: `${openTicketRows.length} pay quer${
-            openTicketRows.length === 1 ? 'y is' : 'ies are'
-          } still open and settings block approval while queries are open`,
-          details: {
-            count: openTicketRows.length,
-            ticket_numbers: openTicketRows.map((t) => t.ticket_number),
-          },
-        });
-      }
+    } catch {
+      openTicketRows = [];
     }
 
-    if (reasons.length > 0) {
+    if (settings.block_approval_with_open_queries && openTicketRows.length > 0) {
+      reasons.push({
+        code: 'OPEN_PAY_QUERIES',
+        message: `${openTicketRows.length} pay quer${
+          openTicketRows.length === 1 ? 'y is' : 'ies are'
+        } still open and settings block approval while queries are open`,
+        details: {
+          count: openTicketRows.length,
+          ticket_numbers: openTicketRows.map((t) => t.ticket_number),
+        },
+      });
+    }
+
+    return {
+      checklist: {
+        can_approve: reasons.length === 0,
+        has_current_run: Boolean(currentRun),
+        blocking_exceptions_count: blockingExRows.length,
+        open_queries_count: openTicketRows.length,
+        block_approval_with_open_queries: Boolean(settings.block_approval_with_open_queries),
+        data_changed_since_last_check: dataChangedSinceLastCheck,
+        reasons,
+      },
+      currentRun,
+    };
+  }
+
+  async approvePeriod(
+    periodId: string,
+    actor: PayrollActor,
+    input: ApprovePeriodInput,
+    req?: Request
+  ): Promise<{
+    period: PayrollPeriod;
+    idempotent_replay: boolean;
+  }> {
+    // Idempotency check
+    const existingHist: any[] = await prisma.$queryRawUnsafe(
+      `SELECT * FROM payroll_period_history
+       WHERE request_id = ? AND action = 'APPROVED'
+       LIMIT 1`,
+      input.request_id
+    );
+    if (existingHist.length > 0) {
+      const period = await payrollPhaseCService.getPeriodOrThrow(existingHist[0].period_id);
+      return { period, idempotent_replay: true };
+    }
+
+    const period = await payrollPhaseCService.getPeriodOrThrow(periodId);
+    const { checklist, currentRun } = await this.evaluatePeriodApprovalReadiness(period);
+
+    if (!checklist.can_approve) {
       throw new AppError(
         'APPROVAL_REFUSED',
-        `Cannot approve payroll period: ${reasons.map((r) => r.message).join('; ')}`,
+        `Cannot approve payroll period: ${checklist.reasons.map((r) => r.message).join('; ')}`,
         409,
-        { reasons }
+        { reasons: checklist.reasons }
       );
     }
 
@@ -541,6 +570,117 @@ export class PayrollPhaseDService {
       req,
     });
 
+    emitPayrollEvent({ type: 'period_updated', period_id: period.id });
+    const updated = await payrollPhaseCService.getPeriodOrThrow(period.id);
+    return { period: updated, idempotent_replay: false };
+  }
+
+  /**
+   * Approves and locks a pay period atomically in ONE database transaction.
+   * Keeps the legacy separate approve and lock endpoints working unchanged.
+   */
+  async approveAndLockPeriod(
+    periodId: string,
+    actor: PayrollActor,
+    input: ApprovePeriodInput,
+    req?: Request
+  ): Promise<{
+    period: PayrollPeriod;
+    idempotent_replay: boolean;
+  }> {
+    const existingHist: any[] = await prisma.$queryRawUnsafe(
+      `SELECT * FROM payroll_period_history
+       WHERE request_id = ? AND action = 'APPROVED_AND_LOCKED'
+       LIMIT 1`,
+      input.request_id
+    );
+    if (existingHist.length > 0) {
+      const period = await payrollPhaseCService.getPeriodOrThrow(existingHist[0].period_id);
+      return { period, idempotent_replay: true };
+    }
+
+    const period = await payrollPhaseCService.getPeriodOrThrow(periodId);
+    const { checklist, currentRun } = await this.evaluatePeriodApprovalReadiness(period);
+
+    if (!checklist.can_approve) {
+      throw new AppError(
+        'APPROVAL_REFUSED',
+        `Cannot approve payroll period: ${checklist.reasons.map((r) => r.message).join('; ')}`,
+        409,
+        { reasons: checklist.reasons }
+      );
+    }
+
+    const runNum = Number(currentRun.run_number);
+    const historyId = crypto.randomUUID();
+    const reasonText = input.reason || 'Week approved and frozen for payroll and billing';
+
+    const executeAtomic = async (tx: typeof prisma) => {
+      await tx.$executeRawUnsafe(
+        `UPDATE payroll_periods
+         SET status = 'LOCKED',
+             approved_by = ?,
+             approved_at = NOW(),
+             locked_by = ?,
+             locked_at = NOW(),
+             data_changed_after_approval = FALSE,
+             data_changed_details = NULL,
+             data_changed_detected_at = NULL
+         WHERE id = ?`,
+        actor.id,
+        actor.id,
+        period.id
+      );
+
+      await tx.$executeRawUnsafe(
+        `UPDATE payroll_daily_pay SET status = 'LOCKED' WHERE period_id = ?`,
+        period.id
+      );
+
+      await tx.$executeRawUnsafe(
+        `INSERT INTO payroll_period_history (
+          id, period_id, run_id, run_number, from_status, to_status,
+          action, actor_id, actor_name, reason, details_json, request_id
+        ) VALUES (?, ?, ?, ?, ?, 'LOCKED', 'APPROVED_AND_LOCKED', ?, ?, ?, ?, ?)`,
+        historyId,
+        period.id,
+        currentRun.id,
+        runNum,
+        period.status,
+        actor.id,
+        actor.name,
+        reasonText,
+        JSON.stringify({ input_hash: currentRun.input_hash }),
+        input.request_id
+      );
+    };
+
+    if (typeof (prisma as any).$transaction === 'function') {
+      await (prisma as any).$transaction(async (tx: any) => {
+        await executeAtomic(tx);
+      });
+    } else {
+      await executeAtomic(prisma);
+    }
+
+    await recordAuditLog({
+      userId: actor.id,
+      action: 'PAYROLL_PERIOD_APPROVED_AND_LOCKED',
+      entity: 'payroll_periods',
+      entityId: period.id,
+      details: {
+        from_status: period.status,
+        to_status: 'LOCKED',
+        run_id: currentRun.id,
+        run_number: runNum,
+        input_hash: currentRun.input_hash,
+        reason: input.reason || null,
+        request_id: input.request_id,
+      },
+      req,
+    });
+
+    emitPayrollEvent({ type: 'period_updated', period_id: period.id });
     const updated = await payrollPhaseCService.getPeriodOrThrow(period.id);
     return { period: updated, idempotent_replay: false };
   }
@@ -632,6 +772,7 @@ export class PayrollPhaseDService {
       req,
     });
 
+    emitPayrollEvent({ type: 'period_updated', period_id: period.id });
     const updated = await payrollPhaseCService.getPeriodOrThrow(period.id);
     return { period: updated, idempotent_replay: false };
   }
@@ -738,6 +879,7 @@ export class PayrollPhaseDService {
       req,
     });
 
+    emitPayrollEvent({ type: 'period_updated', period_id: period.id });
     const updated = await payrollPhaseCService.getPeriodOrThrow(period.id);
     return {
       period: updated,
@@ -823,6 +965,13 @@ export class PayrollPhaseDService {
     from: string;
     to: string;
     currency: string;
+    current_rate: {
+      hourly_rate_pence: number | null;
+      overtime_rate_pence: number | null;
+      overtime_type: 'fixed' | 'multiplier' | null;
+      overtime_multiplier: number | null;
+      has_rate: boolean;
+    };
     days: GuardDailyPayView[];
   }> {
     this.assertGuardSelfOnly(actor, query.user_id);
@@ -856,10 +1005,45 @@ export class PayrollPhaseDService {
       rows.map((r) => this.toGuardDailyView(r))
     );
 
+    let currentRate: {
+      hourly_rate_pence: number | null;
+      overtime_rate_pence: number | null;
+      overtime_type: 'fixed' | 'multiplier' | null;
+      overtime_multiplier: number | null;
+      has_rate: boolean;
+    } = {
+      hourly_rate_pence: null,
+      overtime_rate_pence: null,
+      overtime_type: null,
+      overtime_multiplier: null,
+      has_rate: false,
+    };
+    try {
+      const userRow = await prisma.user.findUnique({
+        where: { id: actor.id },
+        select: { branch_id: true },
+      });
+      const resolved = await payrollService.resolveRatesForDate(
+        actor.id,
+        userRow?.branch_id ?? null,
+        today
+      );
+      currentRate = {
+        hourly_rate_pence: resolved.hourly_rate_pence,
+        overtime_rate_pence: resolved.overtime_rate_pence,
+        overtime_type: resolved.overtime_type,
+        overtime_multiplier: resolved.overtime_multiplier,
+        has_rate: !resolved.missing_rate,
+      };
+    } catch {
+      // Safe fallback when rate tables or user lookup are unavailable in isolated tests
+    }
+
     return {
       from,
       to,
       currency: settings.currency,
+      current_rate: currentRate,
       days: enrichedDays,
     };
   }

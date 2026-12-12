@@ -41,6 +41,7 @@ export async function initPayrollDb(): Promise<void> {
         timezone VARCHAR(64) NOT NULL DEFAULT 'Europe/London',
         currency VARCHAR(10) NOT NULL DEFAULT 'GBP',
         daily_pay_generation_time VARCHAR(5) NOT NULL DEFAULT '06:00',
+        live_update_mode VARCHAR(20) NOT NULL DEFAULT 'HOURLY',
         query_reopen_days INT NOT NULL DEFAULT 7,
         block_approval_with_open_queries BOOLEAN NOT NULL DEFAULT FALSE,
         overtime_mode VARCHAR(40) NOT NULL DEFAULT 'after_scheduled_end',
@@ -82,6 +83,7 @@ export async function initPayrollDb(): Promise<void> {
         overtime_rate_pence INT NULL,
         overtime_multiplier DECIMAL(6,3) NULL,
         effective_from VARCHAR(10) NOT NULL,
+        effective_from_time VARCHAR(5) NULL,
         effective_to VARCHAR(10) NULL,
         reason VARCHAR(500) NOT NULL,
         created_by VARCHAR(36) NULL,
@@ -103,6 +105,7 @@ export async function initPayrollDb(): Promise<void> {
         overtime_rate_pence INT NULL,
         overtime_multiplier DECIMAL(6,3) NULL,
         effective_from VARCHAR(10) NOT NULL,
+        effective_from_time VARCHAR(5) NULL,
         effective_to VARCHAR(10) NULL,
         reason VARCHAR(500) NOT NULL,
         created_by VARCHAR(36) NULL,
@@ -130,6 +133,9 @@ export async function initPayrollDb(): Promise<void> {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    // Ensure live_update_mode & effective_from_time columns on pre-existing tables (MySQL 8 compatible)
+    await ensureSettingsAndRateLiveColumns();
+
     // Seed initial default settings row if empty
     const existingSettings: any[] = await prisma.$queryRawUnsafe(
       `SELECT id FROM payroll_settings LIMIT 1`
@@ -138,7 +144,7 @@ export async function initPayrollDb(): Promise<void> {
       await prisma.$executeRawUnsafe(
         `INSERT INTO payroll_settings (
           id, version, pay_frequency, week_start_day, month_start_day, timezone, currency,
-          daily_pay_generation_time, query_reopen_days, block_approval_with_open_queries,
+          daily_pay_generation_time, live_update_mode, query_reopen_days, block_approval_with_open_queries,
           overtime_mode, default_overtime_type, default_overtime_rate_pence, default_overtime_multiplier,
           night_premium_enabled, night_premium_type, night_premium_rate_pence, night_premium_multiplier,
           night_window_start, night_window_end,
@@ -146,7 +152,7 @@ export async function initPayrollDb(): Promise<void> {
           weekend_days,
           bank_holiday_premium_enabled, bank_holiday_premium_type, bank_holiday_premium_rate_pence, bank_holiday_premium_multiplier,
           bank_holiday_dates, blocking_exception_types, changed_by, reason, request_id
-        ) VALUES (?, 1, 'weekly', 'monday', 1, 'Europe/London', 'GBP', '06:00', 7, FALSE,
+        ) VALUES (?, 1, 'weekly', 'monday', 1, 'Europe/London', 'GBP', '06:00', 'HOURLY', 7, FALSE,
           'after_scheduled_end', 'multiplier', NULL, 1.500,
           TRUE, 'multiplier', NULL, 1.000, '22:00', '06:00',
           TRUE, 'multiplier', NULL, 1.000, ?,
@@ -563,6 +569,47 @@ export async function syncLeavePayRulesWithDb(): Promise<void> {
 
 export function resetPayrollDbInitForTest(): void {
   initialized = false;
+}
+
+async function ensureSettingsAndRateLiveColumns(): Promise<void> {
+  const checks: Array<{ table: string; column: string; ddl: string }> = [
+    {
+      table: 'payroll_settings',
+      column: 'live_update_mode',
+      ddl: "VARCHAR(20) NOT NULL DEFAULT 'HOURLY'",
+    },
+    {
+      table: 'payroll_employee_rates',
+      column: 'effective_from_time',
+      ddl: 'VARCHAR(5) NULL',
+    },
+    {
+      table: 'payroll_branch_rates',
+      column: 'effective_from_time',
+      ddl: 'VARCHAR(5) NULL',
+    },
+  ];
+
+  for (const c of checks) {
+    try {
+      const existing: any[] = await prisma.$queryRawUnsafe(
+        `SELECT COUNT(*) AS cnt
+         FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = ?
+           AND COLUMN_NAME = ?`,
+        c.table,
+        c.column
+      );
+      if (existing.length > 0 && Number(existing[0]?.cnt ?? 0) === 0) {
+        await prisma.$executeRawUnsafe(
+          `ALTER TABLE ${c.table} ADD COLUMN ${c.column} ${c.ddl}`
+        );
+      }
+    } catch {
+      // Safe no-op in mocked environments or if already present
+    }
+  }
 }
 
 async function ensurePeriodPhaseDColumns(): Promise<void> {

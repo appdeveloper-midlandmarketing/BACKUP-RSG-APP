@@ -138,7 +138,7 @@ export const ResolveExceptionModal: React.FC<ResolveExceptionModalProps> = ({
             onClick={handleSubmit}
             isLoading={submitting}
             disabled={submitting || isPeriodLocked}
-            title={isPeriodLocked ? 'This pay week is locked and read-only.' : undefined}
+            title={isPeriodLocked ? 'This approved week is frozen.' : undefined}
           >
             Confirm Resolution
           </Button>

@@ -115,6 +115,10 @@ export const listAttendanceQuerySchema = z.object({
   start_date: z.string().trim().optional(),
   end_date: z.string().trim().optional(),
   status: z.string().trim().optional(),
+  group_by_day: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
 });
 
 export type ListAttendanceQuery = z.infer<typeof listAttendanceQuerySchema>;

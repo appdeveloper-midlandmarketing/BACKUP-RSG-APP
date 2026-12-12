@@ -91,20 +91,21 @@ Implemented in `rsg-app-backend/src/plugins/payroll/payroll.db.ts`, `payroll.per
 
 ---
 
-## 9. Phase D — Approve, Lock, Unlock, Guard Own-Pay & Pay Queries (Tickets)
+## 9. Phase D — Simplified 3-Stage Flow, Atomic Approve-and-Lock, Reopen, Guard Own-Pay & Pay Queries
 
 Implemented in `rsg-app-backend/src/plugins/payroll/payroll.db.ts`, `payroll.phase-d.service.ts`, and `payroll.upload.ts`:
 
 ### Tables (`payroll_` prefix)
 - `payroll_periods` (extended): `unlocked_by`, `unlocked_at`, `unlock_reason`, `data_changed_after_approval`, `data_changed_details`, `data_changed_detected_at`.
-- `payroll_period_history`: immutable log of status transitions (`CALCULATED`, `APPROVED`, `LOCKED`, `UNLOCKED`) with actor, timestamp, run number, and reason.
+  - **UI 3-stage mapping**: `OPEN` → **Week running**, `IN_REVIEW` → **Check**, `APPROVED` / `LOCKED` → **Approved** (frozen, shown with a small lock icon).
+- `payroll_period_history`: immutable log of stage transitions (`CALCULATED`, `APPROVED`, `LOCKED`, `APPROVED_AND_LOCKED`, `UNLOCKED`) with actor, timestamp, run number, and reason.
 - `payroll_tickets`: guard pay queries (`OPEN`, `IN_REVIEW`, `ANSWERED`, `RESOLVED`, `REOPENED`), category (`missing_hours`, `wrong_rate`, `overtime_not_paid`, `leave_pay`, `deduction`, `other`), owner, resolution outcome (`NO_CHANGE`, `ADJUSTMENT_CREATED`, `ATTENDANCE_CORRECTED`, `OTHER`), `linked_adjustment_id`, `alert_id`, `reopen_count`.
 - `payroll_ticket_messages`: immutable append-only message thread with `attachments_json` (up to 3 JPG/PNG/PDF attachments, 5 MB each).
 
 ### Key Rules & Decisions
-1. **Approval Gate (`POST /payroll/periods/{id}/approve`)**: Refuses (`409 APPROVAL_REFUSED` with structured `details.reasons`) if any check fails: no current run, open blocking exception, `combined_input_hash` mismatch (source data changed), or open pay queries when `settings.block_approval_with_open_queries = true`.
-2. **Freeze & Post-Approval Change Flagging**: `approve` and `lock` freeze `payroll_runs`, `payroll_lines`, and `payroll_daily_pay` (`APPROVED` / `LOCKED`). When source attendance, leave, rates, or settings change afterwards, `detectDataChangedAfterApproval()` sets `data_changed_after_approval = true` and `data_changed_details` on `payroll_periods` without ever changing frozen amounts.
-3. **Unlock Revisioning**: `POST /payroll/periods/{id}/unlock` requires a `reason`, transitions back to `IN_REVIEW`, restores `payroll_daily_pay` to `PROVISIONAL`/`PENDING_REVIEW`, and starts a new run revision (`run_number + 1`) while retaining the old approved run in `payroll_runs`.
+1. **Shared Approval Readiness & Atomic Approve-and-Lock (`POST /payroll/periods/{id}/approve-and-lock`)**: `evaluatePeriodApprovalReadiness()` evaluates all approval checks (current run exists, zero open blocking exceptions, `combined_input_hash` unchanged since last check, and zero open pay queries when `settings.block_approval_with_open_queries = true`). Both `GET /payroll/periods/{id}/summary` (`approval_checklist`) and `POST /payroll/periods/{id}/approve-and-lock` (plus legacy `/approve`) share this exact check so UI checklist items and API `409 APPROVAL_REFUSED` reasons always match. `approveAndLockPeriod()` executes the `payroll_periods` update (`status = 'LOCKED'`, `approved_by/at`, `locked_by/at`), `payroll_daily_pay` freeze, and `payroll_period_history` (`APPROVED_AND_LOCKED`) insert inside **one `prisma.$transaction`** and emits `period_updated`. Legacy `/approve` and `/lock` remain working unchanged.
+2. **Freeze & Post-Approval Change Flagging**: Approval freezes `payroll_runs`, `payroll_lines`, and `payroll_daily_pay`. When source attendance, leave, rates, or settings change afterwards, `detectDataChangedAfterApproval()` sets `data_changed_after_approval = true` and `data_changed_details` on `payroll_periods` without ever changing frozen amounts.
+3. **Reopen Week (`POST /payroll/periods/{id}/unlock`)**: Requires a plain reason, transitions back to `IN_REVIEW` (**Check**), restores `payroll_daily_pay` to provisional status, emits `period_updated` (so Billing immediately moves hours back to **Waiting for week approval**), and starts a new run revision (`run_number + 1`) while retaining the old approved run in `payroll_runs` and history.
 4. **Guard Own-Pay Privacy**: `/payroll/me/*` routes are strictly scoped to `req.user.id` (`403 FORBIDDEN` if targeting another user). Held-back days (`PENDING_REVIEW` / `IN_PROGRESS`) return `amount_pence: null` so guards never see a final `0`.
 5. **Tickets, Alerts & Notifications**: Guard ticket creation raises an `open` alert (`type: 'payroll_query'`) in the core `alerts` queue; admin replies and resolutions create core `notifications` for the guard. Pay-changing resolutions require or create a linked adjustment (auto-routed to the next `OPEN` period if locked, with an explicit explanation in `resolution_note`). Messages and status history cannot be edited or deleted.
 
@@ -127,4 +128,24 @@ Implemented in `rsg-app-backend/src/plugins/payroll/payroll.phase-f.service.ts` 
 
 ## 11. Phase G — Client Billing Reconciliation
 
-Implemented in `rsg-app-backend/src/plugins/payroll/payroll.phase-g.service.ts` and documented in [PAYROLL_BILLING.md](PAYROLL_BILLING.md). Reads worked hours exclusively from persisted `payroll_lines` (never recalculates worked time and never exposes guard names, pay rates, or PII), reconciles against effective-dated `payroll_client_contracts`, tracks shortfall variance explanations and client-requested extra hours in `payroll_billing_days` + `payroll_billing_day_history`, and saves monthly XLSX/PDF exports (`"Billing summary, not an invoice"`) into `payroll_exports`.
+Implemented in `rsg-app-backend/src/plugins/payroll/payroll.phase-g.service.ts` and documented in [PAYROLL_BILLING.md](PAYROLL_BILLING.md). Reads worked hours exclusively from the frozen `payroll_lines` of `period.current_run_id` for `APPROVED`/`LOCKED` weeks (never recalculates worked time and never exposes guard names, pay rates, or PII). As soon as a week is approved via `/approve-and-lock` (or `/approve`), its frozen worked hours appear in Billing automatically; unapproved finished days show as `PENDING_APPROVAL` (**Waiting for week approval**) with `period_id`, `period_start_date`, and `period_end_date` linking to Pay Periods (never billed before approval); reopening a week via `/unlock` immediately moves its hours back to **Waiting for week approval**. Reconciles against effective-dated `payroll_client_contracts`, tracks shortfall variance explanations and client-requested extra hours in `payroll_billing_days` + `payroll_billing_day_history`, and saves monthly XLSX/PDF exports (`"Billing summary, not an invoice"`) into `payroll_exports`.
+
+---
+
+## 12. Live Payroll & Daily Pay (Engine-Backed, Non-Persisted)
+
+Implemented in `rsg-app-backend/src/plugins/payroll/payroll.live.service.ts`, `payroll.engine.ts` (`evaluateRateAtInstant`), and `payroll.cron.ts` (`tickClosedAttendanceWatcher`):
+
+### Key Rules & Decisions
+1. **Single Calculation Engine (`calculatePayroll`)**: Live shift earnings NEVER duplicate pay rules. `evaluateLiveShiftWithEngine` constructs an in-memory temporary clock-out on the active attendance record and calls `calculatePayroll` directly (zero DB writes). Live figures are never saved to `payroll_daily_pay`, `payroll_runs`, `payroll_lines`, `payroll_exports`, or billing.
+2. **Update Mode (`settings.live_update_mode`)**:
+   - `HOURLY` (default): temporary clock-out is `check_in_at + floor(elapsed / 3600) * 1h`; `next_update_at` points to the next completed hour mark (capped at the shift's maximum payable end).
+   - `EVERY_MINUTE`: temporary clock-out is `check_in_at + floor(elapsed / 60) * 1m`; `next_update_at` points to the next minute mark.
+3. **Current Rate & Kind (`evaluateRateAtInstant`)**: Reuses the engine's exact `evaluateIntervalMinutes` + `computeShiftWindowInTimezone` logic for the current minute to determine `current_rate_pence` and `current_rate_kind` (`normal`, `overtime`, `night`, `weekend`, `bank_holiday`, or `none`) with single-highest-rate-wins (no stacking).
+4. **Waiting for Clock-Out (`WAITING_FOR_CLOCK_OUT`)**: Once `asOf` reaches or passes the shift's payable ceiling (`scheduled_end` when overtime is disabled, `scheduled_end + overtime_limit_hours` when overtime is enabled, or 24h for unscheduled shifts), `state` switches to `WAITING_FOR_CLOCK_OUT`, `next_update_at` becomes `null`, and `earned_so_far_pence` stops growing at the payable cap.
+5. **15-Second Caching & Instant Invalidation**: `GET /payroll/live` caches responses per `(client_id, branch_id)` for 15 seconds and immediately invalidates on any `rate_updated`, `attendance_changed`, `daily_pay_generated`, `period_updated`, or `settings_updated` event.
+6. **Shift-Close Final Daily Pay & 1-Minute Watcher**:
+   - `onAttendanceCompleted` generates `payroll_daily_pay` immediately using an idempotent `request_id` incorporating `check_out_at` (`checkout-daily-<attendanceId>-<checkOutIso>`).
+   - `tickClosedAttendanceWatcher` runs every minute to catch any closed attendance missed by hooks or whose clock-out was corrected later (regenerating without duplicates for non-approved/non-locked weeks), while the nightly cron at `daily_pay_generation_time` remains as the daily safety net.
+7. **Effective Date & Time on Rate Cards**: Optional `effective_from_time` (`HH:mm`) on `payroll_employee_rates` and `payroll_branch_rates` allows mid-day rate transitions (both live and final daily pay apply the new rate strictly from `effective_from` + `effective_from_time`). Saving a rate card also refreshes provisional open-week daily pay rows on or after `effective_from`.
+8. **Admin & Mobile Agreement**: Both `GET /payroll/live` (admin) and `GET /payroll/me/live` (guard) invoke `evaluateLiveShiftWithEngine` with identical inputs, guaranteeing identical server-computed figures.

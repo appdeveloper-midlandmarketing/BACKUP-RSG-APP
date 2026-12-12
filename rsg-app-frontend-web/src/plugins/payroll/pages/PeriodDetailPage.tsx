@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowLeft,
+  Building2,
   Calculator,
   Check,
   CheckCircle2,
@@ -19,6 +20,7 @@ import {
   RotateCcw,
   ShieldAlert,
   Unlock,
+  XCircle,
 } from 'lucide-react';
 import { api } from '../../../api/client';
 import { Card } from '../../../components/common/Card';
@@ -28,6 +30,7 @@ import { Modal } from '../../../components/common/Modal';
 import { createRequestId, payrollApi, PayrollApprovalRefusedError } from '../api';
 import type {
   ApprovalRefusalReason,
+  LiveShiftEarnings,
   PayrollAdjustmentRecord,
   PayrollDailyPayRecord,
   PayrollExceptionRecord,
@@ -36,6 +39,7 @@ import type {
   PayrollPeriodStatus,
   PayrollStoredLine,
   PayrollTicket,
+  PayrollUiStage,
 } from '../types';
 import {
   EXCEPTION_META,
@@ -50,11 +54,16 @@ import {
   getDayStatusLabel,
   getExceptionLabel,
   getInitials,
+  getPeriodHistoryActionLabel,
   getPeriodStatusBadgeClass,
   getPeriodStatusLabel,
+  getPeriodStatusTooltip,
+  getPeriodUiStage,
+  isPeriodApprovedFrozen,
 } from '../utils';
 import { PayrollAdminGate } from '../components/PayrollAdminGate';
 import { PayrollPageSkeleton } from '../components/PayrollSkeleton';
+import { PeriodStagesHelpLink } from '../components/PeriodStagesHelpLink';
 import { ResolveExceptionModal } from '../components/ResolveExceptionModal';
 import { AddAdjustmentModal, ReverseAdjustmentModal } from '../components/AdjustmentModals';
 import { DayDetailDrawer } from '../components/DayDetailDrawer';
@@ -62,11 +71,30 @@ import '../payroll.css';
 
 type PeriodTab = 'exceptions' | 'adjustments' | 'exports' | 'history';
 
-const PERIOD_STEPS: Array<{ status: PayrollPeriodStatus; label: string }> = [
-  { status: 'OPEN', label: 'Open' },
-  { status: 'IN_REVIEW', label: 'In review' },
-  { status: 'APPROVED', label: 'Approved' },
-  { status: 'LOCKED', label: 'Locked' },
+const PERIOD_STEPS: Array<{
+  stage: PayrollUiStage;
+  status: PayrollPeriodStatus;
+  label: string;
+  tooltip: string;
+}> = [
+  {
+    stage: 'WEEK_RUNNING',
+    status: 'OPEN',
+    label: 'Week running',
+    tooltip: 'The week is still going on; pay updates automatically.',
+  },
+  {
+    stage: 'CHECK',
+    status: 'IN_REVIEW',
+    label: 'Check',
+    tooltip: 'Check the week’s pay and fix any problems.',
+  },
+  {
+    stage: 'APPROVED',
+    status: 'APPROVED',
+    label: 'Approved',
+    tooltip: 'Pay amounts are frozen and worked hours appear in Billing.',
+  },
 ];
 
 function parseTabFromHash(hash: string): PeriodTab {
@@ -121,11 +149,12 @@ export const PeriodDetailPage: React.FC = () => {
 
   // Action states & dialogs
   const [actionError, setActionError] = useState<string | null>(null);
-  const [confirmAction, setConfirmAction] = useState<'calculate' | 'approve' | 'lock' | null>(null);
+  const [approvalSuccessBanner, setApprovalSuccessBanner] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<'start_check' | 'approve' | null>(null);
   const [unlockModalOpen, setUnlockModalOpen] = useState(false);
   const [unlockReason, setUnlockReason] = useState('');
   const [mutatingAction, setMutatingAction] = useState<
-    'calculate' | 'approve' | 'lock' | 'unlock' | null
+    'start_check' | 'approve' | 'unlock' | null
   >(null);
   const [refusalReasons, setRefusalReasons] = useState<ApprovalRefusalReason[] | null>(null);
 
@@ -168,6 +197,17 @@ export const PeriodDetailPage: React.FC = () => {
   }>({ open: false });
   const [reversingAdjustment, setReversingAdjustment] =
     useState<PayrollAdjustmentRecord | null>(null);
+
+  const [tabVisible, setTabVisible] = useState<boolean>(() =>
+    typeof document === 'undefined' ? true : !document.hidden
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVis = () => setTabVisible(!document.hidden);
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
 
   // Core data queries
   const settingsQuery = useQuery({
@@ -247,8 +287,54 @@ export const PeriodDetailPage: React.FC = () => {
 
   const period = summaryQuery.data?.period || null;
   const currentRun = summaryQuery.data?.current_run || null;
-  const isLocked = period?.status === 'LOCKED';
+  const isLocked = isPeriodApprovedFrozen(period?.status);
+  const isFrozenPeriod = isLocked;
+  const periodStage: PayrollUiStage = period ? getPeriodUiStage(period.status) : 'WEEK_RUNNING';
   const currency = settingsQuery.data?.currency || 'GBP';
+
+  const [localTodayYmd] = useState<string>(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  });
+
+  const periodIncludesToday = Boolean(
+    period &&
+      !isFrozenPeriod &&
+      period.start_date <= localTodayYmd &&
+      period.end_date >= localTodayYmd
+  );
+
+  const liveQuery = useQuery({
+    queryKey: ['payrollLive'],
+    queryFn: () => payrollApi.getLivePayroll(),
+    enabled: periodIncludesToday,
+    refetchInterval: periodIncludesToday && tabVisible ? 45_000 : false,
+    refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
+  });
+
+  useEffect(() => {
+    if (!periodIncludesToday) return;
+    return payrollApi.subscribePayrollEvents(() => {
+      queryClient.invalidateQueries({ queryKey: ['payrollLive'] });
+      queryClient.invalidateQueries({ queryKey: ['payroll', 'period', periodId, 'daily'] });
+    });
+  }, [periodIncludesToday, periodId, queryClient]);
+
+  const liveTodayYmd = liveQuery.data?.today || localTodayYmd;
+  const liveByUserId = useMemo(() => {
+    const map = new Map<string, LiveShiftEarnings>();
+    if (!periodIncludesToday) return map;
+    for (const row of liveQuery.data?.rows || liveQuery.data?.active_shifts || []) {
+      if (row.work_date === liveTodayYmd || !row.work_date) {
+        map.set(row.user_id, row);
+      }
+    }
+    return map;
+  }, [periodIncludesToday, liveQuery.data, liveTodayYmd]);
 
   const clients = useMemo(() => {
     const raw: any = clientsQuery.data;
@@ -452,11 +538,17 @@ export const PeriodDetailPage: React.FC = () => {
     const guards = summaryQuery.data?.guards || [];
     const records = dailyQuery.data?.records || [];
 
-    const totalGrossPence =
+    const baseTotalGrossPence =
       currentRun?.totals?.total_gross_pence ??
       summaryQuery.data?.weekly_total_pence ??
       summaryQuery.data?.sum_of_daily_records_pence ??
       0;
+
+    let liveTotalPence = 0;
+    for (const live of liveByUserId.values()) {
+      liveTotalPence += live.earned_so_far_pence || 0;
+    }
+    const totalGrossPence = baseTotalGrossPence + liveTotalPence;
 
     let regularMins = 0;
     let overtimeMins = 0;
@@ -481,6 +573,8 @@ export const PeriodDetailPage: React.FC = () => {
 
     return {
       totalGrossPence,
+      liveTotalPence,
+      hasLiveEarnings: liveByUserId.size > 0,
       regularMins,
       overtimeMins,
       premiumMins,
@@ -489,7 +583,7 @@ export const PeriodDetailPage: React.FC = () => {
       openExceptions: summaryQuery.data?.open_exception_count ?? 0,
       openQueries: summaryQuery.data?.open_queries_count ?? 0,
     };
-  }, [summaryQuery.data, dailyQuery.data, currentRun]);
+  }, [summaryQuery.data, dailyQuery.data, currentRun, liveByUserId]);
 
   // Build weekly grid rows
   const gridRows = useMemo(() => {
@@ -541,6 +635,20 @@ export const PeriodDetailPage: React.FC = () => {
       }
     }
 
+    // Ensure currently LIVE guards on today are also represented in the open week grid
+    for (const live of liveByUserId.values()) {
+      if (!map.has(live.user_id)) {
+        const dir = employeeDirectory.get(live.user_id);
+        map.set(live.user_id, {
+          userId: live.user_id,
+          name: live.user_name || dir?.name || 'Guard',
+          email: live.user_email || dir?.email || '',
+          photo_url: live.photo_url || dir?.photo_url || null,
+          weeklyTotalPence: 0,
+        });
+      }
+    }
+
     // If no current run exists, compute row total from daily records
     if (!currentRun) {
       for (const row of map.values()) {
@@ -549,6 +657,14 @@ export const PeriodDetailPage: React.FC = () => {
           sum += dailyRecordMap.get(`${row.userId}::${day}`)?.total_gross_pence || 0;
         }
         row.weeklyTotalPence = sum;
+      }
+    }
+
+    // Add live earnings to the displayed weekly total for guards currently on duty
+    for (const row of map.values()) {
+      const live = liveByUserId.get(row.userId);
+      if (live) {
+        row.weeklyTotalPence += live.earned_so_far_pence || 0;
       }
     }
 
@@ -596,25 +712,32 @@ export const PeriodDetailPage: React.FC = () => {
     clientFilter,
     branchFilter,
     sortBy,
+    liveByUserId,
   ]);
 
   const gridColumnTotals = useMemo(() => {
     const dayTotals: Record<string, number> = {};
     for (const d of periodDays) dayTotals[d] = 0;
     let grandTotal = 0;
+    let hasAnyLive = false;
 
     for (const row of gridRows) {
       grandTotal += row.weeklyTotalPence;
+      const live = liveByUserId.get(row.userId);
+      if (live) hasAnyLive = true;
       for (const d of periodDays) {
         const rec = dailyRecordMap.get(`${row.userId}::${d}`);
         if (rec) {
           dayTotals[d] += rec.total_gross_pence;
         }
+        if (live && d === liveTodayYmd) {
+          dayTotals[d] += live.earned_so_far_pence || 0;
+        }
       }
     }
 
-    return { dayTotals, grandTotal };
-  }, [gridRows, periodDays, dailyRecordMap]);
+    return { dayTotals, grandTotal, hasAnyLive };
+  }, [gridRows, periodDays, dailyRecordMap, liveByUserId, liveTodayYmd]);
 
   // Period employee dropdown choices for modals / filters
   const periodEmployeeChoices = useMemo(() => {
@@ -648,8 +771,37 @@ export const PeriodDetailPage: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ['payroll', 'period', periodId] });
     queryClient.invalidateQueries({ queryKey: ['payroll', 'periods'] });
     queryClient.invalidateQueries({ queryKey: ['payroll', 'tickets', 'summary'] });
+    queryClient.invalidateQueries({ queryKey: ['payroll', 'billing'] });
     if (currentRunId) {
       queryClient.invalidateQueries({ queryKey: ['payroll', 'run', currentRunId] });
+    }
+  };
+
+  const runCalculateNow = async () => {
+    if (!period) return;
+    setActionError(null);
+    setApprovalSuccessBanner(false);
+    setMutatingAction('start_check');
+    try {
+      await payrollApi.calculatePeriod(period.id, createRequestId());
+      setConfirmAction(null);
+      invalidatePeriod();
+    } catch (err) {
+      setConfirmAction(null);
+      setActionError(err instanceof Error ? err.message : 'Check failed.');
+    } finally {
+      setMutatingAction(null);
+    }
+  };
+
+  const weekNotEndedYet = Boolean(period && localTodayYmd <= period.end_date.slice(0, 10));
+
+  const handleStartCheckClick = () => {
+    if (!period) return;
+    if (weekNotEndedYet) {
+      setConfirmAction('start_check');
+    } else {
+      void runCalculateNow();
     }
   };
 
@@ -660,12 +812,12 @@ export const PeriodDetailPage: React.FC = () => {
     setMutatingAction(confirmAction);
     const reqId = createRequestId();
     try {
-      if (confirmAction === 'calculate') {
+      if (confirmAction === 'start_check') {
         await payrollApi.calculatePeriod(period.id, reqId);
+        setApprovalSuccessBanner(false);
       } else if (confirmAction === 'approve') {
-        await payrollApi.approvePeriod(period.id, { request_id: reqId });
-      } else if (confirmAction === 'lock') {
-        await payrollApi.lockPeriod(period.id, { request_id: reqId });
+        await payrollApi.approveAndLockPeriod(period.id, { request_id: reqId });
+        setApprovalSuccessBanner(true);
       }
       setConfirmAction(null);
       invalidatePeriod();
@@ -686,10 +838,11 @@ export const PeriodDetailPage: React.FC = () => {
     e.preventDefault();
     if (!period) return;
     if (!unlockReason.trim()) {
-      setActionError('A reason is required to unlock this pay period.');
+      setActionError('Please enter why you need to change this week.');
       return;
     }
     setActionError(null);
+    setApprovalSuccessBanner(false);
     setMutatingAction('unlock');
     try {
       await payrollApi.unlockPeriod(period.id, {
@@ -700,7 +853,7 @@ export const PeriodDetailPage: React.FC = () => {
       setUnlockReason('');
       invalidatePeriod();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unlock failed.');
+      setActionError(err instanceof Error ? err.message : 'Could not reopen week.');
     } finally {
       setMutatingAction(null);
     }
@@ -740,7 +893,45 @@ export const PeriodDetailPage: React.FC = () => {
   const selectedDrawerData = useMemo(() => {
     if (!activeCell) return null;
     const key = `${activeCell.userId}::${activeCell.workDate}`;
-    const dailyRecord = dailyRecordMap.get(key) || null;
+    const persistedDaily = dailyRecordMap.get(key) || null;
+    const liveRow =
+      activeCell.workDate === liveTodayYmd ? liveByUserId.get(activeCell.userId) || null : null;
+    const dailyRecord: PayrollDailyPayRecord | null =
+      liveRow && (!persistedDaily || persistedDaily.status === 'IN_PROGRESS')
+        ? {
+            id: `live-${liveRow.attendance_id}`,
+            user_id: liveRow.user_id,
+            user_name: liveRow.user_name,
+            work_date: activeCell.workDate,
+            period_id: periodId,
+            status: 'IN_PROGRESS',
+            regular_minutes: liveRow.paid_minutes,
+            overtime_minutes: 0,
+            premium_minutes: 0,
+            paid_leave_minutes: 0,
+            unpaid_leave_minutes: 0,
+            absent_minutes: 0,
+            adjustment_minutes: 0,
+            total_paid_minutes: liveRow.paid_minutes,
+            regular_pence: liveRow.earned_so_far_pence,
+            overtime_pence: 0,
+            premium_pence: 0,
+            paid_leave_pence: 0,
+            adjustment_pence: 0,
+            total_gross_pence: liveRow.earned_so_far_pence,
+            lines: (liveRow.lines || []) as PayrollDailyPayRecord['lines'],
+            notes: liveRow.notes || [],
+            explanation: liveRow.explanation || [],
+            differs_from_calculation: false,
+            last_calculated_gross_pence: null,
+            generated_at: liveQuery.data?.server_time || '',
+            generated_by: 'live',
+            generated_by_name: 'Live calculation (not saved)',
+            request_id: null,
+            created_at: liveQuery.data?.server_time || '',
+            updated_at: liveQuery.data?.server_time || '',
+          }
+        : persistedDaily;
     const runLines: PayrollStoredLine[] = (runDetailQuery.data?.lines || []).filter(
       (l) => l.user_id === activeCell.userId && l.work_date.slice(0, 10) === activeCell.workDate
     );
@@ -757,6 +948,10 @@ export const PeriodDetailPage: React.FC = () => {
   }, [
     activeCell,
     dailyRecordMap,
+    liveByUserId,
+    liveTodayYmd,
+    liveQuery.data?.server_time,
+    periodId,
     runDetailQuery.data,
     exceptionsQuery.data,
     ticketsQuery.data,
@@ -766,8 +961,88 @@ export const PeriodDetailPage: React.FC = () => {
     summaryQuery.error instanceof Error ? summaryQuery.error.message : null;
 
   const currentStepIdx = period
-    ? PERIOD_STEPS.findIndex((s) => s.status === period.status)
+    ? PERIOD_STEPS.findIndex((s) => s.stage === periodStage)
     : 0;
+
+  const billingMonthLink = period
+    ? `/payroll/billing?month=${period.start_date.slice(0, 7)}`
+    : '/payroll/billing';
+
+  const approvalChecklist = useMemo(() => {
+    const apiChecklist = summaryQuery.data?.approval_checklist;
+    if (apiChecklist) return apiChecklist;
+    const blockingEx = summaryQuery.data?.open_exception_count ?? 0;
+    const openQ = summaryQuery.data?.open_queries_count ?? 0;
+    const blockQueries = Boolean(settingsQuery.data?.block_approval_with_open_queries);
+    const dataChanged = Boolean(calculationStale);
+    const reasons: ApprovalRefusalReason[] = [];
+    if (!currentRun) {
+      reasons.push({ code: 'NO_CALCULATION_RUN', message: 'Check the week first before approving.' });
+    }
+    if (blockingEx > 0) {
+      reasons.push({
+        code: 'OPEN_BLOCKING_EXCEPTIONS',
+        message: `${blockingEx} problem(s) must be fixed before approving.`,
+      });
+    }
+    if (blockQueries && openQ > 0) {
+      reasons.push({
+        code: 'OPEN_PAY_QUERIES',
+        message: `${openQ} open pay ${openQ === 1 ? 'query' : 'queries'} must be resolved first.`,
+      });
+    }
+    if (dataChanged) {
+      reasons.push({
+        code: 'SOURCE_DATA_CHANGED',
+        message: 'Data changed since the last check. Click Check again before approving.',
+      });
+    }
+    return {
+      can_approve: reasons.length === 0,
+      has_current_run: Boolean(currentRun),
+      blocking_exceptions_count: blockingEx,
+      open_queries_count: openQ,
+      block_approval_with_open_queries: blockQueries,
+      data_changed_since_last_check: dataChanged,
+      reasons,
+    };
+  }, [
+    summaryQuery.data,
+    settingsQuery.data?.block_approval_with_open_queries,
+    calculationStale,
+    currentRun,
+  ]);
+
+  const approveDisabledReason = useMemo(() => {
+    if (approvalChecklist.can_approve) return null;
+    const parts: string[] = [];
+    if (!approvalChecklist.has_current_run) {
+      parts.push('Run a check first');
+    }
+    if (approvalChecklist.blocking_exceptions_count > 0) {
+      parts.push(
+        `Fix ${approvalChecklist.blocking_exceptions_count} problem${
+          approvalChecklist.blocking_exceptions_count === 1 ? '' : 's'
+        }`
+      );
+    }
+    if (
+      approvalChecklist.block_approval_with_open_queries &&
+      approvalChecklist.open_queries_count > 0
+    ) {
+      parts.push(
+        `Resolve ${approvalChecklist.open_queries_count} open pay ${
+          approvalChecklist.open_queries_count === 1 ? 'query' : 'queries'
+        }`
+      );
+    }
+    if (approvalChecklist.data_changed_since_last_check) {
+      parts.push('Data changed since last check — click Check again');
+    }
+    return parts.length > 0
+      ? parts.join(' • ')
+      : approvalChecklist.reasons.map((r) => r.message).join(' • ');
+  }, [approvalChecklist]);
 
   return (
     <PayrollAdminGate>
@@ -814,25 +1089,21 @@ export const PeriodDetailPage: React.FC = () => {
               <div>
                 <h1 className="pr-title">
                   {formatPeriodRange(period.start_date, period.end_date)}
-                  <span className={`badge ${getPeriodStatusBadgeClass(period.status)}`}>
+                  <span
+                    className={`badge ${getPeriodStatusBadgeClass(period.status)}`}
+                    title={getPeriodStatusTooltip(period.status)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                  >
+                    {isFrozenPeriod && <Lock size={12} />}
                     {getPeriodStatusLabel(period.status)}
                   </span>
-                  {isLocked && (
-                    <span
-                      className="badge badge-danger"
-                      title="Locked pay weeks are read-only"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                    >
-                      <Lock size={12} /> Read-only
-                    </span>
-                  )}
                 </h1>
                 <p className="pr-subtitle">
                   {currentRun
-                    ? `Run #${currentRun.run_number} · Last calculated ${formatDateTimeUk(
+                    ? `Run #${currentRun.run_number} · Last checked ${formatDateTimeUk(
                         currentRun.calculated_at
                       )} by ${currentRun.calculated_by_name || currentRun.calculated_by}`
-                    : 'Not calculated yet — run Calculate to snapshot weekly pay.'}
+                    : 'Week is running — pay updates automatically as shifts finish.'}
                 </p>
               </div>
 
@@ -847,179 +1118,333 @@ export const PeriodDetailPage: React.FC = () => {
                   Refresh
                 </Button>
 
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  leftIcon={<Calculator size={14} />}
-                  isLoading={mutatingAction === 'calculate'}
-                  disabled={mutatingAction !== null || isLocked}
-                  title={
-                    isLocked
-                      ? 'Locked pay week is read-only. Unlock first to recalculate.'
-                      : 'Calculate or recalculate weekly pay'
-                  }
-                  onClick={() => setConfirmAction('calculate')}
-                >
-                  Calculate
-                </Button>
+                {/* Stage 1: Week running -> One main button: Start check */}
+                {periodStage === 'WEEK_RUNNING' && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Calculator size={14} />}
+                    isLoading={mutatingAction === 'start_check'}
+                    disabled={mutatingAction !== null}
+                    onClick={handleStartCheckClick}
+                  >
+                    Start check
+                  </Button>
+                )}
 
-                {(period.status === 'OPEN' || period.status === 'IN_REVIEW') && (
+                {/* Stage 2: Check -> One main button: Approve week (enabled only when checklist is all green) */}
+                {periodStage === 'CHECK' && (
                   <Button
                     variant="primary"
                     size="sm"
                     leftIcon={<CheckCircle2 size={14} />}
                     isLoading={mutatingAction === 'approve'}
-                    disabled={mutatingAction !== null}
+                    disabled={mutatingAction !== null || !approvalChecklist.can_approve}
+                    title={
+                      approveDisabledReason
+                        ? `Cannot approve yet: ${approveDisabledReason}`
+                        : 'Approve week, freeze pay amounts, and send hours to Billing'
+                    }
                     onClick={() => setConfirmAction('approve')}
                   >
-                    Approve
+                    Approve week
                   </Button>
                 )}
 
-                {period.status === 'APPROVED' && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    leftIcon={<Lock size={14} />}
-                    isLoading={mutatingAction === 'lock'}
-                    disabled={mutatingAction !== null}
-                    onClick={() => setConfirmAction('lock')}
-                  >
-                    Lock
-                  </Button>
-                )}
+                {/* Stage 3: Approved -> Export, View in Billing, Reopen week (no edit buttons) */}
+                {periodStage === 'APPROVED' && (
+                  <>
+                    <div className="pr-export-wrap" ref={exportMenuRef}>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        leftIcon={<Download size={14} />}
+                        rightIcon={<ChevronDown size={13} />}
+                        isLoading={exportingFormat !== null}
+                        disabled={exportingFormat !== null}
+                        onClick={() => setExportMenuOpen((prev) => !prev)}
+                      >
+                        {exportingFormat
+                          ? `Preparing ${exportingFormat.toUpperCase()}...`
+                          : 'Export'}
+                      </Button>
+                      {exportMenuOpen && (
+                        <div className="pr-export-menu" role="menu">
+                          <label className="pr-export-checkbox">
+                            <input
+                              type="checkbox"
+                              checked={includeIdNumber}
+                              onChange={(e) => setIncludeIdNumber(e.target.checked)}
+                            />
+                            <span>Include ID number</span>
+                          </label>
+                          <button
+                            type="button"
+                            className="pr-export-item"
+                            disabled={exportingFormat !== null}
+                            onClick={() => handleRunExport('xlsx')}
+                          >
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                              <FileSpreadsheet size={15} /> Excel (.xlsx)
+                            </span>
+                            <span className="pr-cell-hint">5 sheets</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="pr-export-item"
+                            disabled={exportingFormat !== null}
+                            onClick={() => handleRunExport('csv')}
+                          >
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                              <FileArchive size={15} /> CSV (.zip)
+                            </span>
+                            <span className="pr-cell-hint">UTF-8 BOM</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
 
-                {(period.status === 'APPROVED' || period.status === 'LOCKED') && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    leftIcon={<Unlock size={14} />}
-                    isLoading={mutatingAction === 'unlock'}
-                    disabled={mutatingAction !== null}
-                    onClick={() => {
-                      setUnlockReason('');
-                      setUnlockModalOpen(true);
-                    }}
-                  >
-                    Unlock
-                  </Button>
-                )}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<Building2 size={14} />}
+                      onClick={() => navigate(billingMonthLink)}
+                    >
+                      View in Billing
+                    </Button>
 
-                <div className="pr-export-wrap" ref={exportMenuRef}>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    leftIcon={<Download size={14} />}
-                    rightIcon={<ChevronDown size={13} />}
-                    isLoading={exportingFormat !== null}
-                    disabled={
-                      exportingFormat !== null ||
-                      (period.status !== 'APPROVED' && period.status !== 'LOCKED')
-                    }
-                    title={
-                      period.status !== 'APPROVED' && period.status !== 'LOCKED'
-                        ? 'Approve the week first'
-                        : 'Export frozen approved pay run'
-                    }
-                    onClick={() => setExportMenuOpen((prev) => !prev)}
-                  >
-                    {exportingFormat
-                      ? `Preparing ${exportingFormat.toUpperCase()}...`
-                      : 'Export'}
-                  </Button>
-                  {exportMenuOpen &&
-                    (period.status === 'APPROVED' || period.status === 'LOCKED') && (
-                      <div className="pr-export-menu" role="menu">
-                        <label className="pr-export-checkbox">
-                          <input
-                            type="checkbox"
-                            checked={includeIdNumber}
-                            onChange={(e) => setIncludeIdNumber(e.target.checked)}
-                          />
-                          <span>Include ID number</span>
-                        </label>
-                        <button
-                          type="button"
-                          className="pr-export-item"
-                          disabled={exportingFormat !== null}
-                          onClick={() => handleRunExport('xlsx')}
-                        >
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                            <FileSpreadsheet size={15} /> Excel (.xlsx)
-                          </span>
-                          <span className="pr-cell-hint">5 sheets</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="pr-export-item"
-                          disabled={exportingFormat !== null}
-                          onClick={() => handleRunExport('csv')}
-                        >
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                            <FileArchive size={15} /> CSV (.zip)
-                          </span>
-                          <span className="pr-cell-hint">UTF-8 BOM</span>
-                        </button>
-                      </div>
-                    )}
-                </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<Unlock size={14} />}
+                      isLoading={mutatingAction === 'unlock'}
+                      disabled={mutatingAction !== null}
+                      onClick={() => {
+                        setUnlockReason('');
+                        setUnlockModalOpen(true);
+                      }}
+                    >
+                      Reopen week
+                    </Button>
+                  </>
+                )}
               </div>
             </div>
 
-            {/* Status Stepper */}
-            <div className="pr-stepper" aria-label="Period approval progress">
-              {PERIOD_STEPS.map((step, idx) => {
-                const isDone = idx < currentStepIdx;
-                const isActive = idx === currentStepIdx;
-                return (
-                  <React.Fragment key={step.status}>
-                    {idx > 0 && <span className="pr-step__sep" />}
-                    <div
-                      className={`pr-step ${
-                        isDone ? 'pr-step--done' : isActive ? 'pr-step--active' : ''
-                      }`}
-                    >
-                      <span className="pr-step__dot">
-                        {isDone ? <Check size={13} /> : idx + 1}
-                      </span>
-                      <span>{step.label}</span>
-                    </div>
-                  </React.Fragment>
-                );
-              })}
+            {/* 3-Stage Stepper + "What do these mean?" help link */}
+            <div
+              className="pr-stepper"
+              aria-label="Pay week progress"
+              style={{ justifyContent: 'space-between' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                {PERIOD_STEPS.map((step, idx) => {
+                  const isDone = idx < currentStepIdx;
+                  const isActive = idx === currentStepIdx;
+                  return (
+                    <React.Fragment key={step.stage}>
+                      {idx > 0 && <span className="pr-step__sep" />}
+                      <div
+                        className={`pr-step ${
+                          isDone ? 'pr-step--done' : isActive ? 'pr-step--active' : ''
+                        }`}
+                        title={step.tooltip}
+                      >
+                        <span className="pr-step__dot">
+                          {isDone ? (
+                            <Check size={13} />
+                          ) : step.stage === 'APPROVED' && isActive ? (
+                            <Lock size={12} />
+                          ) : (
+                            idx + 1
+                          )}
+                        </span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          {step.label}
+                          {step.stage === 'APPROVED' && !isActive && <Lock size={11} />}
+                        </span>
+                      </div>
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+              <PeriodStagesHelpLink />
             </div>
 
+            {/* Post-approval success banner with View in Billing */}
+            {approvalSuccessBanner && periodStage === 'APPROVED' && (
+              <div className="pr-banner pr-banner--success" role="status">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <CheckCircle2 size={16} />
+                  <span>
+                    <strong>Week approved.</strong> The pay amounts are now frozen and this week&apos;s
+                    worked hours appear in Billing automatically.
+                  </span>
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Building2 size={14} />}
+                  onClick={() => navigate(billingMonthLink)}
+                >
+                  View in Billing
+                </Button>
+              </div>
+            )}
+
+            {/* "Before you approve" Checklist Card (Stage 2: Check) */}
+            {periodStage === 'CHECK' && (
+              <Card
+                title="Before you approve"
+                subtitle="Every item below must be green before you can approve this week."
+                action={
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<CheckCircle2 size={14} />}
+                    isLoading={mutatingAction === 'approve'}
+                    disabled={mutatingAction !== null || !approvalChecklist.can_approve}
+                    title={
+                      approveDisabledReason
+                        ? `Cannot approve yet: ${approveDisabledReason}`
+                        : 'Approve week'
+                    }
+                    onClick={() => setConfirmAction('approve')}
+                  >
+                    Approve week
+                  </Button>
+                }
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {/* 1. Problems to fix */}
+                  <div className="pr-checklist-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {approvalChecklist.blocking_exceptions_count === 0 ? (
+                        <CheckCircle2 size={18} style={{ color: 'var(--color-success)', flexShrink: 0 }} />
+                      ) : (
+                        <XCircle size={18} style={{ color: 'var(--color-danger)', flexShrink: 0 }} />
+                      )}
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+                          Problems to fix:{' '}
+                          <span className="pr-mono">{approvalChecklist.blocking_exceptions_count}</span>
+                        </div>
+                        <div className="pr-cell-hint">
+                          {approvalChecklist.blocking_exceptions_count === 0
+                            ? 'No blocking attendance or rate problems.'
+                            : 'Resolve every open problem before approving.'}
+                        </div>
+                      </div>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setActiveTab('exceptions')}
+                    >
+                      View problems
+                    </Button>
+                  </div>
+
+                  {/* 2. Open pay queries */}
+                  <div className="pr-checklist-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {!approvalChecklist.block_approval_with_open_queries ||
+                      approvalChecklist.open_queries_count === 0 ? (
+                        <CheckCircle2 size={18} style={{ color: 'var(--color-success)', flexShrink: 0 }} />
+                      ) : (
+                        <XCircle size={18} style={{ color: 'var(--color-danger)', flexShrink: 0 }} />
+                      )}
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+                          Open pay queries:{' '}
+                          <span className="pr-mono">{approvalChecklist.open_queries_count}</span>
+                        </div>
+                        <div className="pr-cell-hint">
+                          {approvalChecklist.open_queries_count === 0
+                            ? 'No open guard pay queries for this week.'
+                            : approvalChecklist.block_approval_with_open_queries
+                            ? 'Settings require open pay queries to be resolved before approving.'
+                            : 'Open queries do not block approval, but you can review them now.'}
+                        </div>
+                      </div>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<MessageSquare size={13} />}
+                      onClick={() => navigate(`/payroll/queries?period=${period.id}`)}
+                    >
+                      View queries
+                    </Button>
+                  </div>
+
+                  {/* 3. Data changed since the last check */}
+                  <div className="pr-checklist-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {!approvalChecklist.data_changed_since_last_check &&
+                      approvalChecklist.has_current_run ? (
+                        <CheckCircle2 size={18} style={{ color: 'var(--color-success)', flexShrink: 0 }} />
+                      ) : (
+                        <XCircle size={18} style={{ color: 'var(--color-danger)', flexShrink: 0 }} />
+                      )}
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+                          Data changed since the last check:{' '}
+                          <strong>
+                            {approvalChecklist.data_changed_since_last_check ||
+                            !approvalChecklist.has_current_run
+                              ? 'Yes'
+                              : 'No'}
+                          </strong>
+                        </div>
+                        <div className="pr-cell-hint">
+                          {approvalChecklist.data_changed_since_last_check
+                            ? 'Attendance, leave, rates, or adjustments changed after the last check.'
+                            : 'Numbers match the latest attendance, leave, and rate data.'}
+                        </div>
+                      </div>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<RefreshCw size={13} />}
+                      isLoading={mutatingAction === 'start_check'}
+                      disabled={mutatingAction !== null}
+                      onClick={() => void runCalculateNow()}
+                    >
+                      Check again
+                    </Button>
+                  </div>
+
+                  {approveDisabledReason ? (
+                    <div className="pr-banner pr-banner--warning" style={{ marginTop: 4 }}>
+                      <span>
+                        <strong>Approve week is disabled:</strong> {approveDisabledReason}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="pr-banner pr-banner--success" style={{ marginTop: 4 }}>
+                      <span>
+                        <strong>Ready to approve.</strong> Click <strong>Approve week</strong> to
+                        freeze these amounts and send worked hours to Billing.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </Card>
+            )}
+
             {/* Warnings */}
-            {isLocked && (
+            {isFrozenPeriod && !approvalSuccessBanner && (
               <div className="pr-banner pr-banner--info">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <Lock size={16} />
                   <span>
-                    <strong>Locked pay week:</strong> this period is read-only. Recalculation,
-                    exception edits, and reversals are disabled. Any new adjustment added for this
-                    week will automatically go into the next open pay period.
+                    <strong>Approved week (frozen):</strong> pay amounts are frozen and worked hours
+                    appear in Billing. Any new adjustment added for this week automatically goes into
+                    the next running week.
                   </span>
                 </div>
-              </div>
-            )}
-
-            {calculationStale && !isLocked && (
-              <div className="pr-banner pr-banner--warning">
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                  <AlertTriangle size={16} style={{ marginTop: 2, flexShrink: 0 }} />
-                  <div>
-                    <strong>Data changed since the last calculation.</strong> Run Calculate before
-                    approving so totals and stored lines stay in sync.
-                  </div>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setConfirmAction('calculate')}
-                  disabled={mutatingAction !== null}
-                >
-                  Recalculate Now
-                </Button>
               </div>
             )}
 
@@ -1029,8 +1454,8 @@ export const PeriodDetailPage: React.FC = () => {
                   <ShieldAlert size={16} style={{ marginTop: 2, flexShrink: 0 }} />
                   <div>
                     <strong>Data changed after approval.</strong> Approved pay numbers were frozen
-                    and remain unchanged. Review the changes below and either unlock this week or
-                    record an adjustment in the next open period.
+                    and remain unchanged. Review the changes below and either reopen this week or
+                    record an adjustment in the next running week.
                     {period.data_changed_details && period.data_changed_details.length > 0 && (
                       <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
                         {period.data_changed_details.map((d, i) => (
@@ -1051,7 +1476,11 @@ export const PeriodDetailPage: React.FC = () => {
                   {formatMoneyPence(summaryStats.totalGrossPence, currency)}
                 </span>
                 <span className="pr-stat-card__sub">
-                  {currentRun ? `Run #${currentRun.run_number}` : 'Daily provisional sum'}
+                  {summaryStats.hasLiveEarnings
+                    ? 'Includes live earnings'
+                    : currentRun
+                    ? `Run #${currentRun.run_number}`
+                    : 'Daily provisional sum'}
                 </span>
               </div>
               <div className="pr-stat-card">
@@ -1150,8 +1579,8 @@ export const PeriodDetailPage: React.FC = () => {
                 <div className="pr-empty">
                   <div className="pr-empty__title">No guards to display for this week</div>
                   <p className="pr-empty__text">
-                    Adjust your search or client/branch filters, or run Calculate if attendance data
-                    was recently added.
+                    Adjust your search or client/branch filters, or click Start check if attendance
+                    data was recently added.
                   </p>
                 </div>
               ) : (
@@ -1189,8 +1618,16 @@ export const PeriodDetailPage: React.FC = () => {
                           {periodDays.map((day) => {
                             const key = `${row.userId}::${day}`;
                             const rec = dailyRecordMap.get(key) || null;
+                            const liveShift =
+                              day === liveTodayYmd ? liveByUserId.get(row.userId) || null : null;
                             const hasEx = openExceptionCellSet.has(key);
                             const hasQuery = openTicketCellSet.has(key);
+                            const cellAmountPence = liveShift
+                              ? (rec && rec.status !== 'IN_PROGRESS' ? rec.total_gross_pence : 0) +
+                                (liveShift.earned_so_far_pence || 0)
+                              : rec
+                              ? rec.total_gross_pence
+                              : null;
 
                             return (
                               <td key={day}>
@@ -1207,17 +1644,21 @@ export const PeriodDetailPage: React.FC = () => {
                                     })
                                   }
                                   title={
-                                    rec?.differs_from_calculation
+                                    liveShift
+                                      ? `Live shift (${liveShift.state === 'WAITING_FOR_CLOCK_OUT' ? 'waiting for clock-out' : 'earning now'}) — click for Why this amount`
+                                      : rec?.differs_from_calculation
                                       ? 'Daily figure differs from last weekly calculation'
                                       : `Inspect ${row.name} on ${formatShortDayDate(day)}`
                                   }
                                 >
                                   <div className="pr-day-cell-top">
                                     <span className="pr-day-cell-amount pr-mono">
-                                      {rec
+                                      {liveShift
+                                        ? formatMoneyPence(cellAmountPence ?? 0, currency)
+                                        : rec
                                         ? rec.status === 'PENDING_REVIEW' &&
                                           rec.total_gross_pence === 0
-                                          ? 'Pending'
+                                          ? '—'
                                           : formatMoneyPence(rec.total_gross_pence, currency)
                                         : '—'}
                                     </span>
@@ -1238,7 +1679,25 @@ export const PeriodDetailPage: React.FC = () => {
                                       </span>
                                     )}
                                   </div>
-                                  {rec ? (
+                                  {liveShift ? (
+                                    <span
+                                      className={
+                                        liveShift.state === 'WAITING_FOR_CLOCK_OUT'
+                                          ? 'pr-live-chip pr-live-chip--waiting'
+                                          : 'pr-live-chip'
+                                      }
+                                    >
+                                      <span
+                                        className={`pr-live-dot ${
+                                          liveShift.state === 'WAITING_FOR_CLOCK_OUT'
+                                            ? 'pr-live-dot--waiting'
+                                            : ''
+                                        }`}
+                                        aria-hidden="true"
+                                      />
+                                      Live
+                                    </span>
+                                  ) : rec ? (
                                     <span
                                       className={`badge ${getDayStatusBadgeClass(rec.status)}`}
                                     >
@@ -1252,7 +1711,13 @@ export const PeriodDetailPage: React.FC = () => {
                             );
                           })}
                           <td className="pr-num pr-mono" style={{ fontWeight: 700 }}>
-                            {formatMoneyPence(row.weeklyTotalPence, currency)}
+                            <div>{formatMoneyPence(row.weeklyTotalPence, currency)}</div>
+                            {liveByUserId.has(row.userId) && (
+                              <div className="pr-live-includes-note">
+                                <span className="pr-live-dot" aria-hidden="true" />
+                                includes live earnings
+                              </div>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -1266,7 +1731,13 @@ export const PeriodDetailPage: React.FC = () => {
                           </td>
                         ))}
                         <td className="pr-num pr-mono">
-                          {formatMoneyPence(gridColumnTotals.grandTotal, currency)}
+                          <div>{formatMoneyPence(gridColumnTotals.grandTotal, currency)}</div>
+                          {gridColumnTotals.hasAnyLive && (
+                            <div className="pr-live-includes-note">
+                              <span className="pr-live-dot" aria-hidden="true" />
+                              includes live earnings
+                            </div>
+                          )}
                         </td>
                       </tr>
                     </tfoot>
@@ -1443,19 +1914,17 @@ export const PeriodDetailPage: React.FC = () => {
                                   )}
                                 </td>
                                 <td className="pr-num">
-                                  <Button
-                                    variant={ex.status === 'open' ? 'primary' : 'secondary'}
-                                    size="sm"
-                                    disabled={isLocked}
-                                    title={
-                                      isLocked
-                                        ? 'Locked pay week is read-only'
-                                        : 'Resolve this exception'
-                                    }
-                                    onClick={() => setResolvingException(ex)}
-                                  >
-                                    {ex.status === 'open' ? 'Resolve' : 'Update'}
-                                  </Button>
+                                  {isFrozenPeriod ? (
+                                    <span className="pr-cell-hint">Frozen</span>
+                                  ) : (
+                                    <Button
+                                      variant={ex.status === 'open' ? 'primary' : 'secondary'}
+                                      size="sm"
+                                      onClick={() => setResolvingException(ex)}
+                                    >
+                                      {ex.status === 'open' ? 'Resolve' : 'Update'}
+                                    </Button>
+                                  )}
                                 </td>
                               </tr>
                             ))}
@@ -1471,19 +1940,16 @@ export const PeriodDetailPage: React.FC = () => {
                     title="Adjustments"
                     subtitle="Adjustments can never be deleted — reverse a mistake to create an opposite linked entry."
                     action={
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        leftIcon={<Plus size={14} />}
-                        onClick={() => setAddAdjState({ open: true })}
-                        title={
-                          isLocked
-                            ? 'Week is locked: new adjustments go into the next open pay period'
-                            : 'Add adjustment'
-                        }
-                      >
-                        Add Adjustment
-                      </Button>
+                      !isFrozenPeriod ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          leftIcon={<Plus size={14} />}
+                          onClick={() => setAddAdjState({ open: true })}
+                        >
+                          Add Adjustment
+                        </Button>
+                      ) : undefined
                     }
                   >
                     {(adjustmentsQuery.data || []).length === 0 ? (
@@ -1526,7 +1992,7 @@ export const PeriodDetailPage: React.FC = () => {
                                     (adj.original_period_id &&
                                       adj.original_period_id !== adj.period_id)) && (
                                     <span className="badge badge-warning">
-                                      Routed from locked period
+                                      Moved from approved week
                                     </span>
                                   )}
                                 </td>
@@ -1563,26 +2029,28 @@ export const PeriodDetailPage: React.FC = () => {
                                   )}
                                 </td>
                                 <td className="pr-num">
-                                  <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    leftIcon={<RotateCcw size={13} />}
-                                    disabled={
-                                      isLocked || Boolean(adj.is_reversed) || Boolean(adj.reverses_id)
-                                    }
-                                    title={
-                                      isLocked
-                                        ? 'Locked pay week is read-only'
-                                        : adj.is_reversed
-                                        ? 'Already reversed'
-                                        : adj.reverses_id
-                                        ? 'Reversal entry cannot be reversed'
-                                        : 'Reverse with an opposite linked entry'
-                                    }
-                                    onClick={() => setReversingAdjustment(adj)}
-                                  >
-                                    Reverse
-                                  </Button>
+                                  {isFrozenPeriod ? (
+                                    <span className="pr-cell-hint">Frozen</span>
+                                  ) : (
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      leftIcon={<RotateCcw size={13} />}
+                                      disabled={
+                                        Boolean(adj.is_reversed) || Boolean(adj.reverses_id)
+                                      }
+                                      title={
+                                        adj.is_reversed
+                                          ? 'Already reversed'
+                                          : adj.reverses_id
+                                          ? 'Reversal entry cannot be reversed'
+                                          : 'Reverse with an opposite linked entry'
+                                      }
+                                      onClick={() => setReversingAdjustment(adj)}
+                                    >
+                                      Reverse
+                                    </Button>
+                                  )}
                                 </td>
                               </tr>
                             ))}
@@ -1613,8 +2081,8 @@ export const PeriodDetailPage: React.FC = () => {
                         <Download size={28} />
                         <div className="pr-empty__title">No exports generated yet</div>
                         <p className="pr-empty__text">
-                          Once this pay period is Approved or Locked, use the Export button above
-                          to download an Excel workbook or CSV ZIP archive.
+                          Once this week is Approved, use the Export button above to download an
+                          Excel workbook or CSV ZIP archive.
                         </p>
                       </div>
                     ) : (
@@ -1686,7 +2154,7 @@ export const PeriodDetailPage: React.FC = () => {
                         <div className="pr-empty">
                           <div className="pr-empty__title">No calculation runs recorded yet</div>
                           <p className="pr-empty__text">
-                            Use the Calculate button above to generate Run #1 for this period.
+                            Click Start check above to generate Run #1 for this week.
                           </p>
                         </div>
                       ) : (
@@ -1729,14 +2197,14 @@ export const PeriodDetailPage: React.FC = () => {
                     </Card>
 
                     <Card
-                      title="Status Changes & Audit History"
-                      subtitle="Every status transition, calculation event, and unlock reason."
+                      title="Stage Changes & Audit History"
+                      subtitle="Every check run, approval, and reopen reason."
                     >
                       {(historyQuery.data?.history || []).length === 0 ? (
                         <div className="pr-empty">
-                          <div className="pr-empty__title">No status history recorded yet</div>
+                          <div className="pr-empty__title">No stage history recorded yet</div>
                           <p className="pr-empty__text">
-                            Approvals, locks, unlocks, and calculation status changes appear here.
+                            Checks, approvals, and reopen events appear here.
                           </p>
                         </div>
                       ) : (
@@ -1757,10 +2225,14 @@ export const PeriodDetailPage: React.FC = () => {
                                   <td style={{ whiteSpace: 'nowrap' }}>
                                     {formatDateTimeUk(h.created_at)}
                                   </td>
-                                  <td style={{ fontWeight: 600 }}>{h.action}</td>
+                                  <td style={{ fontWeight: 600 }}>
+                                    {getPeriodHistoryActionLabel(h.action)}
+                                  </td>
                                   <td>
-                                    {h.from_status ? `${h.from_status} → ` : ''}
-                                    <strong>{h.to_status}</strong>
+                                    {h.from_status
+                                      ? `${getPeriodStatusLabel(h.from_status)} → `
+                                      : ''}
+                                    <strong>{getPeriodStatusLabel(h.to_status)}</strong>
                                   </td>
                                   <td>{h.actor_name || h.actor_id}</td>
                                   <td>{h.reason || '—'}</td>
@@ -1778,16 +2250,12 @@ export const PeriodDetailPage: React.FC = () => {
           </>
         )}
 
-        {/* Confirmation Modal (Calculate / Approve / Lock) */}
+        {/* Confirmation Modal (Start check early / Approve week) */}
         <Modal
           isOpen={confirmAction !== null}
           onClose={() => !mutatingAction && setConfirmAction(null)}
           title={
-            confirmAction === 'calculate'
-              ? 'Calculate Pay Period'
-              : confirmAction === 'approve'
-              ? 'Approve Pay Period'
-              : 'Lock Pay Period'
+            confirmAction === 'start_check' ? 'Start check early?' : 'Approve week'
           }
           maxWidth="460px"
           footer={
@@ -1805,30 +2273,31 @@ export const PeriodDetailPage: React.FC = () => {
                 disabled={mutatingAction !== null}
                 onClick={runConfirmedAction}
               >
-                {confirmAction === 'calculate'
-                  ? 'Run Calculate'
-                  : confirmAction === 'approve'
-                  ? 'Confirm Approve'
-                  : 'Confirm Lock'}
+                {confirmAction === 'start_check' ? 'Start check' : 'Approve week'}
               </Button>
             </>
           }
         >
           <p style={{ margin: 0, lineHeight: 1.5, fontSize: 13.5 }}>
-            {confirmAction === 'calculate' &&
-              'This runs the payroll engine across the full week and creates a new saved calculation run. Earlier runs remain in history.'}
+            {confirmAction === 'start_check' &&
+              period &&
+              `This week has not ended yet (ends ${formatShortDayDate(
+                period.end_date
+              )}). Starting the check now calculates the shifts recorded so far and moves the week to Check. You can click Check again after remaining shifts finish.`}
             {confirmAction === 'approve' &&
-              'Approving freezes the current calculation run and sets daily guard records to Approved. Make sure all exceptions are resolved and calculations are up to date.'}
-            {confirmAction === 'lock' &&
-              'Locking makes this entire pay week read-only and marks daily records as Locked. Future edits require unlocking with an audit reason.'}
+              period &&
+              `Approve ${formatPeriodRange(
+                period.start_date,
+                period.end_date
+              )}? The pay amounts will be frozen and this week will appear in Billing.`}
           </p>
         </Modal>
 
-        {/* Unlock Modal (Reason Required) */}
+        {/* Reopen Week Modal (Reason Required) */}
         <Modal
           isOpen={unlockModalOpen}
           onClose={() => !mutatingAction && setUnlockModalOpen(false)}
-          title="Unlock Pay Period"
+          title="Reopen week"
           maxWidth="480px"
           footer={
             <>
@@ -1846,24 +2315,24 @@ export const PeriodDetailPage: React.FC = () => {
                 isLoading={mutatingAction === 'unlock'}
                 disabled={mutatingAction !== null || !unlockReason.trim()}
               >
-                Unlock Period
+                Reopen week
               </Button>
             </>
           }
         >
           <form id="pr-unlock-form" onSubmit={handleUnlockSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>
-              Unlocking returns the week to <strong>In review</strong>, marks daily records{' '}
-              <strong>Provisional</strong> again, and starts a new calculation revision while keeping
-              the approved run in History.
+              Reopening moves this week back to <strong>Check</strong> and returns its hours in
+              Billing to <strong>Waiting for week approval</strong>. A new check revision will be
+              created while the previous approved run stays in History.
             </p>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-              <span style={{ fontWeight: 600 }}>Reason for unlocking (required)</span>
+              <span style={{ fontWeight: 600 }}>Why do you need to change this week?</span>
               <textarea
                 className="pr-textarea"
                 value={unlockReason}
                 onChange={(e) => setUnlockReason(e.target.value)}
-                placeholder="Explain why this approved or locked week is being reopened..."
+                placeholder="Explain why you need to change this week..."
                 required
               />
             </label>
@@ -1874,7 +2343,7 @@ export const PeriodDetailPage: React.FC = () => {
         <Modal
           isOpen={refusalReasons !== null}
           onClose={() => setRefusalReasons(null)}
-          title="Approval Refused"
+          title="Cannot approve week yet"
           maxWidth="560px"
           footer={
             <Button variant="primary" onClick={() => setRefusalReasons(null)}>
@@ -1884,7 +2353,7 @@ export const PeriodDetailPage: React.FC = () => {
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div className="pr-banner pr-banner--danger">
-              <span>This pay period cannot be approved until the items below are resolved:</span>
+              <span>This week cannot be approved until the items below are resolved:</span>
             </div>
             {(refusalReasons || []).map((reason, idx) => {
               const code = reason.code || '';
@@ -1933,16 +2402,16 @@ export const PeriodDetailPage: React.FC = () => {
                         Go to Pay Queries
                       </Button>
                     )}
-                    {isCalc && !isLocked && (
+                    {isCalc && !isFrozenPeriod && (
                       <Button
                         variant="primary"
                         size="sm"
                         onClick={() => {
                           setRefusalReasons(null);
-                          setConfirmAction('calculate');
+                          void runCalculateNow();
                         }}
                       >
-                        Calculate Now
+                        Check again
                       </Button>
                     )}
                   </div>

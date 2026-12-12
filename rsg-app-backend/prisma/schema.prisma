@@ -159,6 +159,7 @@ model User {
   shift_assignments    ShiftAssignment[]
   attendance_records   Attendance[]
   attendance_breaks    AttendanceBreak[]
+  daily_breaks         DailyBreak[]
   patrol_scans         PatrolScan[]
   alerts               Alert[]
   audit_logs           AuditLog[]
@@ -295,6 +296,22 @@ model AttendanceBreak {
   @@index([attendance_id, started_at])
   @@index([user_id, started_at])
   @@map("attendance_breaks")
+}
+
+model DailyBreak {
+  id            String   @id @default(uuid())
+  user_id       String
+  break_date    String   // YYYY-MM-DD (UTC date)
+  break_seconds Int      @default(0)
+  break_minutes Int      @default(0)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  user          User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, break_date])
+  @@index([break_date])
+  @@map("daily_breaks")
 }
 
 model PatrolQr {

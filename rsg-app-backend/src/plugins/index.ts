@@ -1,12 +1,52 @@
 import { Application } from 'express';
 import { plugins } from './plugin.list';
-import { BackendPlugin } from './types';
+import { AttendanceLifecycleEvent, BackendPlugin } from './types';
 
 export { plugins } from './plugin.list';
 export * from './types';
 
 export const getEnabledPlugins = (): BackendPlugin[] => {
   return plugins.filter((p) => p.enabled);
+};
+
+/**
+ * Dispatches attendance state changes (check-in, breaks, manual entries) to enabled plugins.
+ * Plugin errors are isolated so core attendance flows are never blocked.
+ */
+export const notifyAttendanceChanged = async (
+  event: AttendanceLifecycleEvent
+): Promise<void> => {
+  const activePlugins = getEnabledPlugins();
+  for (const plugin of activePlugins) {
+    if (plugin.onAttendanceChanged) {
+      try {
+        await plugin.onAttendanceChanged(event);
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.error(`❌ [Plugin: ${plugin.name}] onAttendanceChanged error:`, err);
+      }
+    }
+  }
+};
+
+/**
+ * Dispatches completed shift events (check-out, force check-out, auto check-out) to enabled plugins.
+ * Plugin errors are isolated so checkout never fails if a plugin encounters an issue.
+ */
+export const notifyAttendanceCompleted = async (
+  event: AttendanceLifecycleEvent
+): Promise<void> => {
+  const activePlugins = getEnabledPlugins();
+  for (const plugin of activePlugins) {
+    if (plugin.onAttendanceCompleted) {
+      try {
+        await plugin.onAttendanceCompleted(event);
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.error(`❌ [Plugin: ${plugin.name}] onAttendanceCompleted error:`, err);
+      }
+    }
+  }
 };
 
 /**

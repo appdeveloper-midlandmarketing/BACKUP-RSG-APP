@@ -23,13 +23,22 @@ import type { Column } from '../components/common/Table';
 import { Modal } from '../components/common/Modal';
 import { ErrorBanner } from '../components/common/ErrorBanner';
 
-const AttendanceWelfareSubRow: React.FC<{ attendanceId: string; shiftName?: string }> = ({
-  attendanceId,
-  shiftName,
-}) => {
+const AttendanceWelfareSubRow: React.FC<{
+  attendanceId: string;
+  attendanceIds?: string[];
+  shiftName?: string;
+}> = ({ attendanceId, attendanceIds, shiftName }) => {
+  const ids = attendanceIds && attendanceIds.length > 0 ? attendanceIds : [attendanceId];
   const { data: checks, isLoading, error } = useQuery({
-    queryKey: ['welfareChecksForAttendance', attendanceId],
-    queryFn: () => apiFetch<any[]>(`/welfare-check/attendance/${attendanceId}`),
+    queryKey: ['welfareChecksForAttendance', ids.join(',')],
+    queryFn: async () => {
+      const results = await Promise.all(
+        ids.map((id) => apiFetch<any[]>(`/welfare-check/attendance/${id}`))
+      );
+      return results.flat().sort((a, b) =>
+        new Date(a.scheduled_time).getTime() - new Date(b.scheduled_time).getTime()
+      );
+    },
   });
 
   return (
@@ -133,7 +142,7 @@ export const Attendance: React.FC = () => {
   const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
   const [manualModalOpen, setManualModalOpen] = useState(false);
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [deleteConfirmIds, setDeleteConfirmIds] = useState<string[] | null>(null);
   const [previewPhotoRow, setPreviewPhotoRow] = useState<any | null>(null);
   const [expandedAttendanceIds, setExpandedAttendanceIds] = useState<string[]>([]);
 
@@ -185,6 +194,7 @@ export const Attendance: React.FC = () => {
         status: statusFilter || undefined,
         start_date: startDate || undefined,
         end_date: endDate || undefined,
+        group_by_day: true,
       }),
   });
 
@@ -207,10 +217,14 @@ export const Attendance: React.FC = () => {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => api.deleteAttendance(id),
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) {
+        await api.deleteAttendance(id);
+      }
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['attendance'] });
-      setDeleteConfirmId(null);
+      setDeleteConfirmIds(null);
     },
   });
 
@@ -238,16 +252,17 @@ export const Attendance: React.FC = () => {
       alert('No attendance records to export.');
       return;
     }
-    const headers = ['Officer', 'Branch', 'Shift', 'Clock In', 'Clock Out', 'Hours', 'OT Hours', 'Lunch', 'Break (m)', 'Status'];
+    const headers = ['Officer', 'Branch', 'Shift', 'Clock In', 'Clock Out', 'Check-Ins', 'Check-Outs', 'Hours', 'OT Hours', 'Break (m)', 'Status'];
     const rows = attendanceList.map((r: any) => [
       r.user?.name || '',
       r.shift?.branch?.name || '',
       r.shift?.name || '',
       r.check_in_at ? new Date(r.check_in_at).toISOString() : '',
       r.check_out_at ? new Date(r.check_out_at).toISOString() : '',
+      r.check_in_count ?? (r.check_in_at ? 1 : 0),
+      r.check_out_count ?? (r.check_out_at ? 1 : 0),
       r.hours_worked ?? '',
       r.overtime_hours ?? '',
-      r.lunch_deduction ?? 0,
       r.break_minutes ?? 0,
       r.status,
     ]);
@@ -265,6 +280,15 @@ export const Attendance: React.FC = () => {
     link.remove();
   };
 
+  const formatSeconds = (totalSeconds: number) => {
+    const hrs = Math.floor(totalSeconds / 3600);
+    const mins = Math.floor((totalSeconds % 3600) / 60);
+    const secs = totalSeconds % 60;
+    if (hrs > 0) return `${hrs}h ${mins}m`;
+    if (mins > 0) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+    return `${secs}s`;
+  };
+
   const formatBreakDuration = (row: any) => {
     let totalSeconds = Number(row.break_seconds || 0);
     if (row.is_on_break && row.break_started_at) {
@@ -275,12 +299,7 @@ export const Attendance: React.FC = () => {
       totalSeconds += elapsed;
     }
     if (totalSeconds > 0) {
-      const hrs = Math.floor(totalSeconds / 3600);
-      const mins = Math.floor((totalSeconds % 3600) / 60);
-      const secs = totalSeconds % 60;
-      if (hrs > 0) return `${hrs}h ${mins}m`;
-      if (mins > 0) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
-      return `${secs}s`;
+      return formatSeconds(totalSeconds);
     }
     const mins = Number(row.break_minutes || 0);
     return `${mins}m`;
@@ -327,16 +346,46 @@ export const Attendance: React.FC = () => {
       ),
     },
     {
+      key: 'checkin_checkout_count',
+      header: 'Check-Ins / Outs',
+      render: (row) => {
+        const inCount = row.check_in_count ?? (row.check_in_at ? 1 : 0);
+        const outCount = row.check_out_count ?? (row.check_out_at ? 1 : 0);
+        return (
+          <div style={{ fontSize: '12px' }}>
+            <div style={{ fontWeight: 600, color: 'var(--color-text)' }}>In: {inCount}</div>
+            <div style={{ color: 'var(--color-text-muted)' }}>Out: {outCount}</div>
+          </div>
+        );
+      },
+    },
+    {
       key: 'payroll',
       header: 'Duration & Rules',
-      render: (row) => (
-        <div style={{ fontSize: '12px' }}>
-          <div><strong>{row.hours_worked ? `${row.hours_worked}h` : '-'}</strong> worked</div>
-          <div style={{ color: 'var(--color-text-muted)' }}>
-            OT: {row.overtime_hours ? `${row.overtime_hours}h` : '0h'} • Lunch: {row.lunch_deduction || 0}m
+      render: (row) => {
+        let totalHours = Number(row.hours_worked ?? 0);
+        const activeStart = row.active_check_in_at || (row.status === 'checked_in' ? row.check_in_at : null);
+        if (row.status === 'checked_in' && activeStart) {
+          const elapsedSec = Math.max(0, Math.floor((Date.now() - new Date(activeStart).getTime()) / 1000));
+          let activeBreakSec = Number(row.active_break_seconds ?? row.break_seconds ?? 0);
+          if (row.is_on_break && row.break_started_at) {
+            activeBreakSec += Math.max(0, Math.floor((Date.now() - new Date(row.break_started_at).getTime()) / 1000));
+          }
+          const netActiveSec = Math.max(0, elapsedSec - activeBreakSec);
+          totalHours += netActiveSec / 3600;
+        }
+        const hasHours = row.hours_worked != null || (row.status === 'checked_in' && activeStart);
+        return (
+          <div style={{ fontSize: '12px' }}>
+            <div>
+              <strong>{hasHours ? `${Number(totalHours.toFixed(2))}h` : '-'}</strong> worked
+            </div>
+            <div style={{ color: 'var(--color-text-muted)' }}>
+              OT: {row.overtime_hours ? `${Number(Number(row.overtime_hours).toFixed(2))}h` : '0h'}
+            </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       key: 'break_time',
@@ -347,7 +396,16 @@ export const Attendance: React.FC = () => {
           row.allowed_break_minutes ??
           (shiftLunch != null && shiftLunch > 0 ? shiftLunch : null);
         const usedBreak = row.break_minutes || 0;
-        const breakExceeded = allowedBreak != null && usedBreak > allowedBreak;
+        const dailySecondsBase = Number(row.daily_break_seconds ?? row.break_seconds ?? 0);
+        const activeElapsed =
+          row.is_on_break && row.break_started_at
+            ? Math.max(0, Math.floor((Date.now() - new Date(row.break_started_at).getTime()) / 1000))
+            : 0;
+        const dailyTotalSeconds = dailySecondsBase + activeElapsed;
+        const dailyBreakMins = Math.round(dailyTotalSeconds / 60);
+        const hasOtherBreaksToday = dailySecondsBase > Number(row.break_seconds || 0);
+        const breakExceeded =
+          allowedBreak != null && (usedBreak > allowedBreak || dailyBreakMins > allowedBreak);
         const formatted = formatBreakDuration(row);
         return (
           <div style={{ fontSize: '12px' }}>
@@ -364,6 +422,11 @@ export const Attendance: React.FC = () => {
                 </span>
               ) : null}
             </div>
+            {hasOtherBreaksToday ? (
+              <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', marginTop: '2px' }}>
+                Day total: {formatSeconds(dailyTotalSeconds)}
+              </div>
+            ) : null}
             {row.is_on_break ? (
               <span className="badge badge-warning" style={{ marginTop: '4px', display: 'inline-block' }}>
                 On Break
@@ -454,7 +517,7 @@ export const Attendance: React.FC = () => {
               size="sm"
               variant="outline"
               style={{ color: 'var(--color-warning)', borderColor: 'rgba(245, 158, 11, 0.4)' }}
-              onClick={() => forceCheckoutMutation.mutate(row.id)}
+              onClick={() => forceCheckoutMutation.mutate(row.active_attendance_id || row.id)}
               leftIcon={<LogOut size={13} />}
             >
               Force Out
@@ -465,7 +528,13 @@ export const Attendance: React.FC = () => {
             size="sm"
             variant="ghost"
             style={{ color: 'var(--color-danger)' }}
-            onClick={() => setDeleteConfirmId(row.id)}
+            onClick={() =>
+              setDeleteConfirmIds(
+                Array.isArray(row.attendance_ids) && row.attendance_ids.length > 0
+                  ? row.attendance_ids
+                  : [row.id]
+              )
+            }
           >
             <Trash2 size={15} />
           </Button>
@@ -635,7 +704,11 @@ export const Attendance: React.FC = () => {
         emptyMessage="No attendance records match your active query."
         expandedRowKeys={expandedAttendanceIds}
         renderExpandedRow={(row) => (
-          <AttendanceWelfareSubRow attendanceId={row.id} shiftName={row.shift?.name} />
+          <AttendanceWelfareSubRow
+            attendanceId={row.id}
+            attendanceIds={row.attendance_ids}
+            shiftName={row.shift?.name}
+          />
         )}
         pagination={
           pagination
@@ -775,23 +848,25 @@ export const Attendance: React.FC = () => {
 
       {/* Delete Confirmation Modal */}
       <Modal
-        isOpen={!!deleteConfirmId}
-        onClose={() => setDeleteConfirmId(null)}
+        isOpen={!!deleteConfirmIds}
+        onClose={() => setDeleteConfirmIds(null)}
         title="Confirm Record Deletion"
         maxWidth="420px"
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <p style={{ color: 'var(--color-text-muted)', margin: 0, fontSize: '14px' }}>
-            Are you sure you want to delete this attendance record? This action will be permanently recorded in the system audit logs.
+            {deleteConfirmIds && deleteConfirmIds.length > 1
+              ? `Are you sure you want to delete all ${deleteConfirmIds.length} attendance records for this day? This action will be permanently recorded in the system audit logs.`
+              : 'Are you sure you want to delete this attendance record? This action will be permanently recorded in the system audit logs.'}
           </p>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-            <Button variant="secondary" onClick={() => setDeleteConfirmId(null)}>
+            <Button variant="secondary" onClick={() => setDeleteConfirmIds(null)}>
               Cancel
             </Button>
             <Button
               variant="danger"
               isLoading={deleteMutation.isPending}
-              onClick={() => deleteConfirmId && deleteMutation.mutate(deleteConfirmId)}
+              onClick={() => deleteConfirmIds && deleteMutation.mutate(deleteConfirmIds)}
             >
               Confirm Delete
             </Button>

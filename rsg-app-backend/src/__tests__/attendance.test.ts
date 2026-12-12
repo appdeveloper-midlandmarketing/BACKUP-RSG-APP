@@ -715,7 +715,122 @@ describe('RSG Core Attendance Engine', () => {
       expect(outRes.body.data.is_on_break).toBe(false);
       expect(outRes.body.data.break_seconds).toBe(1800);
       expect(outRes.body.data.break_minutes).toBe(30);
+      expect(outRes.body.data.daily_break_seconds).toBe(1800);
+      expect(outRes.body.data.daily_break_minutes).toBe(30);
       expect(Number(outRes.body.data.hours_worked)).toBe(5.25);
+
+      // 5. Check in a second time on the same day (15:00 UTC) and take a 10m (600s) break
+      const checkIn2Time = new Date(checkOutTime.getTime() + 45 * 60 * 1000);
+      const in2Res = await request(app)
+        .post('/attendance/check-in')
+        .set('Authorization', `Bearer ${standardGuardToken}`)
+        .send({
+          shift_id: dayShiftId,
+          lat: branchLat,
+          lng: branchLng,
+          accuracy_m: 10.0,
+          device_time: checkIn2Time.toISOString(),
+          method: 'gps',
+          request_id: 'req-break-test-checkin-002',
+        });
+      expect(in2Res.status).toBe(201);
+      expect(in2Res.body.data.break_seconds).toBe(0);
+      expect(in2Res.body.data.daily_break_seconds).toBe(1800);
+
+      // GET /attendance/current should carry forward the day's accumulated break time
+      const current2Res = await request(app)
+        .get('/attendance/current')
+        .set('Authorization', `Bearer ${standardGuardToken}`);
+      expect(current2Res.status).toBe(200);
+      expect(current2Res.body.data.break_seconds).toBe(0);
+      expect(current2Res.body.data.daily_break_seconds).toBe(1800);
+      expect(current2Res.body.data.daily_break_minutes).toBe(30);
+
+      const break3Start = new Date(checkIn2Time.getTime() + 5 * 60 * 1000);
+      await request(app)
+        .post('/attendance/break/start')
+        .set('Authorization', `Bearer ${standardGuardToken}`)
+        .send({
+          shift_id: dayShiftId,
+          device_time: break3Start.toISOString(),
+          request_id: 'req-break-start-004',
+        });
+
+      const break3End = new Date(break3Start.getTime() + 10 * 60 * 1000);
+      const end3Res = await request(app)
+        .post('/attendance/break/end')
+        .set('Authorization', `Bearer ${standardGuardToken}`)
+        .send({
+          shift_id: dayShiftId,
+          device_time: break3End.toISOString(),
+          request_id: 'req-break-end-002',
+        });
+      expect(end3Res.status).toBe(200);
+      expect(end3Res.body.data.break_seconds).toBe(600);
+      expect(end3Res.body.data.daily_break_seconds).toBe(2400);
+      expect(end3Res.body.data.daily_break_minutes).toBe(40);
+    });
+  });
+
+  describe('10. Daily Grouped Attendance Listing (group_by_day=true)', () => {
+    it('should combine multiple check-ins/outs on the same day into a single daily record with counts and summed totals', async () => {
+      const currentRes = await request(app)
+        .get('/attendance/current')
+        .set('Authorization', `Bearer ${standardGuardToken}`);
+      expect(currentRes.status).toBe(200);
+      const activeSession = currentRes.body.data;
+      const checkOut2Time = new Date(new Date(activeSession.check_in_at).getTime() + 2 * 60 * 60 * 1000);
+
+      // Check out the active second session from test 9 so both sessions on that day are completed
+      const checkOut2Res = await request(app)
+        .post('/attendance/check-out')
+        .set('Authorization', `Bearer ${standardGuardToken}`)
+        .send({
+          shift_id: dayShiftId,
+          lat: branchLat,
+          lng: branchLng,
+          accuracy_m: 10.0,
+          device_time: checkOut2Time.toISOString(),
+          method: 'gps',
+          request_id: 'req-checkout-grouped-001',
+        });
+      expect(checkOut2Res.status).toBe(200);
+
+      const dateKey = new Date(activeSession.check_in_at).toISOString().slice(0, 10);
+      const [ungroupedRes, res] = await Promise.all([
+        request(app)
+          .get(`/attendance?limit=100&user_id=${activeSession.user_id}`)
+          .set('Authorization', `Bearer ${managerToken}`),
+        request(app)
+          .get(`/attendance?group_by_day=true&user_id=${activeSession.user_id}`)
+          .set('Authorization', `Bearer ${managerToken}`),
+      ]);
+
+      expect(ungroupedRes.status).toBe(200);
+      expect(res.status).toBe(200);
+      const rawDayRecords = ungroupedRes.body.data.items.filter(
+        (item: any) => new Date(item.check_in_at).toISOString().slice(0, 10) === dateKey
+      );
+      const expectedHours = Number(
+        rawDayRecords.reduce((s: number, r: any) => s + Number(r.hours_worked ?? 0), 0).toFixed(2)
+      );
+      const expectedBreakSeconds = rawDayRecords.reduce(
+        (s: number, r: any) => s + Number(r.break_seconds ?? 0),
+        0
+      );
+
+      const dayRow = res.body.data.items.find(
+        (item: any) => new Date(item.check_in_at).toISOString().slice(0, 10) === dateKey
+      );
+      expect(dayRow).toBeDefined();
+      expect(dayRow.check_in_count).toBe(rawDayRecords.length);
+      expect(dayRow.check_out_count).toBe(
+        rawDayRecords.filter((r: any) => r.check_out_at != null).length
+      );
+      expect(dayRow.break_seconds).toBe(expectedBreakSeconds);
+      expect(dayRow.attendance_ids).toHaveLength(rawDayRecords.length);
+      expect(dayRow.status).toBe('present');
+      expect(Number(dayRow.hours_worked)).toBe(expectedHours);
     });
   });
 });

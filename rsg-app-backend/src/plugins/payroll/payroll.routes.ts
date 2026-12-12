@@ -6,6 +6,8 @@ import { payrollPhaseCService } from './payroll.phase-c.service';
 import { payrollPhaseDService } from './payroll.phase-d.service';
 import { payrollPhaseFService } from './payroll.phase-f.service';
 import { payrollPhaseGService } from './payroll.phase-g.service';
+import { payrollLiveService } from './payroll.live.service';
+import { subscribePayrollEvents } from './payroll.events';
 import { handleTicketUpload } from './payroll.upload';
 import { payrollDataLoader } from './payroll.loader';
 import { calculatePayroll } from './payroll.engine';
@@ -40,6 +42,7 @@ import {
   listExceptionsQuerySchema,
   listPeriodsQuerySchema,
   listRatesQuerySchema,
+  livePayrollQuerySchema,
   lockPeriodSchema,
   rateHistoryQuerySchema,
   reopenTicketSchema,
@@ -116,6 +119,7 @@ payrollRouter.use(requireRole('admin'));
  *                 timezone: "Europe/London"
  *                 currency: "GBP"
  *                 daily_pay_generation_time: "06:00"
+ *                 live_update_mode: "HOURLY"
  *                 query_reopen_days: 7
  *                 block_approval_with_open_queries: false
  *                 overtime_mode: "after_scheduled_end"
@@ -213,6 +217,12 @@ payrollRouter.get('/settings', async (_req: Request, res: Response) => {
  *               daily_pay_generation_time:
  *                 type: string
  *                 example: "06:00"
+ *               live_update_mode:
+ *                 type: string
+ *                 enum: [HOURLY, EVERY_MINUTE]
+ *                 default: "HOURLY"
+ *                 description: Controls how often live shift earnings step up on screen (HOURLY = once per completed hour on duty, EVERY_MINUTE = minute by minute).
+ *                 example: "HOURLY"
  *               query_reopen_days:
  *                 type: integer
  *                 example: 7
@@ -277,6 +287,7 @@ payrollRouter.get('/settings', async (_req: Request, res: Response) => {
  *             timezone: "Europe/London"
  *             currency: "GBP"
  *             daily_pay_generation_time: "06:00"
+ *             live_update_mode: "HOURLY"
  *             query_reopen_days: 7
  *             block_approval_with_open_queries: false
  *             overtime_mode: "after_scheduled_end"
@@ -593,6 +604,11 @@ payrollRouter.get('/rates', async (req: Request, res: Response) => {
  *               effective_from:
  *                 type: string
  *                 example: "2026-12-01"
+ *               effective_from_time:
+ *                 type: string
+ *                 nullable: true
+ *                 description: Optional local start time (HH:mm) on effective_from when the new rate takes effect.
+ *                 example: null
  *               effective_to:
  *                 type: string
  *                 nullable: true
@@ -842,6 +858,11 @@ payrollRouter.get('/branch-rates', async (req: Request, res: Response) => {
  *               effective_from:
  *                 type: string
  *                 example: "2026-12-01"
+ *               effective_from_time:
+ *                 type: string
+ *                 nullable: true
+ *                 description: Optional local start time (HH:mm) on effective_from when the new rate takes effect.
+ *                 example: null
  *               effective_to:
  *                 type: string
  *                 nullable: true
@@ -1069,7 +1090,7 @@ payrollRouter.get('/periods', async (req: Request, res: Response) => {
  *     tags:
  *       - Payroll
  *     summary: Get pay period summary and daily totals (Admin only)
- *     description: Returns the period metadata, current run totals, per-guard totals, daily column totals, and confirms weekly_total_pence equals sum_of_daily_records_pence.
+ *     description: Returns the period metadata, current run totals, per-guard totals, daily column totals, server-evaluated approval_checklist (matching approve/approve-and-lock refusal reasons), and confirms weekly_total_pence equals sum_of_daily_records_pence.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -1088,13 +1109,21 @@ payrollRouter.get('/periods', async (req: Request, res: Response) => {
  *               data:
  *                 period:
  *                   id: "pp-uuid-001"
- *                   start_date: "2026-11-30"
- *                   end_date: "2026-12-06"
+ *                   start_date: "2026-12-07"
+ *                   end_date: "2026-12-13"
  *                   status: "IN_REVIEW"
  *                 weekly_total_pence: 42900
  *                 sum_of_daily_records_pence: 42900
  *                 open_exception_count: 0
  *                 adjustments_count: 1
+ *                 approval_checklist:
+ *                   can_approve: true
+ *                   has_current_run: true
+ *                   blocking_exceptions_count: 0
+ *                   open_queries_count: 0
+ *                   block_approval_with_open_queries: false
+ *                   data_changed_since_last_check: false
+ *                   reasons: []
  *                 guards: []
  *                 daily_totals: []
  *       401:
@@ -1383,8 +1412,13 @@ payrollRouter.get('/runs/:id', async (req: Request, res: Response) => {
  *   get:
  *     tags:
  *       - Payroll
- *     summary: List generated daily pay records (Admin only)
- *     description: Returns daily pay records for a specific date (defaults to yesterday in company time zone), date range, user, or period.
+ *     summary: Get Daily Pay schedule, live earnings, and completed daily pay records for a date (Admin only)
+ *     description: >
+ *       Returns persisted `records` (for range/period lookups) and, for a single `date`, a complete `rows` table
+ *       covering every guard with a shift, attendance, approved leave, or daily pay record on that date. Each row
+ *       includes shift, clock-in/clock-out, hours, current/effective rate, amount, branch, and status
+ *       (`LIVE`, `FINAL`, `PENDING_REVIEW`, `NOT_STARTED`, `ON_LEAVE`, `ABSENT`), plus KPI `summary` totals.
+ *       Live figures are computed on the fly with the calculation engine and are never persisted.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -1392,7 +1426,8 @@ payrollRouter.get('/runs/:id', async (req: Request, res: Response) => {
  *         name: date
  *         schema:
  *           type: string
- *           example: "2026-12-03"
+ *           example: "2026-12-10"
+ *         description: Plain YYYY-MM-DD work date (defaults to yesterday if no date/range/period_id provided).
  *       - in: query
  *         name: from_date
  *         schema:
@@ -1409,19 +1444,75 @@ payrollRouter.get('/runs/:id', async (req: Request, res: Response) => {
  *         name: period_id
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: client_id
+ *         schema:
+ *           type: string
+ *         description: "Optional client filter (aliases: clientId, client)"
+ *       - in: query
+ *         name: branch_id
+ *         schema:
+ *           type: string
+ *         description: "Optional branch filter (aliases: branchId, branch)"
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [LIVE, FINAL, PENDING_REVIEW, NOT_STARTED, ON_LEAVE, ABSENT]
+ *         description: Optional row status filter
  *     responses:
  *       200:
- *         description: Daily pay records retrieved successfully
+ *         description: Daily pay overview and records retrieved successfully
  *         content:
  *           application/json:
  *             example:
  *               success: true
  *               data:
- *                 date: "2026-12-03"
+ *                 date: "2026-12-10"
+ *                 currency: "GBP"
+ *                 timezone: "Europe/London"
+ *                 server_time: "2026-12-10T10:30:00.000Z"
+ *                 update_mode: "HOURLY"
+ *                 period_id: "pp-uuid-001"
+ *                 period_status: "OPEN"
+ *                 summary:
+ *                   earned_today_pence: 16200
+ *                   final_pence: 13800
+ *                   live_pence: 2400
+ *                   guards_earning_now: 1
+ *                   waiting_for_clock_out: 0
+ *                   completed_shifts: 1
+ *                   pending_review: 0
+ *                   not_started: 1
+ *                   on_leave: 0
+ *                   absent: 0
+ *                   total_guards: 3
+ *                 rows:
+ *                   - row_key: "guard-1::att-live-1"
+ *                     user_id: "guard-1"
+ *                     user_name: "Ravi Patel"
+ *                     work_date: "2026-12-10"
+ *                     branch_id: "branch-1"
+ *                     branch_name: "London HQ"
+ *                     shift_name: "Day Security"
+ *                     clock_in_at: "2026-12-10T08:00:00.000Z"
+ *                     clock_out_at: null
+ *                     time_on_duty_seconds: 9000
+ *                     hours_minutes: 120
+ *                     hours: 2
+ *                     rate_pence: 1200
+ *                     rate_kind: "normal"
+ *                     amount_pence: 2400
+ *                     status: "LIVE"
+ *                     daily_pay_status: "IN_PROGRESS"
+ *                     is_provisional: true
+ *                     live_state: "EARNING"
+ *                     next_update_at: "2026-12-10T11:00:00.000Z"
+ *                     next_update_local_time: "11:00"
  *                 records:
  *                   - id: "pdp-uuid-001"
- *                     user_id: "guard-1"
- *                     work_date: "2026-12-03"
+ *                     user_id: "guard-2"
+ *                     work_date: "2026-12-10"
  *                     status: "PROVISIONAL"
  *                     total_paid_minutes: 690
  *                     total_gross_pence: 13800
@@ -1438,7 +1529,7 @@ payrollRouter.get('/runs/:id', async (req: Request, res: Response) => {
 payrollRouter.get('/daily', async (req: Request, res: Response) => {
   try {
     const query = listDailyPayQuerySchema.parse(req.query);
-    const result = await payrollPhaseCService.listDailyPay(query);
+    const result = await payrollLiveService.getDailyPayOverview(query);
     return sendSuccess(res, result);
   } catch (err: any) {
     return handleRouteError(res, err, 'Failed to list daily pay records');
@@ -2052,6 +2143,102 @@ payrollRouter.post('/periods/:id/approve', async (req: Request, res: Response) =
   try {
     const parsed = approvePeriodSchema.parse(req.body);
     const result = await payrollPhaseDService.approvePeriod(
+      String(req.params.id),
+      toActor(req),
+      parsed,
+      req
+    );
+    return sendSuccess(res, result);
+  } catch (err: any) {
+    return handleRouteError(res, err, 'Failed to approve payroll period');
+  }
+});
+
+/**
+ * @openapi
+ * /payroll/periods/{id}/approve-and-lock:
+ *   post:
+ *     tags:
+ *       - Payroll
+ *     summary: Approve and lock a payroll period in one atomic transaction (Admin only)
+ *     description: >
+ *       Runs all approval readiness checks (current run exists, zero open blocking exceptions,
+ *       source data unchanged since current run, and no open pay queries when blocking is enabled)
+ *       and atomically freezes the period and its daily pay records (`LOCKED`) in a single database
+ *       transaction so its frozen worked hours immediately appear in Billing. Refuses with `409 APPROVAL_REFUSED`
+ *       and structured `details.reasons` if any check fails.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Payroll period ID
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - request_id
+ *             properties:
+ *               request_id:
+ *                 type: string
+ *                 example: "req-approve-lock-20261213-001"
+ *               reason:
+ *                 type: string
+ *                 example: "Week checked and approved for payroll and client billing"
+ *           example:
+ *             request_id: "req-approve-lock-20261213-001"
+ *             reason: "Week checked and approved for payroll and client billing"
+ *     responses:
+ *       200:
+ *         description: Payroll period approved and frozen in one transaction
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               data:
+ *                 period:
+ *                   id: "pp-uuid-001"
+ *                   start_date: "2026-12-07"
+ *                   end_date: "2026-12-13"
+ *                   status: "LOCKED"
+ *                   approved_by: "admin-1"
+ *                   locked_by: "admin-1"
+ *                 idempotent_replay: false
+ *       400:
+ *         $ref: '#/components/responses/BadRequest'
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
+ *       409:
+ *         description: Approval refused (returns reasons list in error.details.reasons)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiError'
+ *             example:
+ *               error:
+ *                 code: "APPROVAL_REFUSED"
+ *                 message: "Cannot approve payroll period: 1 blocking exception(s) remain open"
+ *                 details:
+ *                   reasons:
+ *                     - code: "OPEN_BLOCKING_EXCEPTIONS"
+ *                       message: "1 blocking exception(s) remain open"
+ *       500:
+ *         $ref: '#/components/responses/InternalServerError'
+ */
+payrollRouter.post('/periods/:id/approve-and-lock', async (req: Request, res: Response) => {
+  try {
+    const parsed = approvePeriodSchema.parse(req.body);
+    const result = await payrollPhaseDService.approveAndLockPeriod(
       String(req.params.id),
       toActor(req),
       parsed,
@@ -2699,9 +2886,11 @@ payrollRouter.post('/billing/contracts', async (req: Request, res: Response) => 
  *       - Payroll
  *     summary: Get client billing reconciliation summary by branch and day (Admin only)
  *     description: >
- *       Computes contracted vs worked vs billable hours, shortfalls, extra not billed, pending approval hours,
- *       half-up rounded billing amount in pence, and variance explanation status per branch and day using saved payroll runs.
- *       Contains zero guard names, guard pay rates, or personal guard data.
+ *       Computes contracted vs frozen approved worked vs billable hours, shortfalls, extra not billed,
+ *       waiting-for-week-approval hours (unapproved weeks are never billed and include period_id, period_start_date,
+ *       and period_end_date to link directly to Pay Periods), half-up rounded billing amount in pence, and variance
+ *       explanation status per branch and day using saved payroll runs. Reopening a week moves its hours back to
+ *       PENDING_APPROVAL immediately. Contains zero guard names, guard pay rates, or personal guard data.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -3512,6 +3701,12 @@ payrollRouter.post('/tickets/:id/resolve', async (req: Request, res: Response) =
  *                 from: "2026-11-30"
  *                 to: "2026-12-06"
  *                 currency: "GBP"
+ *                 current_rate:
+ *                   hourly_rate_pence: 1200
+ *                   overtime_rate_pence: 1800
+ *                   overtime_type: "fixed"
+ *                   overtime_multiplier: null
+ *                   has_rate: true
  *                 days:
  *                   - work_date: "2026-11-30"
  *                     status: "PROVISIONAL"
@@ -3997,4 +4192,272 @@ guardPayrollRouter.post('/tickets/:id/reopen', async (req: Request, res: Respons
   } catch (err: any) {
     return handleRouteError(res, err, 'Failed to reopen pay query');
   }
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// LIVE SALARY TRACKING & REAL-TIME SYNC (ADMIN + GUARD SELF-SERVICE)
+// ════════════════════════════════════════════════════════════════════════════
+
+/**
+ * @openapi
+ * /payroll/live:
+ *   get:
+ *     tags:
+ *       - Payroll
+ *     summary: Get live payroll snapshot for guards on duty and total earned so far today (Admin only)
+ *     description: >
+ *       Computes live earnings for every currently clocked-in guard by running the Payroll calculation engine
+ *       with a temporary clock-out at the effective "as of" time (governed by `settings.live_update_mode`:
+ *       `HOURLY` or `EVERY_MINUTE`). Live amounts are computed on the fly, never persisted, and never part of a run,
+ *       approval, export, or billing. Supports optional `client_id` and `branch_id` filters and caches responses
+ *       for up to 15 seconds (automatically invalidated on rate, settings, or attendance updates).
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: client_id
+ *         schema:
+ *           type: string
+ *         description: "Filter live and completed today totals to a specific client (aliases: clientId, client)"
+ *       - in: query
+ *         name: branch_id
+ *         schema:
+ *           type: string
+ *         description: "Filter live and completed today totals to a specific branch (aliases: branchId, branch)"
+ *     responses:
+ *       200:
+ *         description: Live payroll snapshot retrieved successfully
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               data:
+ *                 currency: "GBP"
+ *                 timezone: "Europe/London"
+ *                 today: "2026-12-10"
+ *                 server_time: "2026-12-10T10:30:00.000Z"
+ *                 update_mode: "HOURLY"
+ *                 cached: false
+ *                 cache_ttl_seconds: 15
+ *                 filters:
+ *                   client_id: null
+ *                   branch_id: null
+ *                 total_earned_today_pence: 16000
+ *                 guards_earning_now_count: 2
+ *                 rows:
+ *                   - attendance_id: "att-live-1"
+ *                     work_date: "2026-12-10"
+ *                     guard:
+ *                       id: "guard-1"
+ *                       name: "Ravi Patel"
+ *                       email: "ravi@region.com"
+ *                       photo_url: null
+ *                     client:
+ *                       id: "client-1"
+ *                       name: "Acme Retail"
+ *                     branch:
+ *                       id: "branch-1"
+ *                       name: "London HQ"
+ *                       timezone: "Europe/London"
+ *                     shift:
+ *                       id: "shift-1"
+ *                       name: "Day Security"
+ *                       start_time: "08:00"
+ *                       end_time: "16:00"
+ *                       lunch_deduction_minutes: 0
+ *                       overtime_enabled: true
+ *                       overtime_limit_hours: 2
+ *                     clock_in_at: "2026-12-10T08:00:00.000Z"
+ *                     time_on_duty_seconds: 9000
+ *                     current_rate_pence: 1200
+ *                     current_rate_kind: "normal"
+ *                     hourly_rate_pence: 1200
+ *                     overtime_rate_pence: 1800
+ *                     earned_so_far_pence: 2400
+ *                     next_update_at: "2026-12-10T11:00:00.000Z"
+ *                     next_update_local_time: "11:00"
+ *                     state: "EARNING"
+ *                 active_shifts: []
+ *                 today_completed: []
+ *                 recent_rates: []
+ *                 summary:
+ *                   total_earned_today_pence: 16000
+ *                   guards_earning_now_count: 2
+ *                   waiting_for_clock_out_count: 0
+ *                   active_guards_count: 2
+ *                   total_live_gross_pence: 6400
+ *                   missing_rate_active_count: 0
+ *                   completed_today_count: 1
+ *                   total_completed_today_pence: 9600
+ *                   assigned_rates_count: 5
+ *       400:
+ *         $ref: '#/components/responses/BadRequest'
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       500:
+ *         $ref: '#/components/responses/InternalServerError'
+ */
+payrollRouter.get('/live', async (req: Request, res: Response) => {
+  try {
+    const query = livePayrollQuerySchema.parse(req.query);
+    const data = await payrollLiveService.getAdminLivePayroll(query);
+    return sendSuccess(res, data);
+  } catch (err: any) {
+    return handleRouteError(res, err, 'Failed to load live payroll snapshot');
+  }
+});
+
+/**
+ * @openapi
+ * /payroll/events/stream:
+ *   get:
+ *     tags:
+ *       - Payroll
+ *     summary: Subscribe to real-time payroll updates via Server-Sent Events (Admin only)
+ *     description: >
+ *       Streams real-time SSE events (`rate_updated`, `attendance_changed`, `daily_pay_generated`, `period_updated`)
+ *       whenever rate cards change, guards check in/out or toggle breaks, or daily payroll is automatically generated.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: SSE event stream established
+ *         content:
+ *           text/event-stream:
+ *             schema:
+ *               type: string
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       500:
+ *         $ref: '#/components/responses/InternalServerError'
+ */
+payrollRouter.get('/events/stream', (req: Request, res: Response) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  res.write(`event: connected\ndata: ${JSON.stringify({ timestamp: new Date().toISOString() })}\n\n`);
+
+  const unsub = subscribePayrollEvents((evt) => {
+    res.write(`event: payroll\ndata: ${JSON.stringify(evt)}\n\n`);
+  });
+
+  const keepAlive = setInterval(() => {
+    res.write(`: heartbeat ${Date.now()}\n\n`);
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    unsub();
+  });
+});
+
+/**
+ * @openapi
+ * /payroll/me/live:
+ *   get:
+ *     tags:
+ *       - Payroll
+ *     summary: Get logged-in guard's assigned hourly rate, live shift earnings, and today's completed daily payroll
+ *     description: >
+ *       Strictly scoped to the authenticated employee. Returns the employee's active hourly pay rate from Payroll Rate Cards,
+ *       real-time accruing salary while clocked in, and automatically generated daily payroll once the shift completes.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Guard live payroll data retrieved successfully
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               data:
+ *                 currency: "GBP"
+ *                 timezone: "Europe/London"
+ *                 today: "2026-12-10"
+ *                 server_time: "2026-12-10T10:30:00.000Z"
+ *                 update_mode: "HOURLY"
+ *                 current_rate:
+ *                   hourly_rate_pence: 1550
+ *                   hourly_rate_source: "employee_rate"
+ *                   overtime_type: "multiplier"
+ *                   overtime_rate_pence: 2325
+ *                   overtime_multiplier: 1.5
+ *                   effective_from: "2026-12-01"
+ *                   effective_from_time: null
+ *                   has_rate: true
+ *                 active_shift: null
+ *                 today_completed: null
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       500:
+ *         $ref: '#/components/responses/InternalServerError'
+ */
+guardPayrollRouter.get('/live', async (req: Request, res: Response) => {
+  try {
+    const data = await payrollLiveService.getGuardLivePayroll(toActor(req));
+    return sendSuccess(res, data);
+  } catch (err: any) {
+    return handleRouteError(res, err, 'Failed to load live pay details');
+  }
+});
+
+/**
+ * @openapi
+ * /payroll/me/events/stream:
+ *   get:
+ *     tags:
+ *       - Payroll
+ *     summary: Subscribe to logged-in guard's real-time payroll updates via SSE
+ *     description: >
+ *       Streams real-time SSE events scoped strictly to the authenticated guard when their rate card is updated,
+ *       their shift attendance changes, or their completed daily payroll is generated.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Guard SSE event stream established
+ *         content:
+ *           text/event-stream:
+ *             schema:
+ *               type: string
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       500:
+ *         $ref: '#/components/responses/InternalServerError'
+ */
+guardPayrollRouter.get('/events/stream', (req: Request, res: Response) => {
+  const selfUserId = req.user!.id;
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  res.write(`event: connected\ndata: ${JSON.stringify({ timestamp: new Date().toISOString() })}\n\n`);
+
+  const unsub = subscribePayrollEvents((evt) => {
+    if (!evt.user_id || evt.user_id === selfUserId) {
+      res.write(`event: payroll\ndata: ${JSON.stringify(evt)}\n\n`);
+    }
+  });
+
+  const keepAlive = setInterval(() => {
+    res.write(`: heartbeat ${Date.now()}\n\n`);
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    unsub();
+  });
 });

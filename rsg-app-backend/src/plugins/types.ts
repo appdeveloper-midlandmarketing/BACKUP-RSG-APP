@@ -5,10 +5,23 @@ export interface BackendPluginRoute {
   router: Router;
 }
 
+export interface AttendanceLifecycleEvent {
+  attendanceId: string;
+  userId: string;
+  branchId?: string | null;
+  shiftId?: string | null;
+  checkInAt?: Date | null;
+  checkOutAt?: Date | null;
+  action: 'check_in' | 'break_start' | 'break_end' | 'check_out' | 'force_checkout' | 'auto_checkout' | 'manual';
+  systemGenerated?: boolean;
+}
+
 export interface BackendPlugin {
   name: string;
   enabled: boolean;
   routes?: BackendPluginRoute;
   initDb?: () => Promise<void>;
   initJobs?: () => void | Promise<void>;
+  onAttendanceChanged?: (event: AttendanceLifecycleEvent) => void | Promise<void>;
+  onAttendanceCompleted?: (event: AttendanceLifecycleEvent) => void | Promise<void>;
 }

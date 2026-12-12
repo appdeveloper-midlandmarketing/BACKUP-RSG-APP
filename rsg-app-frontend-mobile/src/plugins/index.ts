@@ -122,3 +122,19 @@ export const getPluginRootOverlays = (): React.ComponentType<any>[] => {
   }
   return overlays;
 };
+
+/**
+ * Notifies all enabled plugins whenever attendance state changes on the device
+ * (check-in, break start/end, check-out) without coupling core screens to plugins.
+ */
+export const notifyMobileAttendanceEvent = (): void => {
+  for (const plugin of getEnabledMobilePlugins()) {
+    if (plugin.onAttendanceEvent) {
+      try {
+        plugin.onAttendanceEvent();
+      } catch {
+        // Isolate plugin listener failures from core attendance flow
+      }
+    }
+  }
+};

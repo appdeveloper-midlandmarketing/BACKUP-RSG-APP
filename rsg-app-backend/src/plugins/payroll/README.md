@@ -23,20 +23,35 @@ Self-contained Payroll plugin (`rsg-app-backend/src/plugins/payroll` and `rsg-ap
 - **Admin Web Screens & Approved Exports (Phases E & F)**:
   - Admin UI pages in `rsg-app-frontend-web/src/plugins/payroll/`: Pay Periods, Period Detail (weekly grid, Day Detail drawer, Exceptions, Adjustments, Exports, History), Pay Queries queue & thread, and Dashboard badge widget.
   - Frozen run exports (`GET /payroll/periods/:id/export?format=xlsx|csv&include_id_number=`, `GET /payroll/periods/:id/exports`, `GET /payroll/exports/:exportId/download`) with formula-injection protection, exact integer-pence conversion, SHA-256 verification, and audit logging.
+- **Live Payroll & Daily Pay (Engine-Backed)**:
+  - Runs the single `calculatePayroll` engine with an in-memory temporary clock-out governed by `settings.live_update_mode` (`HOURLY` default or `EVERY_MINUTE`). Live figures are computed on the fly, never saved, and never included in runs, approvals, exports, or billing.
+  - Admin endpoints: `GET /payroll/live` (optional `client_id` / `branch_id` filters, 15s cache with instant event invalidation), `GET /payroll/daily?date=` (returns every scheduled/worked/leave guard with statuses `LIVE`, `FINAL`, `PENDING_REVIEW`, `NOT_STARTED`, `ON_LEAVE`, `ABSENT`), and `GET /payroll/events/stream`.
+  - Guard endpoints: `GET /payroll/me/live`, `GET /payroll/me/days` (both expose hourly + overtime rates and use the exact same server engine figures as admin), and `GET /payroll/me/events/stream`.
+  - Shift-close finalization: `onAttendanceCompleted` hook plus the 1-minute `tickClosedAttendanceWatcher` job generate final daily pay idempotently within one minute of clock-out and automatically regenerate if a clock-out is corrected later; nightly cron stays as the safety net.
+  - Admin Web: **Daily Pay** (first item in the Payroll sidebar), **Live payroll** dashboard card, **Live pay update mode** in Settings -> Daily Pay, and **LIVE** chips + `"includes live earnings"` totals in the Pay Periods weekly grid — using memoized 1-second duration counters and visibility-aware 45s polling.
+- **Simplified 3-Stage Pay Week Flow & Automatic Billing Sync**:
+  - Atomic `POST /payroll/periods/:id/approve-and-lock` runs approval readiness checks and freezes the period + daily pay + `APPROVED_AND_LOCKED` history in **one database transaction** while keeping legacy `/approve`, `/lock`, and `/unlock` endpoints working unchanged.
+  - `GET /payroll/periods/:id/summary` returns `approval_checklist` computed by the same server check so the **Before you approve** checklist matches API `409 APPROVAL_REFUSED` reasons 1-to-1.
+  - Admin Web shows only three plain stages everywhere (**Week running**, **Check**, **Approved** with lock icon, tooltips, and *"What do these mean?"* help), one main button per stage (**Start check**, **Approve week**, or **Export** / **View in Billing** / **Reopen week**), and plain grid day chips (**Live**, **Final (waiting for week approval)**, **Needs checking**, **Approved**).
+  - Billing automatically displays frozen approved hours right after approval (via `period.current_run_id` and SSE `period_updated`), labels unapproved finished days **Waiting for week approval** with a link to that week in Pay Periods, and immediately moves hours back to **Waiting for week approval** if a week is reopened.
 - **Access**: Strict `admin` role for management & export endpoints (`403 FORBIDDEN` for managers and employees); `/payroll/me/*` strictly scoped to the logged-in guard (`403` for any other guard's data).
 - **Idempotency & Audit**: Every write and export records an entry in `audit_logs`.
 
 ## Running & Testing
 ```bash
-# Backend: run all Payroll Phase A–F tests, build, and regenerate Swagger
+# Backend: run all Payroll tests (including live salary & auto daily payroll tests), build, and verify Swagger
 cd rsg-app-backend
 npm test -- src/plugins/payroll/
 npm run build
-npm run export:swagger
+npm run docs:openapi
 npm run test:swagger
 
 # Web portal: build & lint payroll plugin
 cd ../rsg-app-frontend-web
 npm run build
 npx oxlint src/plugins/payroll
+
+# Mobile app: type-check payroll plugin
+cd ../rsg-app-frontend-mobile
+npx tsc --noEmit
 ```

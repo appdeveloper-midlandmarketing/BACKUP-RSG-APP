@@ -504,7 +504,13 @@ export class PayrollPhaseGService {
 
     const periodByDate = new Map<
       string,
-      { id: string; status: PayrollPeriodStatus; current_run_id: string | null }
+      {
+        id: string;
+        status: PayrollPeriodStatus;
+        current_run_id: string | null;
+        start_date: string;
+        end_date: string;
+      }
     >();
     const approvedRunIds: string[] = [];
     const pendingRunIds: string[] = [];
@@ -519,7 +525,13 @@ export class PayrollPhaseGService {
 
       for (const d of dates) {
         if (d >= pStart && d <= pEnd) {
-          periodByDate.set(d, { id: pId, status: pStatus, current_run_id: runId });
+          periodByDate.set(d, {
+            id: pId,
+            status: pStatus,
+            current_run_id: runId,
+            start_date: pStart,
+            end_date: pEnd,
+          });
         }
       }
 
@@ -782,6 +794,8 @@ export class PayrollPhaseGService {
           weekday,
           period_id: period?.id ?? null,
           period_status: period?.status ?? null,
+          period_start_date: period?.start_date ?? null,
+          period_end_date: period?.end_date ?? null,
           contract_id: contract?.id ?? null,
           client_rate_pence: clientRatePence,
           contracted_minutes: contractedMinutes,

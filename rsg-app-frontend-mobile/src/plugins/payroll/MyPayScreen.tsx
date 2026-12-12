@@ -22,15 +22,18 @@ import { payrollStorage } from './storage';
 import { payrollSyncManager } from './syncManager';
 import type {
   GuardDailyPayView,
+  GuardLivePayrollResponse,
   GuardPeriodDetailResponse,
   PayPeriodChipStatus,
   PendingPayQueryItem,
 } from './types';
 import {
   addDaysYmd,
+  computeLiveShiftMetrics,
   deriveDayDisplayStatus,
   enumerateWeekDates,
   formatDateTimeCompact,
+  formatDurationHms,
   formatHoursFromMinutes,
   formatMoneyPence,
   formatShortDayDate,
@@ -53,6 +56,9 @@ export const MyPayScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const [hideAmounts, setHideAmounts] = useState(false);
   const [currency, setCurrency] = useState('GBP');
   const [detail, setDetail] = useState<GuardPeriodDetailResponse | null>(null);
+  const [liveData, setLiveData] = useState<GuardLivePayrollResponse | null>(null);
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -156,11 +162,21 @@ export const MyPayScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       }
 
       try {
-        const [periodsRes, daysRes, ticketsRes] = await Promise.all([
+        const [periodsRes, daysRes, ticketsRes, liveRes] = await Promise.all([
           payrollMobileApi.getMyPeriods(30, 0),
           payrollMobileApi.getMyDays(selectedMonday, selectedSunday),
           payrollMobileApi.listMyTickets(),
+          payrollMobileApi.getMyLivePayroll().catch(() => null),
         ]);
+
+        if (liveRes) {
+          const serverMs = new Date(liveRes.server_time).getTime();
+          if (!Number.isNaN(serverMs)) {
+            setClockOffsetMs(serverMs - Date.now());
+          }
+          setLiveData(liveRes);
+          setNowMs(Date.now());
+        }
 
         await Promise.all([
           payrollStorage.cachePeriods(userId, periodsRes.periods),
@@ -223,12 +239,29 @@ export const MyPayScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     const unsubQueue = payrollSyncManager.subscribe((items) => setPendingQueue(items));
     const unsubData = subscribePayrollDataChanged(() => {
       payrollStorage.getHideAmounts(userId).then(setHideAmounts).catch(() => {});
+      loadWeek(true).catch(() => {});
     });
     return () => {
       unsubQueue();
       unsubData();
     };
-  }, [userId]);
+  }, [userId, loadWeek]);
+
+  // 1-second live salary tick while a shift is active
+  const hasActiveShift = Boolean(liveData?.active_shift);
+  useEffect(() => {
+    if (!hasActiveShift) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(id);
+  }, [hasActiveShift]);
+
+  const liveMetrics = useMemo(() => {
+    if (!liveData?.active_shift) return null;
+    return computeLiveShiftMetrics(liveData.active_shift, nowMs, clockOffsetMs);
+  }, [liveData?.active_shift, nowMs, clockOffsetMs]);
 
   const handleTogglePrivacy = async () => {
     if (!userId) return;
@@ -362,6 +395,95 @@ export const MyPayScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           <PayrollListSkeleton rows={7} />
         ) : !isForbidden && detail ? (
           <>
+            {/* Current Rate & Live Shift / Today Completed Card */}
+            {liveData && (
+              <Card style={styles.liveOverviewCard}>
+                <View style={styles.liveRateHeader}>
+                  <View style={styles.liveRateLabelRow}>
+                    <MaterialCommunityIcons
+                      name="cash-clock"
+                      size={18}
+                      color={
+                        liveData.current_rate.has_rate
+                          ? theme.colors.success
+                          : theme.colors.warning
+                      }
+                    />
+                    <Text style={styles.liveRateLabel}>Assigned Hourly Rate</Text>
+                  </View>
+                  <Text style={styles.liveRateValue}>
+                    {liveData.current_rate.has_rate &&
+                    liveData.current_rate.hourly_rate_pence !== null
+                      ? `${formatMoneyPence(
+                          liveData.current_rate.hourly_rate_pence,
+                          hideAmounts,
+                          currency
+                        )}/hr`
+                      : 'Not assigned yet'}
+                  </Text>
+                </View>
+
+                {liveData.active_shift && liveMetrics && (
+                  <View style={styles.liveShiftBanner}>
+                    <View style={styles.liveShiftTop}>
+                      <Text style={styles.liveShiftTag}>
+                        {liveData.active_shift.is_on_break
+                          ? 'ON BREAK · PAUSED'
+                          : 'LIVE SHIFT EARNINGS'}
+                      </Text>
+                      <Text style={styles.liveShiftDuration}>
+                        {formatDurationHms(liveMetrics.netWorkedSeconds)}
+                      </Text>
+                    </View>
+                    <View style={styles.liveShiftBottom}>
+                      <Text style={styles.liveShiftMeta} numberOfLines={1}>
+                        {liveData.active_shift.shift_name || 'Active shift'}
+                        {liveData.active_shift.branch_name
+                          ? ` · ${liveData.active_shift.branch_name}`
+                          : ''}
+                      </Text>
+                      <Text style={styles.liveShiftAmount}>
+                        {liveData.active_shift.has_rate
+                          ? formatMoneyPence(
+                              liveMetrics.liveGrossPence ?? 0,
+                              hideAmounts,
+                              currency
+                            )
+                          : '—'}
+                      </Text>
+                    </View>
+                  </View>
+                )}
+
+                {liveData.today_completed && (
+                  <View style={styles.todayDoneBanner}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.todayDoneLabel}>Today&apos;s Completed Daily Payroll</Text>
+                      <Text style={styles.todayDoneMeta}>
+                        {formatHoursFromMinutes(liveData.today_completed.total_paid_minutes)} paid
+                        {liveData.today_completed.overtime_minutes > 0
+                          ? ` · ${formatHoursFromMinutes(
+                              liveData.today_completed.overtime_minutes
+                            )} OT`
+                          : ''}
+                      </Text>
+                    </View>
+                    <Text style={styles.todayDoneAmount}>
+                      {liveData.today_completed.is_pending_review
+                        ? hideAmounts
+                          ? '£••••'
+                          : 'Pending'
+                        : formatMoneyPence(
+                            liveData.today_completed.total_gross_pence ?? 0,
+                            hideAmounts,
+                            currency
+                          )}
+                    </Text>
+                  </View>
+                )}
+              </Card>
+            )}
+
             {/* Weekly Total Hero Card */}
             <Card style={styles.summaryCard}>
               <View style={styles.summaryTopRow}>
@@ -448,7 +570,8 @@ export const MyPayScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                 />
                 <Text style={styles.emptyTitle}>No pay yet for this week</Text>
                 <Text style={styles.emptyText}>
-                  Daily pay is generated at 06:00 after each shift ends. Pull down to refresh.
+                  Daily pay is generated automatically as soon as your shift ends. Pull down to
+                  refresh.
                 </Text>
               </Card>
             ) : (
@@ -723,5 +846,100 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     color: theme.colors.text,
+  },
+  liveOverviewCard: {
+    gap: 10,
+  },
+  liveRateHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  liveRateLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  liveRateLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: theme.colors.textMuted,
+  },
+  liveRateValue: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: theme.colors.text,
+    fontVariant: ['tabular-nums'],
+  },
+  liveShiftBanner: {
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: theme.colors.primaryMuted,
+    borderWidth: 1,
+    borderColor: theme.colors.primaryBorder,
+    gap: 6,
+  },
+  liveShiftTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  liveShiftTag: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+    color: theme.colors.text,
+  },
+  liveShiftDuration: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: theme.colors.text,
+    fontVariant: ['tabular-nums'],
+  },
+  liveShiftBottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  liveShiftMeta: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: theme.colors.textMuted,
+  },
+  liveShiftAmount: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: theme.colors.text,
+    fontVariant: ['tabular-nums'],
+  },
+  todayDoneBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: theme.colors.successBg,
+    borderWidth: 1,
+    borderColor: theme.colors.successBorder,
+  },
+  todayDoneLabel: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: theme.colors.text,
+  },
+  todayDoneMeta: {
+    fontSize: 12,
+    color: theme.colors.textMuted,
+    marginTop: 2,
+  },
+  todayDoneAmount: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: theme.colors.success,
+    fontVariant: ['tabular-nums'],
   },
 });

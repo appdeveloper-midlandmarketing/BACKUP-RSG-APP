@@ -529,6 +529,80 @@
   transform: translateY(-2px);
 }
 
+.pr-dash-live-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 1024px) {
+  .pr-dash-live-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pr-dash-panel {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.pr-dash-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pr-dash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: var(--color-bg-darker);
+  border: 1px solid var(--color-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-dash-row-clickable {
+  cursor: pointer;
+  transition: transform 110ms ease, border-color 140ms ease;
+}
+
+.pr-dash-row-clickable:hover {
+  border-color: var(--color-primary-border);
+  transform: translateY(-1px);
+}
+
+.pr-dash-rates-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.pr-dash-rate-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-bg-darker);
+  border: 1px solid var(--color-border);
+  font-size: 12px;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
 
 /* Additional Shared Utilities & Tables */
 .pr-badge-primary {
@@ -777,4 +851,170 @@
 .pr-export-item:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+/* Live Payroll & Daily Pay Indicators (Light & Dark Theme Safe) */
+@keyframes prLivePulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--color-success-bg);
+    opacity: 1;
+  }
+  70% {
+    box-shadow: 0 0 0 6px transparent;
+    opacity: 0.7;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+    opacity: 1;
+  }
+}
+
+.pr-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-success);
+  display: inline-block;
+  flex-shrink: 0;
+  animation: prLivePulse 1.8s ease-out infinite;
+}
+
+.pr-live-dot--waiting {
+  background-color: var(--color-warning);
+  animation: none;
+}
+
+.pr-live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background-color: var(--color-success-bg);
+  color: var(--color-success);
+  border: 1px solid var(--color-success);
+  white-space: nowrap;
+}
+
+.pr-live-chip--waiting {
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning);
+  border-color: var(--color-warning);
+}
+
+.pr-live-includes-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-success);
+  margin-top: 3px;
+}
+
+.pr-daily-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.pr-daily-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 880px;
+  font-size: 13.5px;
+}
+
+.pr-daily-table thead th {
+  background-color: var(--color-bg-darker);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+
+.pr-daily-table tbody td {
+  padding: 12px 12px;
+  border-bottom: 1px solid var(--color-border-light);
+  vertical-align: middle;
+  color: var(--color-text);
+}
+
+.pr-daily-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.pr-daily-row-clickable {
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.pr-daily-row-clickable:hover {
+  background-color: var(--color-surface-hover);
+}
+
+.pr-daily-row--live {
+  background-color: var(--color-success-bg);
+}
+
+.pr-daily-row--live:hover {
+  background-color: var(--color-surface-hover);
+}
+
+.pr-rate-kind-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 600;
+  background-color: var(--color-bg-darker);
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+}
+
+.pr-rate-kind-pill--overtime {
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning);
+  border-color: var(--color-warning);
+}
+
+.pr-rate-kind-pill--premium {
+  background-color: var(--color-info-bg);
+  color: var(--color-info);
+  border-color: var(--color-info);
+}
+
+.pr-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-num {
+  text-align: right;
+}
+
+.pr-cell-hint {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+
+/* Before-you-approve Checklist */
+.pr-checklist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-darker);
+  border: 1px solid var(--color-border);
 }

@@ -13,16 +13,20 @@ import { Card } from '../../../components/common/Card';
 import { Button } from '../../../components/common/Button';
 import { ErrorBanner } from '../../../components/common/ErrorBanner';
 import { payrollApi } from '../api';
-import type { PayrollPeriod, PayrollPeriodStatus } from '../types';
+import type { PayrollPeriod, PayrollUiStage } from '../types';
 import {
   formatDateTimeUk,
   formatMoneyPence,
   formatPeriodRange,
   getPeriodStatusBadgeClass,
   getPeriodStatusLabel,
+  getPeriodStatusTooltip,
+  getPeriodUiStage,
+  isPeriodApprovedFrozen,
 } from '../utils';
 import { PayrollAdminGate } from '../components/PayrollAdminGate';
 import { PayrollPageSkeleton } from '../components/PayrollSkeleton';
+import { PeriodStagesHelpLink } from '../components/PeriodStagesHelpLink';
 import '../payroll.css';
 
 function getTodayYmd(): string {
@@ -41,8 +45,8 @@ function isCurrentPeriod(p: PayrollPeriod, todayYmd: string): boolean {
 
 export const PayPeriodsPage: React.FC = () => {
   const navigate = useNavigate();
-  const [statusFilter, setStatusFilter] = useState<'ALL' | PayrollPeriodStatus>('ALL');
-  const todayYmd = useMemo(() => getTodayYmd(), []);
+  const [stageFilter, setStageFilter] = useState<'ALL' | PayrollUiStage>('ALL');
+  const [todayYmd] = useState<string>(() => getTodayYmd());
 
   const settingsQuery = useQuery({
     queryKey: ['payroll', 'settings'],
@@ -59,7 +63,9 @@ export const PayPeriodsPage: React.FC = () => {
   const orderedPeriods = useMemo(() => {
     const raw = periodsQuery.data?.periods || [];
     const filtered =
-      statusFilter === 'ALL' ? raw : raw.filter((p) => p.status === statusFilter);
+      stageFilter === 'ALL'
+        ? raw
+        : raw.filter((p) => getPeriodUiStage(p.status) === stageFilter);
 
     const current: PayrollPeriod[] = [];
     const pastAndRecent: PayrollPeriod[] = [];
@@ -79,7 +85,7 @@ export const PayPeriodsPage: React.FC = () => {
     upcoming.sort((a, b) => a.start_date.localeCompare(b.start_date));
 
     return [...current, ...pastAndRecent, ...upcoming];
-  }, [periodsQuery.data, statusFilter, todayYmd]);
+  }, [periodsQuery.data, stageFilter, todayYmd]);
 
   const currentPeriod = useMemo(
     () => (periodsQuery.data?.periods || []).find((p) => isCurrentPeriod(p, todayYmd)) || null,
@@ -110,10 +116,12 @@ export const PayPeriodsPage: React.FC = () => {
           <div>
             <h1 className="pr-title">Pay Periods</h1>
             <p className="pr-subtitle">
-              Review weekly pay, resolve attendance exceptions, approve, and lock pay runs.
+              Track each pay week from Week running to Check and Approved. Approved weeks freeze pay
+              and appear in Billing automatically.
             </p>
           </div>
           <div className="pr-actions">
+            <PeriodStagesHelpLink />
             <Button
               variant="secondary"
               size="sm"
@@ -158,12 +166,14 @@ export const PayPeriodsPage: React.FC = () => {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span className="badge pr-badge-primary">Current week</span>
-                    <span className={`badge ${getPeriodStatusBadgeClass(currentPeriod.status)}`}>
+                    <span
+                      className={`badge ${getPeriodStatusBadgeClass(currentPeriod.status)}`}
+                      title={getPeriodStatusTooltip(currentPeriod.status)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    >
+                      {isPeriodApprovedFrozen(currentPeriod.status) && <Lock size={11} />}
                       {getPeriodStatusLabel(currentPeriod.status)}
                     </span>
-                    {currentPeriod.status === 'LOCKED' && (
-                      <Lock size={14} style={{ color: 'var(--color-danger)' }} />
-                    )}
                     {currentPeriod.data_changed_after_approval && (
                       <span
                         className="pr-inline-warning"
@@ -194,7 +204,7 @@ export const PayPeriodsPage: React.FC = () => {
                     </strong>
                   </div>
                   <div className="pr-cell-stack">
-                    <span className="pr-cell-hint">Open exceptions</span>
+                    <span className="pr-cell-hint">Problems to fix</span>
                     <strong>{currentPeriod.open_exception_count ?? 0}</strong>
                   </div>
                   <div className="pr-cell-stack">
@@ -210,7 +220,7 @@ export const PayPeriodsPage: React.FC = () => {
                       navigate(`/payroll/periods/${currentPeriod.id}`);
                     }}
                   >
-                    Open Period Detail
+                    Open Week
                   </Button>
                 </div>
               </div>
@@ -226,21 +236,18 @@ export const PayPeriodsPage: React.FC = () => {
               action={
                 <div className="pr-filters">
                   <label className="pr-muted" htmlFor="period-status-filter">
-                    Status
+                    Stage
                   </label>
                   <select
                     id="period-status-filter"
                     className="pr-select"
-                    value={statusFilter}
-                    onChange={(e) =>
-                      setStatusFilter(e.target.value as 'ALL' | PayrollPeriodStatus)
-                    }
+                    value={stageFilter}
+                    onChange={(e) => setStageFilter(e.target.value as 'ALL' | PayrollUiStage)}
                   >
-                    <option value="ALL">All statuses</option>
-                    <option value="OPEN">Open</option>
-                    <option value="IN_REVIEW">In review</option>
+                    <option value="ALL">All stages</option>
+                    <option value="WEEK_RUNNING">Week running</option>
+                    <option value="CHECK">Check</option>
                     <option value="APPROVED">Approved</option>
-                    <option value="LOCKED">Locked</option>
                   </select>
                 </div>
               }
@@ -248,10 +255,10 @@ export const PayPeriodsPage: React.FC = () => {
               {orderedPeriods.length === 0 ? (
                 <div className="pr-empty">
                   <Calendar size={32} />
-                  <div className="pr-empty__title">No pay periods match this filter</div>
+                  <div className="pr-empty__title">No pay weeks match this stage</div>
                   <p className="pr-empty__text">
-                    Pay periods are generated automatically based on the active pay frequency.
-                    Switch the status filter or refresh to check again.
+                    Pay weeks are created automatically based on your pay frequency. Switch the
+                    stage filter or refresh to check again.
                   </p>
                 </div>
               ) : (
@@ -260,18 +267,19 @@ export const PayPeriodsPage: React.FC = () => {
                     <thead>
                       <tr>
                         <th>Pay Week</th>
-                        <th>Status</th>
+                        <th>Stage</th>
                         <th className="pr-num">Gross Total</th>
-                        <th className="pr-num">Open Exceptions</th>
+                        <th className="pr-num">Problems to Fix</th>
                         <th className="pr-num">Open Queries</th>
-                        <th>Last Calculated</th>
-                        <th>Alerts</th>
+                        <th>Last Checked</th>
+                        <th>Notes</th>
                         <th className="pr-num">Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {orderedPeriods.map((period) => {
                         const isCurr = isCurrentPeriod(period, todayYmd);
+                        const isFrozen = isPeriodApprovedFrozen(period.status);
                         const grossPence =
                           period.current_run?.totals?.total_gross_pence ??
                           period.daily_totals_pence ??
@@ -293,22 +301,22 @@ export const PayPeriodsPage: React.FC = () => {
                                 {isCurr && (
                                   <span className="badge pr-badge-primary">Current week</span>
                                 )}
-                                {period.status === 'LOCKED' && (
-                                  <span title="Locked pay week (read-only)">
-                                    <Lock size={14} style={{ color: 'var(--color-danger)' }} />
-                                  </span>
-                                )}
                               </div>
                             </td>
                             <td>
-                              <span className={`badge ${getPeriodStatusBadgeClass(period.status)}`}>
+                              <span
+                                className={`badge ${getPeriodStatusBadgeClass(period.status)}`}
+                                title={getPeriodStatusTooltip(period.status)}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                              >
+                                {isFrozen && <Lock size={11} />}
                                 {getPeriodStatusLabel(period.status)}
                               </span>
                             </td>
                             <td className="pr-num pr-mono">
                               <div>{formatMoneyPence(grossPence, currency)}</div>
                               {!period.current_run && (
-                                <div className="pr-cell-hint">Provisional daily sum</div>
+                                <div className="pr-cell-hint">Daily sum so far</div>
                               )}
                             </td>
                             <td className="pr-num">
@@ -338,7 +346,7 @@ export const PayPeriodsPage: React.FC = () => {
                                   </span>
                                 </div>
                               ) : (
-                                <span className="pr-muted">Not run yet</span>
+                                <span className="pr-muted">Not checked yet</span>
                               )}
                             </td>
                             <td>
@@ -350,25 +358,34 @@ export const PayPeriodsPage: React.FC = () => {
                                     'Attendance or leave changed after approval'
                                   }
                                 >
-                                  <AlertTriangle size={14} /> Changed after approval
+                                  <AlertTriangle size={14} /> Data changed
                                 </span>
-                              ) : period.status === 'APPROVED' || period.status === 'LOCKED' ? (
-                                <span className="pr-inline-ok">
-                                  <CheckCircle2 size={14} /> Up to date
+                              ) : isFrozen ? (
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 5,
+                                    color: 'var(--color-success)',
+                                    fontSize: 12.5,
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  <CheckCircle2 size={14} /> In Billing
                                 </span>
                               ) : (
                                 <span className="pr-muted">—</span>
                               )}
                             </td>
-                            <td
-                              className="pr-num"
-                              onClick={(e) => e.stopPropagation()}
-                            >
+                            <td className="pr-num">
                               <Button
-                                variant={isCurr ? 'primary' : 'secondary'}
+                                variant="secondary"
                                 size="sm"
                                 rightIcon={<ArrowRight size={13} />}
-                                onClick={() => navigate(`/payroll/periods/${period.id}`)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigate(`/payroll/periods/${period.id}`);
+                                }}
                               >
                                 Open
                               </Button>
@@ -387,5 +404,3 @@ export const PayPeriodsPage: React.FC = () => {
     </PayrollAdminGate>
   );
 };
-
-export default PayPeriodsPage;

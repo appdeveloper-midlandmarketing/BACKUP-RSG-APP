@@ -144,6 +144,12 @@ export const PayrollNotificationOverlay: React.FC = () => {
 
     payrollSyncManager.start(user.id);
     checkTicketsForUpdates().catch(() => {});
+
+    // Real-time SSE sync for rate assignments, live attendance shifts, and completed daily payroll
+    const unsubscribeSse = payrollMobileApi.subscribeMyPayrollEvents(() => {
+      emitPayrollDataChanged();
+    });
+
     const timer = setInterval(() => {
       if (!AppState.currentState || AppState.currentState === 'active') {
         checkTicketsForUpdates().catch(() => {});
@@ -153,6 +159,7 @@ export const PayrollNotificationOverlay: React.FC = () => {
     const appSub = AppState.addEventListener('change', (nextState) => {
       if (appStateRef.current.match(/inactive|background/) && nextState === 'active') {
         checkTicketsForUpdates().catch(() => {});
+        emitPayrollDataChanged();
       }
       appStateRef.current = nextState;
     });
@@ -168,6 +175,7 @@ export const PayrollNotificationOverlay: React.FC = () => {
         : null;
 
     return () => {
+      unsubscribeSse();
       clearInterval(timer);
       appSub.remove();
       tapSub?.remove();

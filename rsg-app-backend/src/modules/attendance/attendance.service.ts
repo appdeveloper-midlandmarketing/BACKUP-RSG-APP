@@ -4,6 +4,7 @@ import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
+import { notifyAttendanceChanged, notifyAttendanceCompleted } from '../../plugins';
 import { verifyGeofence } from './attendance.geofence';
 import {
   CheckInInput,
@@ -20,6 +21,91 @@ import {
 export const roundTimeToMinutes = (date: Date, minutes = 5): Date => {
   const ms = 1000 * 60 * minutes;
   return new Date(Math.round(date.getTime() / ms) * ms);
+};
+
+/**
+ * Resolve UTC YYYY-MM-DD date key for an attendance record.
+ */
+export const getAttendanceDateKey = (record: {
+  check_in_at?: Date | null;
+  device_time?: Date | null;
+  created_at?: Date | null;
+}): string => {
+  const ref = record.check_in_at ?? record.device_time ?? record.created_at ?? new Date();
+  return ref.toISOString().slice(0, 10);
+};
+
+/**
+ * Recompute and persist the employee's total break seconds/minutes for a given UTC date (YYYY-MM-DD)
+ * across all check-in / attendance records on that day.
+ */
+export const syncDailyBreakForUserDate = async (
+  db: Prisma.TransactionClient | typeof prisma,
+  userId: string,
+  breakDate: string
+): Promise<{ break_seconds: number; break_minutes: number }> => {
+  const dayStart = new Date(`${breakDate}T00:00:00.000Z`);
+  const dayEnd = new Date(`${breakDate}T23:59:59.999Z`);
+
+  const dayRecords = await db.attendance.findMany({
+    where: {
+      user_id: userId,
+      OR: [
+        { check_in_at: { gte: dayStart, lte: dayEnd } },
+        { check_in_at: null, device_time: { gte: dayStart, lte: dayEnd } },
+      ],
+    },
+    select: { break_seconds: true },
+  });
+
+  const totalSeconds = dayRecords.reduce((sum, r) => sum + (r.break_seconds || 0), 0);
+  const totalMinutes = Math.round(totalSeconds / 60);
+
+  await db.dailyBreak.upsert({
+    where: {
+      user_id_break_date: {
+        user_id: userId,
+        break_date: breakDate,
+      },
+    },
+    create: {
+      user_id: userId,
+      break_date: breakDate,
+      break_seconds: totalSeconds,
+      break_minutes: totalMinutes,
+    },
+    update: {
+      break_seconds: totalSeconds,
+      break_minutes: totalMinutes,
+    },
+  });
+
+  return { break_seconds: totalSeconds, break_minutes: totalMinutes };
+};
+
+/**
+ * Get the employee's stored daily break totals for a given UTC date (YYYY-MM-DD),
+ * backfilling from attendance records if no DailyBreak row exists yet.
+ */
+export const getDailyBreakTotals = async (
+  userId: string,
+  breakDate: string
+): Promise<{ break_seconds: number; break_minutes: number }> => {
+  const existing = await prisma.dailyBreak.findUnique({
+    where: {
+      user_id_break_date: {
+        user_id: userId,
+        break_date: breakDate,
+      },
+    },
+    select: { break_seconds: true, break_minutes: true },
+  });
+
+  if (existing) {
+    return existing;
+  }
+
+  return syncDailyBreakForUserDate(prisma, userId, breakDate);
 };
 
 /**
@@ -320,7 +406,25 @@ export class AttendanceService {
       req,
     });
 
-    return attendance;
+    await notifyAttendanceChanged({
+      attendanceId: attendance.id,
+      userId,
+      branchId: shift.branch_id,
+      shiftId: shift.id,
+      checkInAt: attendance.check_in_at,
+      action: 'check_in',
+    });
+
+    const dailyTotals = await getDailyBreakTotals(
+      userId,
+      getAttendanceDateKey(attendance)
+    );
+
+    return {
+      ...attendance,
+      daily_break_seconds: dailyTotals.break_seconds,
+      daily_break_minutes: dailyTotals.break_minutes,
+    };
   }
 
   /**
@@ -391,8 +495,10 @@ export class AttendanceService {
       env.ATTENDANCE_ROUNDING_MINUTES
     );
 
+    const breakDate = getAttendanceDateKey(activeRecord);
+
     // 5. Finalize any active break and calculate payroll metrics
-    const updated = await prisma.$transaction(async (tx) => {
+    const { updated, dailyTotals } = await prisma.$transaction(async (tx) => {
       let totalBreakSeconds = activeRecord!.break_seconds || 0;
       if (activeRecord!.is_on_break) {
         const openBreak = await tx.attendanceBreak.findFirst({
@@ -451,7 +557,7 @@ export class AttendanceService {
         }
       }
 
-      return tx.attendance.update({
+      const updatedRecord = await tx.attendance.update({
         where: { id: activeRecord!.id },
         data: {
           checkout_request_id: input.request_id,
@@ -472,6 +578,9 @@ export class AttendanceService {
           user: { select: { id: true, name: true, email: true } },
         },
       });
+
+      const dailyTotals = await syncDailyBreakForUserDate(tx, userId, breakDate);
+      return { updated: updatedRecord, dailyTotals };
     });
 
     await recordAuditLog({
@@ -491,7 +600,22 @@ export class AttendanceService {
       req,
     });
 
-    return updated;
+    await notifyAttendanceCompleted({
+      attendanceId: updated.id,
+      userId,
+      branchId: shift?.branch_id ?? null,
+      shiftId: shift?.id ?? null,
+      checkInAt: updated.check_in_at,
+      checkOutAt: updated.check_out_at,
+      action: 'check_out',
+      systemGenerated: false,
+    });
+
+    return {
+      ...updated,
+      daily_break_seconds: dailyTotals.break_seconds,
+      daily_break_minutes: dailyTotals.break_minutes,
+    };
   }
 
   /**
@@ -511,7 +635,15 @@ export class AttendanceService {
       },
     });
     if (existingBreak) {
-      return existingBreak.attendance;
+      const dailyTotals = await getDailyBreakTotals(
+        userId,
+        getAttendanceDateKey(existingBreak.attendance)
+      );
+      return {
+        ...existingBreak.attendance,
+        daily_break_seconds: dailyTotals.break_seconds,
+        daily_break_minutes: dailyTotals.break_minutes,
+      };
     }
 
     let activeRecord = input.shift_id
@@ -591,7 +723,25 @@ export class AttendanceService {
       req,
     });
 
-    return updated;
+    await notifyAttendanceChanged({
+      attendanceId: updated.id,
+      userId,
+      branchId: updated.shift?.branch_id ?? null,
+      shiftId: updated.shift_id,
+      checkInAt: updated.check_in_at,
+      action: 'break_start',
+    });
+
+    const dailyTotals = await getDailyBreakTotals(
+      userId,
+      getAttendanceDateKey(updated)
+    );
+
+    return {
+      ...updated,
+      daily_break_seconds: dailyTotals.break_seconds,
+      daily_break_minutes: dailyTotals.break_minutes,
+    };
   }
 
   /**
@@ -611,7 +761,15 @@ export class AttendanceService {
       },
     });
     if (existingBreak) {
-      return existingBreak.attendance;
+      const dailyTotals = await getDailyBreakTotals(
+        userId,
+        getAttendanceDateKey(existingBreak.attendance)
+      );
+      return {
+        ...existingBreak.attendance,
+        daily_break_seconds: dailyTotals.break_seconds,
+        daily_break_minutes: dailyTotals.break_minutes,
+      };
     }
 
     let activeRecord = input.shift_id
@@ -653,7 +811,9 @@ export class AttendanceService {
 
     const deviceDate = new Date(input.device_time);
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const breakDate = getAttendanceDateKey(activeRecord);
+
+    const { updated, dailyTotals } = await prisma.$transaction(async (tx) => {
       const openBreak = await tx.attendanceBreak.findFirst({
         where: { attendance_id: activeRecord!.id, ended_at: null },
         orderBy: { started_at: 'desc' },
@@ -679,7 +839,7 @@ export class AttendanceService {
         });
       }
 
-      return tx.attendance.update({
+      const updatedRecord = await tx.attendance.update({
         where: { id: activeRecord!.id },
         data: {
           is_on_break: false,
@@ -692,6 +852,9 @@ export class AttendanceService {
           user: { select: { id: true, name: true, email: true } },
         },
       });
+
+      const dailyTotals = await syncDailyBreakForUserDate(tx, userId, breakDate);
+      return { updated: updatedRecord, dailyTotals };
     });
 
     await recordAuditLog({
@@ -708,7 +871,20 @@ export class AttendanceService {
       req,
     });
 
-    return updated;
+    await notifyAttendanceChanged({
+      attendanceId: updated.id,
+      userId,
+      branchId: updated.shift?.branch_id ?? null,
+      shiftId: updated.shift_id,
+      checkInAt: updated.check_in_at,
+      action: 'break_end',
+    });
+
+    return {
+      ...updated,
+      daily_break_seconds: dailyTotals.break_seconds,
+      daily_break_minutes: dailyTotals.break_minutes,
+    };
   }
 
   /**
@@ -796,6 +972,28 @@ export class AttendanceService {
       req,
     });
 
+    if (entry.check_out_at) {
+      await notifyAttendanceCompleted({
+        attendanceId: entry.id,
+        userId: entry.user_id,
+        branchId: null,
+        shiftId: entry.shift_id,
+        checkInAt: entry.check_in_at,
+        checkOutAt: entry.check_out_at,
+        action: 'manual',
+        systemGenerated: false,
+      });
+    } else {
+      await notifyAttendanceChanged({
+        attendanceId: entry.id,
+        userId: entry.user_id,
+        branchId: null,
+        shiftId: entry.shift_id,
+        checkInAt: entry.check_in_at,
+        action: 'manual',
+      });
+    }
+
     return entry;
   }
 
@@ -827,7 +1025,9 @@ export class AttendanceService {
       appliedLunch = record.shift.lunch_deduction_minutes;
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const breakDate = getAttendanceDateKey(record);
+
+    const { updated, dailyTotals } = await prisma.$transaction(async (tx) => {
       let totalBreakSeconds = record.break_seconds || 0;
       if (record.is_on_break) {
         const openBreak = await tx.attendanceBreak.findFirst({
@@ -848,7 +1048,7 @@ export class AttendanceService {
       const netMinutes = Math.max(0, grossMinutes - appliedLunch - breakMinutes);
       const hoursWorked = Number((netMinutes / 60).toFixed(2));
 
-      return tx.attendance.update({
+      const updatedRecord = await tx.attendance.update({
         where: { id: attendanceId },
         data: {
           check_out_at: checkOutTime,
@@ -863,6 +1063,9 @@ export class AttendanceService {
         },
         include: { user: true, shift: true },
       });
+
+      const dailyTotals = await syncDailyBreakForUserDate(tx, record.user_id, breakDate);
+      return { updated: updatedRecord, dailyTotals };
     });
 
     await recordAuditLog({
@@ -877,7 +1080,22 @@ export class AttendanceService {
       req,
     });
 
-    return updated;
+    await notifyAttendanceCompleted({
+      attendanceId: updated.id,
+      userId: record.user_id,
+      branchId: record.shift?.branch_id ?? null,
+      shiftId: record.shift_id,
+      checkInAt: updated.check_in_at,
+      checkOutAt: updated.check_out_at,
+      action: 'force_checkout',
+      systemGenerated: false,
+    });
+
+    return {
+      ...updated,
+      daily_break_seconds: dailyTotals.break_seconds,
+      daily_break_minutes: dailyTotals.break_minutes,
+    };
   }
 
   /**
@@ -893,9 +1111,13 @@ export class AttendanceService {
       throw new AppError('ATTENDANCE_NOT_FOUND', 'Attendance record not found', 404);
     }
 
+    const breakDate = getAttendanceDateKey(record);
+
     await prisma.attendance.delete({
       where: { id: attendanceId },
     });
+
+    await syncDailyBreakForUserDate(prisma, record.user_id, breakDate);
 
     await recordAuditLog({
       userId: managerId,
@@ -991,6 +1213,11 @@ export class AttendanceService {
       return null;
     }
 
+    const dailyTotals = await getDailyBreakTotals(
+      userId,
+      getAttendanceDateKey(active)
+    );
+
     return {
       id: active.id,
       shift_id: active.shift_id,
@@ -1009,6 +1236,8 @@ export class AttendanceService {
       liveness_verified: active.liveness_verified ?? false,
       break_seconds: active.break_seconds ?? 0,
       break_minutes: active.break_minutes ?? 0,
+      daily_break_seconds: dailyTotals.break_seconds,
+      daily_break_minutes: dailyTotals.break_minutes,
       allowed_break_minutes:
         active.shift && active.shift.lunch_deduction_minutes > 0
           ? active.shift.lunch_deduction_minutes
@@ -1044,7 +1273,7 @@ export class AttendanceService {
    * List attendance with filters and pagination.
    */
   async listAttendance(query: ListAttendanceQuery) {
-    const { page, limit, branch_id, user_id, start_date, end_date, status } = query;
+    const { page, limit, branch_id, user_id, start_date, end_date, status, group_by_day } = query;
     const skip = (page - 1) * limit;
 
     const where: Prisma.AttendanceWhereInput = {
@@ -1068,6 +1297,136 @@ export class AttendanceService {
       }
     }
 
+    const includeConfig = {
+      user: {
+        select: { id: true, name: true, email: true, phone: true },
+      },
+      shift: {
+        select: {
+          id: true,
+          name: true,
+          start_time: true,
+          end_time: true,
+          lunch_deduction_minutes: true,
+          branch: { select: { id: true, name: true } },
+        },
+      },
+    } as const;
+
+    if (group_by_day) {
+      const allItems = await prisma.attendance.findMany({
+        where,
+        orderBy: { created_at: 'desc' },
+        include: includeConfig,
+      });
+
+      const groupedMap = new Map<string, typeof allItems>();
+      for (const item of allItems) {
+        const dateKey = getAttendanceDateKey(item);
+        const key = `${item.user_id}:${dateKey}`;
+        const existing = groupedMap.get(key);
+        if (existing) {
+          existing.push(item);
+        } else {
+          groupedMap.set(key, [item]);
+        }
+      }
+
+      const groupedItems = Array.from(groupedMap.entries()).map(([, records]) => {
+        const latest = records[0];
+        const activeRecord = records.find((r) => r.status === 'checked_in') || null;
+        const checkInTimes = records
+          .map((r) => r.check_in_at)
+          .filter((d): d is Date => d != null);
+        const checkOutTimes = records
+          .map((r) => r.check_out_at)
+          .filter((d): d is Date => d != null);
+
+        const earliestCheckIn =
+          checkInTimes.length > 0
+            ? new Date(Math.min(...checkInTimes.map((d) => d.getTime())))
+            : null;
+        const latestCheckOut = activeRecord
+          ? null
+          : checkOutTimes.length > 0
+            ? new Date(Math.max(...checkOutTimes.map((d) => d.getTime())))
+            : null;
+
+        const totalHoursWorked = Number(
+          records.reduce((sum, r) => sum + Number(r.hours_worked ?? 0), 0).toFixed(2)
+        );
+        const totalOvertimeHours = Number(
+          records.reduce((sum, r) => sum + Number(r.overtime_hours ?? 0), 0).toFixed(2)
+        );
+        const totalLunchDeduction = records.reduce(
+          (sum, r) => sum + Number(r.lunch_deduction ?? 0),
+          0
+        );
+        const totalBreakSeconds = records.reduce(
+          (sum, r) => sum + Number(r.break_seconds ?? 0),
+          0
+        );
+        const totalBreakMinutes =
+          totalBreakSeconds > 0
+            ? Math.round(totalBreakSeconds / 60)
+            : records.reduce((sum, r) => sum + Number(r.break_minutes ?? 0), 0);
+
+        const onBreakRecord = records.find((r) => r.is_on_break);
+        const photoRecord = records.find((r) => r.check_in_photo_url) || latest;
+
+        let aggregatedStatus = latest.status;
+        if (activeRecord) {
+          aggregatedStatus = 'checked_in';
+        } else if (records.some((r) => r.status === 'present')) {
+          aggregatedStatus = 'present';
+        } else if (records.some((r) => r.status === 'late')) {
+          aggregatedStatus = 'late';
+        }
+
+        return {
+          ...latest,
+          id: activeRecord?.id ?? latest.id,
+          attendance_ids: records.map((r) => r.id),
+          active_attendance_id: activeRecord?.id ?? null,
+          active_check_in_at: activeRecord?.check_in_at ?? null,
+          active_break_seconds: activeRecord?.break_seconds ?? 0,
+          check_in_at: earliestCheckIn,
+          check_out_at: latestCheckOut,
+          check_in_count: checkInTimes.length,
+          check_out_count: checkOutTimes.length,
+          hours_worked: totalHoursWorked,
+          overtime_hours: totalOvertimeHours,
+          lunch_deduction: totalLunchDeduction,
+          break_seconds: totalBreakSeconds,
+          break_minutes: totalBreakMinutes,
+          daily_break_seconds: totalBreakSeconds,
+          daily_break_minutes: totalBreakMinutes,
+          is_on_break: Boolean(onBreakRecord),
+          break_started_at: onBreakRecord?.break_started_at ?? null,
+          check_in_photo_url: photoRecord.check_in_photo_url,
+          liveness_verified: photoRecord.liveness_verified,
+          status: aggregatedStatus,
+          allowed_break_minutes:
+            latest.shift && latest.shift.lunch_deduction_minutes > 0
+              ? latest.shift.lunch_deduction_minutes
+              : null,
+        };
+      });
+
+      const total = groupedItems.length;
+      const pagedItems = groupedItems.slice(skip, skip + limit);
+
+      return {
+        items: pagedItems,
+        pagination: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit) || 1,
+        },
+      };
+    }
+
     const [total, items] = await Promise.all([
       prisma.attendance.count({ where }),
       prisma.attendance.findMany({
@@ -1075,31 +1434,64 @@ export class AttendanceService {
         skip,
         take: limit,
         orderBy: { created_at: 'desc' },
-        include: {
-          user: {
-            select: { id: true, name: true, email: true, phone: true },
-          },
-          shift: {
-            select: {
-              id: true,
-              name: true,
-              start_time: true,
-              end_time: true,
-              lunch_deduction_minutes: true,
-              branch: { select: { id: true, name: true } },
-            },
-          },
-        },
+        include: includeConfig,
       }),
     ]);
 
-    const enrichedItems = items.map((item) => ({
-      ...item,
-      allowed_break_minutes:
-        item.shift && item.shift.lunch_deduction_minutes > 0
-          ? item.shift.lunch_deduction_minutes
-          : null,
-    }));
+    const dateUserPairs = new Map<string, { user_id: string; break_date: string }>();
+    for (const item of items) {
+      const breakDate = getAttendanceDateKey(item);
+      dateUserPairs.set(`${item.user_id}:${breakDate}`, {
+        user_id: item.user_id,
+        break_date: breakDate,
+      });
+    }
+
+    const dailyBreakMap = new Map<string, { break_seconds: number; break_minutes: number }>();
+    if (dateUserPairs.size > 0) {
+      const storedDailyBreaks = await prisma.dailyBreak.findMany({
+        where: {
+          OR: Array.from(dateUserPairs.values()).map((p) => ({
+            user_id: p.user_id,
+            break_date: p.break_date,
+          })),
+        },
+        select: { user_id: true, break_date: true, break_seconds: true, break_minutes: true },
+      });
+
+      for (const dbRow of storedDailyBreaks) {
+        dailyBreakMap.set(`${dbRow.user_id}:${dbRow.break_date}`, {
+          break_seconds: dbRow.break_seconds,
+          break_minutes: dbRow.break_minutes,
+        });
+      }
+
+      // Backfill any (user_id, break_date) not yet in daily_breaks
+      for (const [key, pair] of dateUserPairs.entries()) {
+        if (!dailyBreakMap.has(key)) {
+          const synced = await syncDailyBreakForUserDate(
+            prisma,
+            pair.user_id,
+            pair.break_date
+          );
+          dailyBreakMap.set(key, synced);
+        }
+      }
+    }
+
+    const enrichedItems = items.map((item) => {
+      const breakDate = getAttendanceDateKey(item);
+      const daily = dailyBreakMap.get(`${item.user_id}:${breakDate}`);
+      return {
+        ...item,
+        daily_break_seconds: daily?.break_seconds ?? item.break_seconds ?? 0,
+        daily_break_minutes: daily?.break_minutes ?? item.break_minutes ?? 0,
+        allowed_break_minutes:
+          item.shift && item.shift.lunch_deduction_minutes > 0
+            ? item.shift.lunch_deduction_minutes
+            : null,
+      };
+    });
 
     return {
       items: enrichedItems,

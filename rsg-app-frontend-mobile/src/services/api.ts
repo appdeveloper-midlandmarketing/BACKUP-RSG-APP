@@ -361,12 +361,16 @@ export const api = {
         const endMs = new Date(payload.device_time).getTime();
         const elapsed = Math.max(0, Math.floor((endMs - startMs) / 1000));
         const totalBreakSeconds = (cached.break_seconds || 0) + elapsed;
+        const totalDailyBreakSeconds =
+          (cached.daily_break_seconds ?? cached.break_seconds ?? 0) + elapsed;
         const optimisticRecord: Partial<AttendanceRecord> = {
           ...cached,
           is_on_break: false,
           break_started_at: null,
           break_seconds: totalBreakSeconds,
           break_minutes: Math.round(totalBreakSeconds / 60),
+          daily_break_seconds: totalDailyBreakSeconds,
+          daily_break_minutes: Math.round(totalDailyBreakSeconds / 60),
         };
         await offlineDb.setCache('active_attendance', optimisticRecord);
         return {

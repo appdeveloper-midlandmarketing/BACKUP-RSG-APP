@@ -3,10 +3,13 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import { recordAuditLog } from '../../utils/audit';
+import { notifyAttendanceCompleted } from '../../plugins';
 import {
   roundTimeToMinutes,
   getShiftScheduledMinutes,
   getWallClockInfo,
+  getAttendanceDateKey,
+  syncDailyBreakForUserDate,
 } from './attendance.service';
 
 /**
@@ -234,6 +237,12 @@ export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> 
         },
       });
 
+      await syncDailyBreakForUserDate(
+        prisma,
+        record.user_id,
+        getAttendanceDateKey(record)
+      );
+
       await recordAuditLog({
         userId: record.user_id,
         action: 'ATTENDANCE_AUTO_CHECKOUT',
@@ -245,6 +254,17 @@ export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> 
           overtime_hours: overtimeHours,
           lunch_deduction: appliedLunch,
         },
+      });
+
+      await notifyAttendanceCompleted({
+        attendanceId: record.id,
+        userId: record.user_id,
+        branchId: record.shift?.branch_id ?? null,
+        shiftId: record.shift_id,
+        checkInAt: record.check_in_at,
+        checkOutAt: checkOutTime,
+        action: 'auto_checkout',
+        systemGenerated: true,
       });
 
       autoCheckedOut++;

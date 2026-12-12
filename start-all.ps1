@@ -14,11 +14,16 @@ Write-Host "1. Checking Docker Desktop & Starting Backend/Database..." -Foregrou
 docker info >$null 2>&1
 if ($LASTEXITCODE -ne 0) {
     Write-Host "   Docker daemon is not running. Launching Docker Desktop..." -ForegroundColor Yellow
-    $dockerDesktopPath = "$env:LOCALAPPDATA\Programs\DockerDesktop\Docker Desktop.exe"
-    if (Test-Path $dockerDesktopPath) {
+    $dockerDesktopPaths = @(
+        "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe",
+        "$env:LOCALAPPDATA\Programs\Docker\Docker\Docker Desktop.exe",
+        "$env:LOCALAPPDATA\Programs\DockerDesktop\Docker Desktop.exe"
+    )
+    $dockerDesktopPath = $dockerDesktopPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($dockerDesktopPath) {
         Start-Process $dockerDesktopPath
     } else {
-        Start-Process "Docker Desktop" -ErrorAction SilentlyContinue
+        Write-Warning "Docker Desktop executable not found in standard locations. Please start Docker Desktop manually."
     }
 
     Write-Host "   Waiting for Docker daemon to initialize..." -ForegroundColor Yellow

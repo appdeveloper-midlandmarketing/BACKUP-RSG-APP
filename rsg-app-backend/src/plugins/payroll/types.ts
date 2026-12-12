@@ -13,6 +13,20 @@ export type RateType = 'fixed' | 'multiplier';
 
 export type OvertimeMode = 'after_scheduled_end';
 
+export type LivePayUpdateMode = 'HOURLY' | 'EVERY_MINUTE';
+
+export type LiveRateKind = 'normal' | 'overtime' | 'night' | 'weekend' | 'bank_holiday' | 'none';
+
+export type LiveGuardState = 'EARNING' | 'WAITING_FOR_CLOCK_OUT';
+
+export type DailyPayRowStatus =
+  | 'LIVE'
+  | 'FINAL'
+  | 'PENDING_REVIEW'
+  | 'NOT_STARTED'
+  | 'ON_LEAVE'
+  | 'ABSENT';
+
 export type PayrollExceptionType =
   | 'missing_clock_out'
   | 'system_generated_clock_out'
@@ -54,6 +68,7 @@ export interface PayrollSettings {
   timezone: string;
   currency: string;
   daily_pay_generation_time: string;
+  live_update_mode: LivePayUpdateMode;
   query_reopen_days: number;
   block_approval_with_open_queries: boolean;
   overtime_mode: OvertimeMode;
@@ -84,6 +99,7 @@ export interface EmployeeRateCard {
   overtime_rate_pence: number | null;
   overtime_multiplier: number | null;
   effective_from: string;
+  effective_from_time?: string | null;
   effective_to: string | null;
   computed_effective_to?: string | null;
   status?: 'active' | 'upcoming' | 'superseded';
@@ -106,6 +122,7 @@ export interface BranchRateOverride {
   overtime_rate_pence: number | null;
   overtime_multiplier: number | null;
   effective_from: string;
+  effective_from_time?: string | null;
   effective_to: string | null;
   computed_effective_to?: string | null;
   status?: 'active' | 'upcoming' | 'superseded';
@@ -223,6 +240,22 @@ export interface PayrollChangedDateSummary {
   new_gross_pence: number;
   previous_paid_minutes: number;
   new_paid_minutes: number;
+}
+
+export interface PayrollApprovalChecklistReason {
+  code: string;
+  message: string;
+  details?: unknown;
+}
+
+export interface PayrollApprovalChecklist {
+  can_approve: boolean;
+  has_current_run: boolean;
+  blocking_exceptions_count: number;
+  open_queries_count: number;
+  block_approval_with_open_queries: boolean;
+  data_changed_since_last_check: boolean;
+  reasons: PayrollApprovalChecklistReason[];
 }
 
 export interface PayrollPeriod {
@@ -610,6 +643,8 @@ export interface PayrollBillingDaySummary {
   weekday: WeekdayName;
   period_id: string | null;
   period_status: PayrollPeriodStatus | null;
+  period_start_date?: string | null;
+  period_end_date?: string | null;
   contract_id: string | null;
   client_rate_pence: number;
   contracted_minutes: number;

@@ -3,6 +3,7 @@ import { Request } from 'express';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
+import { emitPayrollEvent } from './payroll.events';
 import {
   ALL_EXCEPTION_TYPES,
   DEFAULT_WEEKEND_DAYS,
@@ -15,6 +16,7 @@ import type {
   EmployeeRateHistoryResponse,
   EmployeeRateSummary,
   LeavePayRule,
+  LivePayUpdateMode,
   PayFrequency,
   PayrollExceptionType,
   PayrollSettings,
@@ -163,6 +165,7 @@ export class PayrollService {
       overtime_rate_pence: toIntOrNull(row.overtime_rate_pence),
       overtime_multiplier: toNumOrNull(row.overtime_multiplier),
       effective_from: String(row.effective_from).slice(0, 10),
+      effective_from_time: row.effective_from_time ? String(row.effective_from_time).slice(0, 5) : null,
       effective_to: row.effective_to ? String(row.effective_to).slice(0, 10) : null,
       reason: row.reason,
       created_by: row.created_by ?? null,
@@ -185,6 +188,7 @@ export class PayrollService {
       overtime_rate_pence: toIntOrNull(row.overtime_rate_pence),
       overtime_multiplier: toNumOrNull(row.overtime_multiplier),
       effective_from: String(row.effective_from).slice(0, 10),
+      effective_from_time: row.effective_from_time ? String(row.effective_from_time).slice(0, 5) : null,
       effective_to: row.effective_to ? String(row.effective_to).slice(0, 10) : null,
       reason: row.reason,
       created_by: row.created_by ?? null,
@@ -216,6 +220,9 @@ export class PayrollService {
       timezone: row.timezone || 'Europe/London',
       currency: row.currency || 'GBP',
       daily_pay_generation_time: row.daily_pay_generation_time || '06:00',
+      live_update_mode: (row.live_update_mode === 'EVERY_MINUTE'
+        ? 'EVERY_MINUTE'
+        : 'HOURLY') as LivePayUpdateMode,
       query_reopen_days: Number(row.query_reopen_days ?? 7),
       block_approval_with_open_queries: Boolean(row.block_approval_with_open_queries),
       overtime_mode: 'after_scheduled_end',
@@ -324,7 +331,7 @@ export class PayrollService {
     await prisma.$executeRawUnsafe(
       `INSERT INTO payroll_settings (
         id, version, pay_frequency, week_start_day, month_start_day, timezone, currency,
-        daily_pay_generation_time, query_reopen_days, block_approval_with_open_queries,
+        daily_pay_generation_time, live_update_mode, query_reopen_days, block_approval_with_open_queries,
         overtime_mode,
         default_overtime_type, default_overtime_rate_pence, default_overtime_multiplier,
         night_premium_enabled, night_premium_type, night_premium_rate_pence, night_premium_multiplier,
@@ -335,7 +342,7 @@ export class PayrollService {
         bank_holiday_dates,
         blocking_exception_types,
         changed_by, reason, request_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       newId,
       nextVersion,
       input.pay_frequency,
@@ -344,6 +351,7 @@ export class PayrollService {
       input.timezone,
       input.currency,
       input.daily_pay_generation_time,
+      input.live_update_mode ?? 'HOURLY',
       input.query_reopen_days,
       input.block_approval_with_open_queries,
       input.overtime_mode,
@@ -409,9 +417,14 @@ export class PayrollService {
         week_start_day: input.week_start_day,
         timezone: input.timezone,
         currency: input.currency,
+        live_update_mode: input.live_update_mode ?? 'HOURLY',
         request_id: input.request_id,
       },
       req,
+    });
+
+    emitPayrollEvent({
+      type: 'settings_updated',
     });
 
     return this.getSettings();
@@ -709,8 +722,8 @@ export class PayrollService {
     await prisma.$executeRawUnsafe(
       `INSERT INTO payroll_employee_rates (
         id, user_id, hourly_rate_pence, overtime_type, overtime_rate_pence, overtime_multiplier,
-        effective_from, effective_to, reason, created_by, request_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        effective_from, effective_from_time, effective_to, reason, created_by, request_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       newId,
       input.user_id,
       input.hourly_rate_pence,
@@ -718,6 +731,7 @@ export class PayrollService {
       overtimeRatePence,
       overtimeMultiplier,
       input.effective_from,
+      input.effective_from_time ?? null,
       input.effective_to ?? null,
       input.reason,
       actor.id,
@@ -752,6 +766,12 @@ export class PayrollService {
        LIMIT 1`,
       newId
     );
+    emitPayrollEvent({
+      type: 'rate_updated',
+      user_id: input.user_id,
+      work_date: input.effective_from,
+    });
+    await this.refreshOpenDailyPayAfterRateChange(input.effective_from, input.user_id);
     return this.formatEmployeeRateRow(createdRows[0]);
   }
 
@@ -935,8 +955,8 @@ export class PayrollService {
     await prisma.$executeRawUnsafe(
       `INSERT INTO payroll_branch_rates (
         id, branch_id, user_id, hourly_rate_pence, overtime_type, overtime_rate_pence, overtime_multiplier,
-        effective_from, effective_to, reason, created_by, request_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        effective_from, effective_from_time, effective_to, reason, created_by, request_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       newId,
       input.branch_id,
       input.user_id ?? null,
@@ -945,6 +965,7 @@ export class PayrollService {
       overtimeRatePence,
       overtimeMultiplier,
       input.effective_from,
+      input.effective_from_time ?? null,
       input.effective_to ?? null,
       input.reason,
       actor.id,
@@ -983,7 +1004,85 @@ export class PayrollService {
        LIMIT 1`,
       newId
     );
+    emitPayrollEvent({
+      type: 'rate_updated',
+      user_id: input.user_id ?? null,
+      branch_id: input.branch_id,
+      work_date: input.effective_from,
+    });
+    await this.refreshOpenDailyPayAfterRateChange(input.effective_from, input.user_id ?? undefined);
     return this.formatBranchRateRow(createdRows[0]);
+  }
+
+  /**
+   * Regenerates any provisional/pending daily pay records in non-locked/non-approved periods
+   * on or after `effectiveFrom` so rate card changes are immediately reflected in daily amounts.
+   */
+  private async refreshOpenDailyPayAfterRateChange(
+    effectiveFrom: string,
+    userId?: string
+  ): Promise<void> {
+    try {
+      const settings = await this.getSettings();
+      const today = getTodayInTimeZone(settings.timezone);
+      if (effectiveFrom > today) return;
+
+      const sql = userId
+        ? `SELECT DISTINCT pdp.work_date, pdp.user_id
+           FROM payroll_daily_pay pdp
+           JOIN payroll_periods pp ON pp.id = pdp.period_id
+           WHERE pdp.user_id = ?
+             AND pdp.work_date >= ?
+             AND pdp.work_date <= ?
+             AND pp.status NOT IN ('APPROVED', 'LOCKED')
+           ORDER BY pdp.work_date ASC`
+        : `SELECT DISTINCT pdp.work_date, pdp.user_id
+           FROM payroll_daily_pay pdp
+           JOIN payroll_periods pp ON pp.id = pdp.period_id
+           WHERE pdp.work_date >= ?
+             AND pdp.work_date <= ?
+             AND pp.status NOT IN ('APPROVED', 'LOCKED')
+           ORDER BY pdp.work_date ASC`;
+
+      const affected: any[] = userId
+        ? await prisma.$queryRawUnsafe(sql, userId, effectiveFrom, today)
+        : await prisma.$queryRawUnsafe(sql, effectiveFrom, today);
+
+      if (!Array.isArray(affected) || affected.length === 0) return;
+
+      // Lazy require avoids circular dependency with payroll.phase-c.service.ts
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { payrollPhaseCService } = require('./payroll.phase-c.service') as {
+        payrollPhaseCService: {
+          generateDailyPayForDate: (args: {
+            date: string;
+            userId?: string;
+            generatedBy: string;
+            generatedByName: string;
+            requestId?: string | null;
+          }) => Promise<unknown>;
+        };
+      };
+
+      const seen = new Set<string>();
+      for (const row of affected) {
+        const wd = String(row.work_date || '').slice(0, 10);
+        const uid = String(row.user_id || '');
+        if (!wd || !uid) continue;
+        const key = `${uid}::${wd}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        await payrollPhaseCService.generateDailyPayForDate({
+          date: wd,
+          userId: uid,
+          generatedBy: 'rate_change',
+          generatedByName: 'Rate Card Update',
+          requestId: null,
+        });
+      }
+    } catch {
+      // Never fail rate card creation if daily pay refresh encounters a locked period or mocked DB
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -993,7 +1092,8 @@ export class PayrollService {
   async resolveRatesForDate(
     userId: string,
     branchId: string | null,
-    workDate: string
+    workDate: string,
+    asOfLocalTime?: string | null
   ): Promise<ResolvedRatesForDate> {
     const settings = await this.getSettings();
 
@@ -1002,12 +1102,23 @@ export class PayrollService {
        WHERE user_id = ?
          AND effective_from <= ?
          AND (effective_to IS NULL OR effective_to >= ?)
-       ORDER BY effective_from DESC, created_at DESC`,
+       ORDER BY effective_from DESC, COALESCE(effective_from_time, '00:00') DESC, created_at DESC`,
       userId,
       workDate,
       workDate
     );
-    const empRate = empRows.length > 0 ? this.formatEmployeeRateRow(empRows[0]) : null;
+    const empFormatted = empRows
+      .map((r) => this.formatEmployeeRateRow(r))
+      .filter(
+        (r) =>
+          !(
+            r.effective_from === workDate &&
+            r.effective_from_time &&
+            asOfLocalTime &&
+            r.effective_from_time > asOfLocalTime
+          )
+      );
+    const empRate = empFormatted.length > 0 ? empFormatted[0] : null;
 
     let empBranchRates: BranchRateOverride[] = [];
     let branchDefaultRates: BranchRateOverride[] = [];
@@ -1019,13 +1130,23 @@ export class PayrollService {
            AND user_id = ?
            AND effective_from <= ?
            AND (effective_to IS NULL OR effective_to >= ?)
-         ORDER BY effective_from DESC, created_at DESC`,
+         ORDER BY effective_from DESC, COALESCE(effective_from_time, '00:00') DESC, created_at DESC`,
         branchId,
         userId,
         workDate,
         workDate
       );
-      empBranchRates = empBranchRows.map((r) => this.formatBranchRateRow(r));
+      empBranchRates = empBranchRows
+        .map((r) => this.formatBranchRateRow(r))
+        .filter(
+          (r) =>
+            !(
+              r.effective_from === workDate &&
+              r.effective_from_time &&
+              asOfLocalTime &&
+              r.effective_from_time > asOfLocalTime
+            )
+        );
 
       const branchDefRows: any[] = await prisma.$queryRawUnsafe(
         `SELECT * FROM payroll_branch_rates
@@ -1033,12 +1154,22 @@ export class PayrollService {
            AND user_id IS NULL
            AND effective_from <= ?
            AND (effective_to IS NULL OR effective_to >= ?)
-         ORDER BY effective_from DESC, created_at DESC`,
+         ORDER BY effective_from DESC, COALESCE(effective_from_time, '00:00') DESC, created_at DESC`,
         branchId,
         workDate,
         workDate
       );
-      branchDefaultRates = branchDefRows.map((r) => this.formatBranchRateRow(r));
+      branchDefaultRates = branchDefRows
+        .map((r) => this.formatBranchRateRow(r))
+        .filter(
+          (r) =>
+            !(
+              r.effective_from === workDate &&
+              r.effective_from_time &&
+              asOfLocalTime &&
+              r.effective_from_time > asOfLocalTime
+            )
+        );
     }
 
     // 1. Hourly rate: employee + branch override valid on that date, else employee's rate valid on that date

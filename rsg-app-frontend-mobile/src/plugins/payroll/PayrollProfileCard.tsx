@@ -19,6 +19,8 @@ export const PayrollProfileCard: React.FC<PayrollProfileCardProps> = ({ navigati
 
   const [hideAmounts, setHideAmounts] = useState(false);
   const [weekTotalPence, setWeekTotalPence] = useState<number | null>(null);
+  const [hourlyRatePence, setHourlyRatePence] = useState<number | null>(null);
+  const [liveGrossPence, setLiveGrossPence] = useState<number | null>(null);
   const [hasPendingReview, setHasPendingReview] = useState(false);
   const [currency, setCurrency] = useState('GBP');
   const [newRepliesCount, setNewRepliesCount] = useState(0);
@@ -78,10 +80,15 @@ export const PayrollProfileCard: React.FC<PayrollProfileCardProps> = ({ navigati
     }
 
     try {
-      const [daysRes, ticketsRes] = await Promise.all([
+      const [daysRes, ticketsRes, liveRes] = await Promise.all([
         payrollMobileApi.getMyDays(mondayYmd, sundayYmd),
         payrollMobileApi.listMyTickets(),
+        payrollMobileApi.getMyLivePayroll().catch(() => null),
       ]);
+      if (liveRes) {
+        setHourlyRatePence(liveRes.current_rate.hourly_rate_pence);
+        setLiveGrossPence(liveRes.active_shift?.live_gross_pence ?? null);
+      }
       await Promise.all([
         payrollStorage.cacheDaysRange(userId, mondayYmd, sundayYmd, daysRes),
         payrollStorage.cacheTickets(userId, ticketsRes),
@@ -128,12 +135,16 @@ export const PayrollProfileCard: React.FC<PayrollProfileCardProps> = ({ navigati
 
   const subtitle = isForbidden
     ? 'Weekly pay & queries'
+    : liveGrossPence !== null
+    ? `Live ${formatMoneyPence(liveGrossPence, hideAmounts, currency)} · shift active`
     : hasPendingReview
     ? hideAmounts
       ? '£•••• this week'
       : 'Pending review'
-    : weekTotalPence !== null
+    : weekTotalPence !== null && weekTotalPence > 0
     ? `${formatMoneyPence(weekTotalPence, hideAmounts, currency)} this week`
+    : hourlyRatePence !== null
+    ? `${formatMoneyPence(hourlyRatePence, hideAmounts, currency)}/hr assigned`
     : 'Weekly pay & queries';
 
   return (

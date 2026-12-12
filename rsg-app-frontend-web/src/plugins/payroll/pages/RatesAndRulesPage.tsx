@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../../context/AuthContext';
 import { Card } from '../../../components/common/Card';
 import { Button } from '../../../components/common/Button';
@@ -21,6 +22,7 @@ export const RatesAndRulesPage: React.FC = () => {
   const isAdmin = user?.role === 'admin';
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const isSettingsView = location.hash === '#settings';
 
@@ -88,7 +90,8 @@ export const RatesAndRulesPage: React.FC = () => {
     setAsOf(ratesRes.as_of);
     setMissingRateCount(ratesRes.missing_rate_count || 0);
     setBranchRates(brRes.branch_rates || []);
-  }, [search, branchFilter, missingOnly]);
+    queryClient.invalidateQueries({ queryKey: ['payrollLive'] });
+  }, [search, branchFilter, missingOnly, queryClient]);
 
   const loadAll = useCallback(async () => {
     if (!isAdmin) return;

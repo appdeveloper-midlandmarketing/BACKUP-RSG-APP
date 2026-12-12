@@ -224,3 +224,79 @@ export interface PayrollReplyAlertItem {
   body: string;
   createdAt: string;
 }
+
+export interface GuardCurrentRateInfo {
+  hourly_rate_pence: number | null;
+  hourly_rate_source: 'employee_branch_override' | 'employee_rate' | 'none';
+  overtime_type: 'fixed' | 'multiplier' | null;
+  overtime_rate_pence: number | null;
+  overtime_multiplier: number | null;
+  effective_from: string | null;
+  has_rate: boolean;
+}
+
+export interface LiveShiftEarnings {
+  attendance_id: string;
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  photo_url: string | null;
+  shift_id: string | null;
+  shift_name: string | null;
+  branch_id: string | null;
+  branch_name: string | null;
+  check_in_at: string;
+  is_on_break: boolean;
+  break_started_at: string | null;
+  accumulated_break_seconds: number;
+  lunch_deduction_minutes: number;
+  hourly_rate_pence: number | null;
+  hourly_rate_source: 'employee_branch_override' | 'employee_rate' | 'none';
+  overtime_rate_pence: number | null;
+  has_rate: boolean;
+  elapsed_seconds: number;
+  net_worked_seconds: number;
+  live_gross_pence: number | null;
+}
+
+export interface CompletedDailyPayrollItem {
+  id: string;
+  user_id: string;
+  user_name: string;
+  period_id: string | null;
+  work_date: string;
+  status: PayPeriodChipStatus;
+  status_chip: PayPeriodChipStatus;
+  is_pending_review: boolean;
+  hourly_rate_pence: number | null;
+  regular_minutes: number;
+  overtime_minutes: number;
+  premium_minutes: number;
+  total_paid_minutes: number;
+  total_gross_pence: number | null;
+  has_blocking_exception: boolean;
+  generated_by: string;
+  generated_by_name: string | null;
+  generated_at: string;
+  lines: GuardPayLine[];
+  explanation: string[];
+}
+
+export interface GuardLivePayrollResponse {
+  currency: string;
+  timezone: string;
+  today: string;
+  server_time: string;
+  current_rate: GuardCurrentRateInfo;
+  active_shift: LiveShiftEarnings | null;
+  today_completed: CompletedDailyPayrollItem | null;
+}
+
+export interface PayrollRealtimeEvent {
+  type: 'rate_updated' | 'attendance_changed' | 'daily_pay_generated' | 'period_updated';
+  user_id?: string | null;
+  branch_id?: string | null;
+  work_date?: string | null;
+  period_id?: string | null;
+  timestamp: string;
+}

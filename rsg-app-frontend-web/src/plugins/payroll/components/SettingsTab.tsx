@@ -14,6 +14,7 @@ import {
 import { createRequestId, penceToPoundsInput, poundsStringToPence } from '../api';
 import type {
   LeavePayRule,
+  LivePayUpdateMode,
   PayFrequency,
   PayrollSettings,
   RateType,
@@ -187,6 +188,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings, loading, onS
   const [timezone, setTimezone] = useState('Europe/London');
   const [currency, setCurrency] = useState('GBP');
   const [dailyGenTime, setDailyGenTime] = useState('06:00');
+  const [liveUpdateMode, setLiveUpdateMode] = useState<LivePayUpdateMode>('HOURLY');
   const [queryReopenDays, setQueryReopenDays] = useState('7');
   const [blockApprovalOpenQueries, setBlockApprovalOpenQueries] = useState(false);
 
@@ -236,6 +238,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings, loading, onS
     setTimezone(s.timezone);
     setCurrency(s.currency);
     setDailyGenTime(s.daily_pay_generation_time);
+    setLiveUpdateMode(s.live_update_mode === 'EVERY_MINUTE' ? 'EVERY_MINUTE' : 'HOURLY');
     setQueryReopenDays(String(s.query_reopen_days));
     setBlockApprovalOpenQueries(s.block_approval_with_open_queries);
 
@@ -345,6 +348,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings, loading, onS
     if (timezone.trim() !== settings.timezone) return true;
     if (currency.trim().toUpperCase() !== settings.currency) return true;
     if (dailyGenTime !== settings.daily_pay_generation_time) return true;
+    if (liveUpdateMode !== (settings.live_update_mode || 'HOURLY')) return true;
     if (queryReopenDays === '' || Number(queryReopenDays) !== Number(settings.query_reopen_days)) {
       return true;
     }
@@ -415,6 +419,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings, loading, onS
     timezone,
     currency,
     dailyGenTime,
+    liveUpdateMode,
     queryReopenDays,
     blockApprovalOpenQueries,
     otType,
@@ -598,6 +603,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings, loading, onS
         timezone: timezone.trim(),
         currency: cur,
         daily_pay_generation_time: dailyGenTime,
+        live_update_mode: liveUpdateMode,
         query_reopen_days: reopenInt,
         block_approval_with_open_queries: blockApprovalOpenQueries,
         overtime_mode: 'after_scheduled_end',
@@ -720,7 +726,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings, loading, onS
         <div className="ps-notice-banner__main">
           <Info size={18} className="ps-notice-banner__icon" />
           <span>
-            <strong>Changes apply to future calculations only.</strong> Approved and locked pay weeks
+            <strong>Changes apply to future calculations only.</strong> Approved pay weeks
             never change.
           </span>
         </div>
@@ -912,12 +918,38 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ settings, loading, onS
       {/* 2. Daily Pay */}
       <Card
         title="Daily Pay"
-        subtitle="Set the daily morning time when yesterday's guard pay is worked out automatically."
+        subtitle="Control how live shift earnings update while guards are on duty and when the nightly daily-pay safety net runs."
       >
-        <div style={{ maxWidth: '420px' }}>
+        <div className="ps-grid-2">
           <SettingField
-            label="Generate daily pay at"
-            helpText="Every morning at this time the system calculates yesterday's pay for each guard. Guards see it as Provisional until the week is approved."
+            label="Live pay update mode"
+            helpText="Controls how often a guard's live earned amount steps up while clocked in. In Every hour mode, the amount updates once for each completed hour on duty (and shows when the next update is due) while time on duty still ticks every second. In Every minute mode, the amount grows minute by minute."
+            tip="Live amounts are computed on the fly for visibility only — they are never saved or included in a pay run, approval, export, or billing. Once a guard clocks out, their final daily pay is generated automatically within a minute."
+            defaultLabel="Every hour"
+            isModified={liveUpdateMode !== 'HOURLY'}
+            onReset={() => {
+              setSavedSuccess(false);
+              setLiveUpdateMode('HOURLY');
+            }}
+          >
+            <SegmentedControl
+              ariaLabel="Live pay update mode"
+              fullWidth
+              value={liveUpdateMode}
+              onChange={(val) => {
+                setSavedSuccess(false);
+                setLiveUpdateMode(val);
+              }}
+              options={[
+                { value: 'HOURLY', label: 'Every hour' },
+                { value: 'EVERY_MINUTE', label: 'Every minute' },
+              ]}
+            />
+          </SettingField>
+
+          <SettingField
+            label="Generate daily pay at (nightly safety net)"
+            helpText="Every morning at this time the system checks and calculates yesterday's pay for any shifts that were still running overnight. Guards see it as Provisional until the week is approved."
             tip="For example, at 06:00 on Tuesday morning the system totals Monday's shifts. Setting an early morning time ensures overnight shifts have finished."
             defaultLabel="06:00"
             isModified={dailyGenTime !== '06:00'}

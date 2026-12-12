@@ -1,6 +1,7 @@
 import type { MobilePlugin } from '../types';
 import { PayrollProfileCard } from './PayrollProfileCard';
 import { PayrollNotificationOverlay } from './PayrollNotificationOverlay';
+import { emitPayrollDataChanged } from './navigationBridge';
 import { MyPayScreen } from './MyPayScreen';
 import { PayDayDetailScreen } from './PayDayDetailScreen';
 import { RaisePayQueryScreen } from './RaisePayQueryScreen';
@@ -12,6 +13,9 @@ export const payrollPlugin: MobilePlugin = {
   enabled: true,
   profileQuickCard: PayrollProfileCard,
   rootOverlay: PayrollNotificationOverlay,
+  onAttendanceEvent: () => {
+    emitPayrollDataChanged();
+  },
   screens: [
     { name: 'MyPay', component: MyPayScreen },
     { name: 'PayDayDetail', component: PayDayDetailScreen },
@@ -23,7 +27,7 @@ export const payrollPlugin: MobilePlugin = {
     {
       id: 'my-pay',
       title: 'My Pay',
-      subtitle: 'Check your weekly pay & queries',
+      subtitle: 'Check your live pay, weekly pay & queries',
       iconName: 'cash-multiple',
       screenName: 'MyPay',
     },

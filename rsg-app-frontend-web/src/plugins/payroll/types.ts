@@ -11,6 +11,20 @@ export type WeekdayName =
 
 export type RateType = 'fixed' | 'multiplier';
 
+export type LivePayUpdateMode = 'HOURLY' | 'EVERY_MINUTE';
+
+export type LiveRateKind = 'normal' | 'overtime' | 'night' | 'weekend' | 'bank_holiday' | 'none';
+
+export type LiveGuardState = 'EARNING' | 'WAITING_FOR_CLOCK_OUT';
+
+export type DailyPayRowStatus =
+  | 'LIVE'
+  | 'FINAL'
+  | 'PENDING_REVIEW'
+  | 'NOT_STARTED'
+  | 'ON_LEAVE'
+  | 'ABSENT';
+
 export interface RateRuleConfig {
   type: RateType;
   rate_pence: number | null;
@@ -40,6 +54,7 @@ export interface PayrollSettings {
   timezone: string;
   currency: string;
   daily_pay_generation_time: string;
+  live_update_mode: LivePayUpdateMode;
   query_reopen_days: number;
   block_approval_with_open_queries: boolean;
   overtime_mode: 'after_scheduled_end';
@@ -70,6 +85,7 @@ export interface UpdatePayrollSettingsPayload {
   timezone: string;
   currency: string;
   daily_pay_generation_time: string;
+  live_update_mode: LivePayUpdateMode;
   query_reopen_days: number;
   block_approval_with_open_queries: boolean;
   overtime_mode: 'after_scheduled_end';
@@ -182,6 +198,18 @@ export interface EmployeeRateHistoryResponse {
 // ──────────────────────────────────────────────────────────────────────────────
 
 export type PayrollPeriodStatus = 'OPEN' | 'IN_REVIEW' | 'APPROVED' | 'LOCKED';
+
+export type PayrollUiStage = 'WEEK_RUNNING' | 'CHECK' | 'APPROVED';
+
+export interface PayrollApprovalChecklist {
+  can_approve: boolean;
+  has_current_run: boolean;
+  blocking_exceptions_count: number;
+  open_queries_count: number;
+  block_approval_with_open_queries: boolean;
+  data_changed_since_last_check: boolean;
+  reasons: ApprovalRefusalReason[];
+}
 
 export type PayrollDailyPayStatus =
   | 'PROVISIONAL'
@@ -364,6 +392,7 @@ export interface PayrollPeriodSummaryResponse {
   open_exception_count: number;
   open_queries_count: number;
   adjustments_count: number;
+  approval_checklist?: PayrollApprovalChecklist;
 }
 
 export interface PayrollDailyPayRecord {
@@ -630,6 +659,8 @@ export interface PayrollBillingDaySummary {
   weekday: string;
   period_id: string | null;
   period_status: PayrollPeriodStatus | null;
+  period_start_date?: string | null;
+  period_end_date?: string | null;
   contract_id: string | null;
   client_rate_pence: number;
   contracted_minutes: number;
@@ -692,4 +723,226 @@ export interface PayrollBillingSummaryResponse {
     pending_approval_days: number;
   };
   branches: PayrollBillingBranchSummary[];
+}
+
+export interface LiveShiftEarnings {
+  attendance_id: string;
+  work_date: string;
+  guard: {
+    id: string;
+    name: string;
+    email: string;
+    photo_url: string | null;
+  };
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  photo_url: string | null;
+  client: { id: string; name: string } | null;
+  client_id: string | null;
+  client_name: string | null;
+  branch: { id: string; name: string; timezone: string } | null;
+  branch_id: string | null;
+  branch_name: string | null;
+  branch_timezone: string;
+  shift: {
+    id: string;
+    name: string;
+    start_time: string;
+    end_time: string;
+    lunch_deduction_minutes: number;
+    overtime_enabled: boolean;
+    overtime_limit_hours: number;
+  } | null;
+  shift_id: string | null;
+  shift_name: string | null;
+  shift_start_time: string | null;
+  shift_end_time: string | null;
+  clock_in_at: string;
+  check_in_at: string;
+  is_on_break: boolean;
+  break_started_at: string | null;
+  accumulated_break_seconds: number;
+  lunch_deduction_minutes: number;
+  hourly_rate_pence: number | null;
+  hourly_rate_source: 'employee_branch_override' | 'employee_rate' | 'none';
+  overtime_rate_pence: number | null;
+  current_rate_pence: number | null;
+  current_rate_kind: LiveRateKind;
+  has_rate: boolean;
+  time_on_duty_seconds: number;
+  elapsed_seconds: number;
+  net_worked_seconds: number;
+  paid_minutes: number;
+  earned_so_far_pence: number;
+  live_gross_pence: number | null;
+  update_mode: LivePayUpdateMode;
+  next_update_at: string | null;
+  next_update_local_time: string | null;
+  state: LiveGuardState;
+  lines?: Array<Record<string, unknown>>;
+  explanation?: string[];
+  notes?: string[];
+}
+
+export interface CompletedDailyPayrollItem {
+  id: string;
+  user_id: string;
+  user_name: string;
+  period_id: string | null;
+  work_date: string;
+  status: PayrollDailyPayStatus;
+  status_chip: PayrollDailyPayStatus;
+  is_pending_review: boolean;
+  branch_id?: string | null;
+  branch_name?: string | null;
+  client_id?: string | null;
+  client_name?: string | null;
+  hourly_rate_pence: number | null;
+  regular_minutes: number;
+  overtime_minutes: number;
+  premium_minutes: number;
+  total_paid_minutes: number;
+  total_gross_pence: number | null;
+  has_blocking_exception: boolean;
+  generated_by: string;
+  generated_by_name: string | null;
+  generated_at: string;
+  lines: Array<Record<string, unknown>>;
+  explanation: string[];
+}
+
+export interface AdminRecentRateItem {
+  id: string;
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  hourly_rate_pence: number;
+  effective_from: string;
+  effective_from_time?: string | null;
+  reason: string;
+  created_at: string;
+}
+
+export interface AdminLivePayrollResponse {
+  currency: string;
+  timezone: string;
+  today: string;
+  server_time: string;
+  update_mode: LivePayUpdateMode;
+  cached: boolean;
+  cache_ttl_seconds: number;
+  filters: {
+    client_id: string | null;
+    branch_id: string | null;
+  };
+  total_earned_today_pence: number;
+  guards_earning_now_count: number;
+  rows: LiveShiftEarnings[];
+  active_shifts: LiveShiftEarnings[];
+  today_completed: CompletedDailyPayrollItem[];
+  recent_rates: AdminRecentRateItem[];
+  summary: {
+    total_earned_today_pence: number;
+    guards_earning_now_count: number;
+    waiting_for_clock_out_count: number;
+    active_guards_count: number;
+    total_live_gross_pence: number;
+    missing_rate_active_count: number;
+    completed_today_count: number;
+    total_completed_today_pence: number;
+    assigned_rates_count: number;
+  };
+}
+
+export interface DailyPayShiftRow {
+  row_key: string;
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  photo_url: string | null;
+  period_id: string | null;
+  work_date: string;
+  client: { id: string; name: string } | null;
+  client_id: string | null;
+  client_name: string | null;
+  branch: { id: string; name: string; timezone: string } | null;
+  branch_id: string | null;
+  branch_name: string | null;
+  shift: {
+    id: string;
+    name: string;
+    start_time: string;
+    end_time: string;
+    lunch_deduction_minutes: number;
+    overtime_enabled: boolean;
+    overtime_limit_hours: number;
+  } | null;
+  shift_id: string | null;
+  shift_name: string | null;
+  shift_start_time: string | null;
+  shift_end_time: string | null;
+  attendance_id: string | null;
+  clock_in_at: string | null;
+  clock_out_at: string | null;
+  time_on_duty_seconds: number | null;
+  hours_minutes: number;
+  hours: number;
+  rate_pence: number | null;
+  rate_kind: LiveRateKind;
+  hourly_rate_pence: number | null;
+  overtime_rate_pence: number | null;
+  amount_pence: number | null;
+  status: DailyPayRowStatus;
+  daily_pay_status: PayrollDailyPayStatus | null;
+  is_provisional: boolean;
+  live_state: LiveGuardState | null;
+  next_update_at: string | null;
+  next_update_local_time: string | null;
+  has_blocking_exception: boolean;
+  daily_record: PayrollDailyPayRecord | null;
+  lines: Array<Record<string, unknown>>;
+  explanation: string[];
+  notes: string[];
+}
+
+export interface DailyPayOverviewSummary {
+  earned_today_pence: number;
+  final_pence: number;
+  live_pence: number;
+  guards_earning_now: number;
+  waiting_for_clock_out: number;
+  completed_shifts: number;
+  pending_review: number;
+  not_started: number;
+  on_leave: number;
+  absent: number;
+  total_guards: number;
+}
+
+export interface DailyPayOverviewResponse {
+  date: string | null;
+  currency: string;
+  timezone: string;
+  server_time: string;
+  update_mode: LivePayUpdateMode;
+  period_id: string | null;
+  period_status: PayrollPeriodStatus | null;
+  records: PayrollDailyPayRecord[];
+  rows: DailyPayShiftRow[];
+  summary: DailyPayOverviewSummary;
+}
+
+export interface PayrollRealtimeEvent {
+  type:
+    | 'rate_updated'
+    | 'attendance_changed'
+    | 'daily_pay_generated'
+    | 'period_updated'
+    | 'settings_updated';
+  user_id?: string | null;
+  branch_id?: string | null;
+  work_date?: string | null;
+  period_id?: string | null;
+  timestamp: string;
 }

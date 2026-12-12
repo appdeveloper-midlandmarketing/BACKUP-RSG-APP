@@ -36,4 +36,5 @@ export interface MobilePlugin {
   homeOrder?: number;
   profileQuickCard?: React.ComponentType<any>;
   rootOverlay?: React.ComponentType<any>;
+  onAttendanceEvent?: () => void;
 }

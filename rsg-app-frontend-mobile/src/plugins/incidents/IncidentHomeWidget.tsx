@@ -55,7 +55,7 @@ export const IncidentHomeWidget: React.FC<IncidentHomeWidgetProps> = () => {
     <Card style={styles.card}>
       <View style={styles.headerRow}>
         <View style={styles.iconCircle}>
-          <MaterialCommunityIcons name="file-document-alert-outline" size={24} color={theme.colors.primary} />
+          <MaterialCommunityIcons name="file-document-outline" size={24} color={theme.colors.primary} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Incident Reporting</Text>

@@ -465,6 +465,7 @@ export class PayrollDataLoader {
           ? Number(r.overtime_multiplier)
           : null,
       effective_from: toPlainDate(r.effective_from),
+      effective_from_time: r.effective_from_time ? String(r.effective_from_time).slice(0, 5) : null,
       effective_to: r.effective_to ? toPlainDate(r.effective_to) : null,
       reason: r.reason,
       created_by: r.created_by ?? null,
@@ -490,6 +491,7 @@ export class PayrollDataLoader {
           ? Number(r.overtime_multiplier)
           : null,
       effective_from: toPlainDate(r.effective_from),
+      effective_from_time: r.effective_from_time ? String(r.effective_from_time).slice(0, 5) : null,
       effective_to: r.effective_to ? toPlainDate(r.effective_to) : null,
       reason: r.reason,
       created_by: r.created_by ?? null,

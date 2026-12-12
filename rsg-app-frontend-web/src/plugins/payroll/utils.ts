@@ -1,10 +1,12 @@
 import type {
+  LiveRateKind,
   PayrollAdjustmentType,
   PayrollDailyPayStatus,
   PayrollPeriodStatus,
   PayrollTicketCategory,
   PayrollTicketOutcome,
   PayrollTicketStatus,
+  PayrollUiStage,
 } from './types';
 
 const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -127,18 +129,41 @@ export function getInitials(name?: string | null): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+export function isPeriodApprovedFrozen(status?: PayrollPeriodStatus | null): boolean {
+  return status === 'APPROVED' || status === 'LOCKED';
+}
+
+export function getPeriodUiStage(status: PayrollPeriodStatus): PayrollUiStage {
+  if (status === 'APPROVED' || status === 'LOCKED') return 'APPROVED';
+  if (status === 'IN_REVIEW') return 'CHECK';
+  return 'WEEK_RUNNING';
+}
+
 export function getPeriodStatusLabel(status: PayrollPeriodStatus): string {
   switch (status) {
     case 'OPEN':
-      return 'Open';
+      return 'Week running';
     case 'IN_REVIEW':
-      return 'In review';
+      return 'Check';
     case 'APPROVED':
-      return 'Approved';
     case 'LOCKED':
-      return 'Locked';
+      return 'Approved';
     default:
       return status;
+  }
+}
+
+export function getPeriodStatusTooltip(status: PayrollPeriodStatus): string {
+  switch (status) {
+    case 'OPEN':
+      return 'The week is still going on; pay updates automatically as shifts finish.';
+    case 'IN_REVIEW':
+      return 'Check this week’s pay, fix any problems, and approve when everything is ready.';
+    case 'APPROVED':
+    case 'LOCKED':
+      return 'Pay amounts are frozen and this week’s worked hours appear in Billing.';
+    default:
+      return '';
   }
 }
 
@@ -149,26 +174,39 @@ export function getPeriodStatusBadgeClass(status: PayrollPeriodStatus): string {
     case 'IN_REVIEW':
       return 'badge-info';
     case 'APPROVED':
-      return 'badge-success';
     case 'LOCKED':
-      return 'badge-danger';
+      return 'badge-success';
     default:
       return 'badge-neutral';
+  }
+}
+
+export function getPeriodHistoryActionLabel(action: string): string {
+  switch (action) {
+    case 'CALCULATED':
+      return 'Checked';
+    case 'APPROVED':
+    case 'LOCKED':
+    case 'APPROVED_AND_LOCKED':
+      return 'Approved';
+    case 'UNLOCKED':
+      return 'Reopened';
+    default:
+      return action.replace(/_/g, ' ');
   }
 }
 
 export function getDayStatusLabel(status: PayrollDailyPayStatus): string {
   switch (status) {
     case 'PROVISIONAL':
-      return 'Provisional';
+      return 'Final (waiting for week approval)';
     case 'PENDING_REVIEW':
-      return 'Pending review';
+      return 'Needs checking';
     case 'IN_PROGRESS':
-      return 'In progress';
+      return 'Live';
     case 'APPROVED':
-      return 'Approved';
     case 'LOCKED':
-      return 'Locked';
+      return 'Approved';
     default:
       return status;
   }
@@ -181,11 +219,10 @@ export function getDayStatusBadgeClass(status: PayrollDailyPayStatus): string {
     case 'PENDING_REVIEW':
       return 'badge-warning';
     case 'IN_PROGRESS':
-      return 'badge-neutral';
-    case 'APPROVED':
       return 'badge-success';
+    case 'APPROVED':
     case 'LOCKED':
-      return 'badge-danger';
+      return 'badge-success';
     default:
       return 'badge-neutral';
   }
@@ -292,7 +329,7 @@ export function getTicketStatusLabel(status: PayrollTicketStatus): string {
     case 'OPEN':
       return 'Open';
     case 'IN_REVIEW':
-      return 'In review';
+      return 'Checking';
     case 'ANSWERED':
       return 'Answered';
     case 'RESOLVED':
@@ -342,4 +379,37 @@ export function formatTicketAge(ageDays?: number): string {
   if (ageDays === 0) return 'Today';
   if (ageDays === 1) return '1 day';
   return `${ageDays} days`;
+}
+
+export function formatDurationHms(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  return `${hrs}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+}
+
+export function getLiveRateKindLabel(kind: LiveRateKind): string {
+  switch (kind) {
+    case 'normal':
+      return 'Normal';
+    case 'overtime':
+      return 'Overtime';
+    case 'night':
+      return 'Night';
+    case 'weekend':
+      return 'Weekend';
+    case 'bank_holiday':
+      return 'Bank holiday';
+    default:
+      return 'No rate';
+  }
+}
+
+export function getLiveRateKindClass(kind: LiveRateKind): string {
+  if (kind === 'overtime') return 'pr-rate-kind-pill pr-rate-kind-pill--overtime';
+  if (kind === 'night' || kind === 'weekend' || kind === 'bank_holiday') {
+    return 'pr-rate-kind-pill pr-rate-kind-pill--premium';
+  }
+  return 'pr-rate-kind-pill';
 }

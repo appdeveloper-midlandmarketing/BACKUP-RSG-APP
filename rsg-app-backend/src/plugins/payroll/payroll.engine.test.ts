@@ -29,6 +29,7 @@ const makeBaseSettings = (overrides?: Partial<PayrollSettings>): PayrollSettings
   timezone: 'Europe/London',
   currency: 'GBP',
   daily_pay_generation_time: '06:00',
+  live_update_mode: 'HOURLY',
   query_reopen_days: 7,
   block_approval_with_open_queries: false,
   overtime_mode: 'after_scheduled_end',

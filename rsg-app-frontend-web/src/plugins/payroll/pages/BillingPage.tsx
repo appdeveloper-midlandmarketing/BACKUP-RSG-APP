@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -9,6 +9,7 @@ import {
   ChevronDown,
   Clock,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   FileText,
   History,
@@ -33,7 +34,9 @@ import {
   formatDateTimeUk,
   formatMinutesAsHours,
   formatMoneyPence,
+  formatPeriodRange,
   formatShortDayDate,
+  isPeriodApprovedFrozen,
   signedPoundsToPence,
 } from '../utils';
 import { PayrollAdminGate } from '../components/PayrollAdminGate';
@@ -74,7 +77,7 @@ function getBillingStatusLabel(status: BillingDayStatus): string {
     case 'NEEDS_EXPLANATION':
       return 'Needs explanation';
     case 'PENDING_APPROVAL':
-      return 'Pending approval';
+      return 'Waiting for week approval';
     default:
       return status;
   }
@@ -266,6 +269,15 @@ export const BillingPage: React.FC = () => {
   const refreshBilling = () => {
     queryClient.invalidateQueries({ queryKey: ['payroll', 'billing'] });
   };
+
+  // Automatically reflect newly approved or reopened weeks in Billing via SSE
+  useEffect(() => {
+    return payrollApi.subscribePayrollEvents((event) => {
+      if (event.type === 'period_updated' || event.type === 'daily_pay_generated') {
+        queryClient.invalidateQueries({ queryKey: ['payroll', 'billing'] });
+      }
+    });
+  }, [queryClient]);
 
   // Resolve live selected day directly from summaryQuery so drawer stays synced after saves
   const activeDay: PayrollBillingDaySummary | null = useMemo(() => {
@@ -621,7 +633,7 @@ export const BillingPage: React.FC = () => {
                   <span className="pr-stat-card__value">
                     {formatMinutesAsHours(summaryQuery.data.totals.worked_minutes)}
                   </span>
-                  <span className="pr-stat-card__sub">Approved/Locked weeks</span>
+                  <span className="pr-stat-card__sub">Approved weeks</span>
                 </div>
                 <div className="pr-stat-card">
                   <span className="pr-stat-card__label">Billable Hours</span>
@@ -647,7 +659,7 @@ export const BillingPage: React.FC = () => {
                   </span>
                 </div>
                 <div className="pr-stat-card">
-                  <span className="pr-stat-card__label">Pending Approval</span>
+                  <span className="pr-stat-card__label">Waiting for week approval</span>
                   <span className="pr-stat-card__value">
                     {formatMinutesAsHours(summaryQuery.data.totals.pending_approval_minutes)}
                   </span>
@@ -715,7 +727,7 @@ export const BillingPage: React.FC = () => {
                             <th className="pr-num">Billable</th>
                             <th className="pr-num">Shortfall</th>
                             <th className="pr-num">Extra Not Billed</th>
-                            <th className="pr-num">Pending</th>
+                            <th className="pr-num">Waiting approval</th>
                             <th className="pr-num">Amount</th>
                             <th>Status</th>
                           </tr>
@@ -767,6 +779,42 @@ export const BillingPage: React.FC = () => {
                                   >
                                     {getBillingStatusLabel(day.status)}
                                   </span>
+                                  {day.status === 'PENDING_APPROVAL' && (
+                                    <Link
+                                      to={
+                                        day.period_id
+                                          ? `/payroll/periods/${day.period_id}`
+                                          : '/payroll/periods'
+                                      }
+                                      onClick={(e) => e.stopPropagation()}
+                                      title={
+                                        day.period_start_date && day.period_end_date
+                                          ? `Open ${formatPeriodRange(
+                                              day.period_start_date,
+                                              day.period_end_date
+                                            )} in Pay Periods`
+                                          : 'Open this week in Pay Periods'
+                                      }
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 4,
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: 'var(--color-info)',
+                                        textDecoration: 'underline',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      {day.period_start_date && day.period_end_date
+                                        ? formatPeriodRange(
+                                            day.period_start_date,
+                                            day.period_end_date
+                                          )
+                                        : 'Open week'}
+                                      <ExternalLink size={11} />
+                                    </Link>
+                                  )}
                                   {day.needs_recheck && (
                                     <span className="badge badge-warning">Check again</span>
                                   )}
@@ -1011,7 +1059,7 @@ export const BillingPage: React.FC = () => {
                       <strong>{formatMinutesAsHours(activeDay.extra_not_billed_minutes)}</strong>
                     </div>
                     <div>
-                      <span className="pr-muted">Pending Approval: </span>
+                      <span className="pr-muted">Waiting for week approval: </span>
                       <strong>{formatMinutesAsHours(activeDay.pending_approval_minutes)}</strong>
                     </div>
                     <div>
@@ -1023,13 +1071,36 @@ export const BillingPage: React.FC = () => {
                   </div>
                 </div>
 
-                {activeDay.period_status !== 'APPROVED' && activeDay.period_status !== 'LOCKED' ? (
+                {!isPeriodApprovedFrozen(activeDay.period_status) ? (
                   <div className="pr-banner pr-banner--info">
-                    <span>
-                      This payroll week is not approved yet. Hours remain{' '}
-                      <strong>Pending approval</strong> and cannot be billed or reconciled until the
-                      week is Approved.
-                    </span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <span>
+                        This pay week is not approved yet. Finished hours show as{' '}
+                        <strong>Waiting for week approval</strong> and are never billed until the
+                        week is Approved.
+                      </span>
+                      <div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          leftIcon={<ExternalLink size={13} />}
+                          onClick={() =>
+                            navigate(
+                              activeDay.period_id
+                                ? `/payroll/periods/${activeDay.period_id}`
+                                : '/payroll/periods'
+                            )
+                          }
+                        >
+                          {activeDay.period_start_date && activeDay.period_end_date
+                            ? `Open ${formatPeriodRange(
+                                activeDay.period_start_date,
+                                activeDay.period_end_date
+                              )} in Pay Periods`
+                            : 'Open week in Pay Periods'}
+                        </Button>
+                      </div>
+                    </div>
                   </div>
                 ) : (
                   <>

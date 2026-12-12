@@ -129,15 +129,13 @@ Types: time correction (sets the payable start or end for one attendance), bonus
 
 ## 10. Pay period workflow
 
-Statuses: OPEN, IN REVIEW, APPROVED, LOCKED.
+The admin web UI shows three plain stages everywhere (list, detail, filters, history) as a stepper:
 
-1. **OPEN:** periods are created automatically (the next 4 always exist). A nightly job generates the daily pay (section 11) and recalculates the open period.
-2. **IN REVIEW:** the admin presses Calculate. A new run is stored (run number, time, snapshot of the rules). Exceptions appear.
-3. Resolve exceptions, add adjustments and recalculate until clean.
-4. **APPROVED:** the admin approves. The current run is frozen.
-5. **LOCKED:** nothing can change. Unlock needs an admin and a reason. Unlocking starts a new run revision and keeps the old one in the history.
+1. **Week running** (backend `OPEN`): periods are created automatically (the next 4 always exist). Daily pay updates automatically as shifts finish. Main action: **Start check** (calculates the week; asks for confirmation with a warning if the week has not ended yet).
+2. **Check** (backend `IN_REVIEW`): a calculation run is stored (run number, time, snapshot of the rules) and exceptions appear. Resolve problems, resolve open queries if required, and click **Check again** if data changed. Above **Approve week**, a **Before you approve** checklist shows green ticks or red crosses matching the server checks. Main action: **Approve week** (enabled only when all checklist items are green).
+3. **Approved** (backend `APPROVED` or `LOCKED`, shown with a small lock icon): **Approve week** approves and locks the week in one database transaction (`POST /payroll/periods/{id}/approve-and-lock`). Pay amounts are frozen and worked hours appear in Billing automatically with no extra step. No edit buttons are shown; actions are **Export**, **View in Billing**, and **Reopen week** (uses the existing unlock rules: requires an admin and a plain reason, moves the week back to **Check**, moves its Billing hours back to **Waiting for week approval**, starts a new run revision, and keeps the previous approved run in History). Legacy separate `/approve`, `/lock`, and `/unlock` endpoints remain supported.
 
-If attendance or leave changes after approval, the period shows Data changed after approval. The admin decides to unlock or to make an adjustment in the next period.
+If attendance or leave changes after approval, the period shows Data changed after approval. The admin decides to reopen the week or to make an adjustment in the next running week.
 
 ## 11. Daily pay (generated every day)
 
@@ -145,7 +143,7 @@ The system generates a daily pay record for every guard every day, and the weekl
 
 - **When:** a nightly job (default 06:00 Europe/London, set in settings) generates the previous day. A shift belongs to the day it starts, so an overnight shift is generated after it has ended. A shift still running, or without a clock-out yet, is shown as In progress and is generated at the next run.
 - **What:** for each guard and day: regular, overtime, premium, paid leave, unpaid leave and absent lines, with minutes and amount. It uses the same calculation rules as sections 6 to 9: one engine, never two copies.
-- **Status of a day:** PROVISIONAL (it can still change while exceptions are open or data changes), then APPROVED and LOCKED together with its week. A day never changes after its week is locked.
+- **Status of a day:** in the weekly grid, plain day chips show **Live** (clocked in now), **Final (waiting for week approval)** (backend `PROVISIONAL`), **Needs checking** (backend `PENDING_REVIEW`), and **Approved** (backend `APPROVED` / `LOCKED`). A day never changes after its week is approved.
 - **Guard view:** the guard sees each day as it is generated, clearly marked Provisional until the week is approved, then Approved. A day held back by an exception shows Pending review, never a final zero.
 - **Weekly period:** the week is the unit of approval. Its total always equals the sum of its 7 daily records. When the admin presses Calculate, the engine recomputes all 7 days from the source data, and any day that differs from its provisional record is highlighted.
 - **Manual run:** the admin can generate or regenerate any day that is not in a locked week. Every run is saved with its time and who or which job ran it.
@@ -192,7 +190,7 @@ Audit uses the existing audit\_logs table.
 - GET `/payroll/periods/{id}/employees/{userId}` (day by day, with source records)
 - GET and PATCH `/payroll/exceptions`
 - POST `/payroll/adjustments`
-- POST `/payroll/periods/{id}/approve`, `/lock`, `/unlock` (reason required)
+- POST `/payroll/periods/{id}/approve-and-lock` (single transaction), plus legacy `/approve`, `/lock`, `/unlock` (reopen, reason required)
 - GET `/payroll/periods/{id}/export?format=csv|xlsx`
 - GET `/payroll/runs/{id}`
 
@@ -205,12 +203,13 @@ Guard endpoints (own data only): GET /payroll/me/days, GET /payroll/me/periods a
 
 Sidebar menu Payroll with sub items:
 
-1. **Periods:** list of weeks (for example Mon 30 Nov to Sun 6 Dec) with status and totals.
-2. **Period detail:** a weekly grid, Monday to Sunday: one row per guard, one column per day showing that day's pay with a Provisional or Approved chip, and a Weekly total column. A totals row for each day and for the week, an exceptions banner, a queries badge, and Calculate, Approve, Lock buttons. Click a day for its breakdown.
+1. **Periods:** list of weeks (for example Mon 7 Dec to Sun 13 Dec) with the 3-stage filter (**Week running**, **Check**, **Approved** with lock icon), tooltips, "What do these mean?" help link, and totals.
+2. **Period detail:** a 3-stage stepper (**Week running** → **Check** → **Approved**), one main button per stage (**Start check**, **Approve week** with the **Before you approve** checklist, or **Export** / **View in Billing** / **Reopen week**), and a Monday-to-Sunday weekly grid with plain day chips (**Live**, **Final (waiting for week approval)**, **Needs checking**, **Approved**). Click a day for its breakdown.
 3. **Guard breakdown:** day by day with the source attendance, and a Why this amount panel that shows each calculation step.
 4. **Exceptions:** all open items with filters and resolve actions.
 5. **Rates and Rules:** settings, rate cards, overtime rates, leave pay flags.
-6. **Exports and History:** downloads, runs, unlock history.
+6. **Exports and History:** downloads, runs, and stage/reopen history.
+7. **Billing:** shows frozen worked hours automatically as soon as a week is approved; finished days from unapproved weeks show as **Waiting for week approval** with a link to that week in Pay Periods, and reopening a week returns its hours to **Waiting for week approval**.
 
 **Pay Queries** (one more sub item): the queue of guard queries with filters and owner, the reply thread, the day's Why this amount panel beside it, and quick actions to create an adjustment, open the attendance record or resolve. A badge shows open queries on the Dashboard and on each week.
 

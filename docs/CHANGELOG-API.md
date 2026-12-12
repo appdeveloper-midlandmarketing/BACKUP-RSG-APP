@@ -9,6 +9,57 @@ This document tracks all additions, enhancements, deprecations, and breaking cha
 
 ---
 
+## [1.9.0] - 2026-12-10
+
+### Payroll Plugin — Simplified 3-Stage Pay Week Flow, Atomic Approve-and-Lock & Automatic Billing Sync
+
+#### Added / Enhanced
+- **Atomic Approve & Lock (`POST /payroll/periods/{id}/approve-and-lock`, Admin only)**:
+  - Performs all approval readiness checks and freezes the pay week (`status = 'LOCKED'`, setting `approved_by/at`, `locked_by/at`, freezing `payroll_daily_pay`, and recording `APPROVED_AND_LOCKED` in `payroll_period_history`) inside **one database transaction** with `request_id` idempotency and `PAYROLL_PERIOD_APPROVED_AND_LOCKED` audit logging.
+  - Emits `period_updated` on the SSE stream so Billing and Pay Periods refresh automatically.
+  - Legacy endpoints `POST /payroll/periods/{id}/approve`, `POST /payroll/periods/{id}/lock`, and `POST /payroll/periods/{id}/unlock` remain fully supported and unchanged.
+- **Server-Evaluated Approval Checklist (`GET /payroll/periods/{id}/summary`, Admin only)**:
+  - Added `approval_checklist` (`can_approve`, `has_current_run`, `blocking_exceptions_count`, `open_queries_count`, `block_approval_with_open_queries`, `data_changed_since_last_check`, `reasons`) computed from the exact same `evaluatePeriodApprovalReadiness` check used by `/approve` and `/approve-and-lock`, guaranteeing UI checklist items and API `409 APPROVAL_REFUSED` reasons always match.
+- **Billing Week Metadata & Automatic Sync (`GET /payroll/billing/summary`, Admin only)**:
+  - Added additive `period_start_date` and `period_end_date` fields to each daily billing row alongside `period_id`, allowing Billing to link unapproved days (`PENDING_APPROVAL` / "Waiting for week approval") directly to their week in Pay Periods.
+  - Approved/locked weeks appear in Billing immediately using the exact frozen worked hours of `period.current_run_id`; reopening a week via `/unlock` immediately moves its hours back to `PENDING_APPROVAL`.
+
+## [1.8.0] - 2026-12-10
+
+### Payroll Plugin — Engine-Backed Live Earnings, Daily Pay Schedule, Update Mode & 1-Minute Shift-Close Watcher
+
+#### Added / Enhanced
+- **Live Pay Update Mode Setting (`GET/PUT /payroll/settings`)**:
+  - Added `live_update_mode` (`"HOURLY"` default | `"EVERY_MINUTE"`) to Payroll settings (persisted in `payroll_settings` and configurable in Settings -> Daily Pay card).
+  - In `HOURLY` mode, live earned amounts step up once per completed hour on duty and return `next_update_at` / `next_update_local_time`; in `EVERY_MINUTE` mode, live earned amounts grow minute by minute.
+  - Emits `settings_updated` on the SSE stream and invalidates live caches immediately.
+- **Engine-Backed Live Payroll (`GET /payroll/live`, Admin only)**:
+  - Rebuilt live calculation to run the existing `calculatePayroll` engine with a temporary clock-out at the effective "as of" time (zero rule duplication). Live amounts are computed on the fly, never saved, and never part of a run, approval, export, or billing.
+  - Added optional `client_id` / `branch_id` filters (aliases `clientId`, `client`, `branchId`, `branch`) and 15-second in-memory response caching (`cached`, `cache_ttl_seconds`), automatically invalidated on rate, settings, or attendance changes.
+  - Enriched response with `update_mode`, `total_earned_today_pence` (final days + live), `guards_earning_now_count`, and per-guard `rows` containing `guard`, `client`, `branch`, `shift`, `clock_in_at`, `time_on_duty_seconds`, `current_rate_pence`, `current_rate_kind` (`normal`, `overtime`, `night`, `weekend`, `bank_holiday`, `none`), `earned_so_far_pence`, `next_update_at`, `next_update_local_time`, `state` (`EARNING` | `WAITING_FOR_CLOCK_OUT`), `lines`, and `explanation`.
+- **Daily Pay Overview (`GET /payroll/daily?date=`, Admin only)**:
+  - Preserves persisted `records` and adds `rows` + `summary` covering every guard with a shift, attendance, approved leave, or daily pay record on the requested date, with statuses `LIVE`, `FINAL` (with `is_provisional` & `daily_pay_status`), `PENDING_REVIEW`, `NOT_STARTED`, `ON_LEAVE`, and `ABSENT`, plus optional `client_id`, `branch_id`, and `status` filters.
+- **1-Minute Shift-Close Watcher & Correction Regeneration**:
+  - Added `tickClosedAttendanceWatcher` running every minute in `payroll.cron.ts` alongside the `onAttendanceCompleted` hook and nightly safety-net cron. Idempotently generates final daily pay within one minute of clock-out, prevents duplicates, and regenerates automatically if a clock-out is corrected later (for non-approved/non-locked weeks).
+- **Rate Card Effective Time & Guard Rate Exposure**:
+  - Added optional `effective_from_time` (`HH:mm`) on `POST /payroll/rates` and `POST /payroll/branch-rates`. Saving a rate card invalidates live caches and refreshes provisional daily pay in open weeks from `effective_from` onwards.
+  - `GET /payroll/me/live` now uses the exact same engine-backed calculation as `GET /payroll/live` so admin and mobile always agree, and both `GET /payroll/me/live` and `GET /payroll/me/days` return the guard's resolved `current_rate` (hourly and overtime rates).
+
+## [1.7.0] - 2026-12-10
+
+### Payroll Plugin — Live Salary Tracking, Auto Daily Payroll Generation & Real-Time Sync
+
+#### Added
+- **Admin Live Payroll & Real-Time SSE Endpoints (Admin only — `403` for managers and guards)**:
+  - `GET /payroll/live` — Returns all currently checked-in guards with live elapsed time, net worked seconds, hourly rate, and live earned gross salary in integer pence (`active_shifts`), today's completed daily payroll records (`today_completed`), recently assigned hourly rate cards (`recent_rates`), and real-time KPI `summary`.
+  - `GET /payroll/events/stream` — Authenticated Server-Sent Events (SSE) stream broadcasting `rate_updated`, `attendance_changed`, `daily_pay_generated`, and `period_updated` events in real time to the Admin Dashboard.
+- **Guard Self-Service Live Payroll & Real-Time SSE Endpoints (Strictly scoped to logged-in guard)**:
+  - `GET /payroll/me/live` — Returns the guard's current assigned hourly rate (`current_rate`), live active shift salary calculation (`active_shift`), and today's completed daily payroll (`today_completed`).
+  - `GET /payroll/me/events/stream` — Authenticated SSE stream filtered exclusively to events affecting the logged-in guard (`evt.user_id === req.user.id`), synchronising rate assignments, shift check-ins/breaks, and completed daily payroll in real time with the mobile app.
+- **Automatic Daily Payroll Generation on Shift Completion**:
+  - Core attendance lifecycle events (`checkOut`, `forceCheckout`, `auto_checkout` cron, and completed manual entries) now notify enabled plugins via the plugin registry (`onAttendanceCompleted` / `onAttendanceChanged`).
+  - The Payroll plugin automatically runs `generateDailyPayForDate` for that employee and work date with an idempotent `request_id` (`checkout-daily-<attendanceId>`), persists `payroll_daily_pay` immediately, and broadcasts `daily_pay_generated` to both Admin Dashboard and Mobile SSE streams.
+
 ## [1.6.2] - 2026-12-10
 
 ### Employee APIs — Removed Pay Rate, Weekly Working Hours & Break Time Fields

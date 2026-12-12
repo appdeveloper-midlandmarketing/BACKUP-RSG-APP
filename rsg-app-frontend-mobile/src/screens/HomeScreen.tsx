@@ -42,7 +42,7 @@ import {
   LivenessCameraModal,
   uploadCheckInPhoto,
 } from '../plugins/livenessCheckIn';
-import { getPluginHomeWidgets } from '../plugins';
+import { getPluginHomeWidgets, notifyMobileAttendanceEvent } from '../plugins';
 import { WelfareCountdownBadge, welfareCheckPlugin } from '../plugins/welfare-check';
 
 const toIsoDate = (d: Date): string => {
@@ -156,6 +156,20 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     return nowMinutes < startMinutes;
   }, [activeShift, nowMinutes, user?.restrict_early_start]);
 
+  const isAfterShiftEnd = useMemo(() => {
+    if (!activeShift?.end_time) return false;
+    const [sh, sm] = (activeShift.start_time || '00:00').split(':').map(Number);
+    const [eh, em] = activeShift.end_time.split(':').map(Number);
+    if (Number.isNaN(eh) || Number.isNaN(em)) return false;
+    const startMinutes = Number.isNaN(sh) || Number.isNaN(sm) ? 0 : sh * 60 + sm;
+    const endMinutes = eh * 60 + em;
+    const isOvernight = endMinutes < startMinutes;
+    if (isOvernight) {
+      return nowMinutes >= endMinutes && nowMinutes < startMinutes;
+    }
+    return nowMinutes >= endMinutes;
+  }, [activeShift, nowMinutes]);
+
   const lastAutoRefreshMinuteRef = useRef<number>(-1);
   useEffect(() => {
     if (!isClockedIn || !activeShift?.end_time || !user?.auto_checkout || activeShift.overtime_enabled) {
@@ -240,11 +254,16 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         }
 
         if (
+          typeof activeAtt.daily_break_seconds === 'number' ||
           typeof activeAtt.break_seconds === 'number' ||
           typeof activeAtt.is_on_break === 'boolean'
         ) {
           const dbAccumulated =
-            typeof activeAtt.break_seconds === 'number' ? activeAtt.break_seconds : 0;
+            typeof activeAtt.daily_break_seconds === 'number'
+              ? activeAtt.daily_break_seconds
+              : typeof activeAtt.break_seconds === 'number'
+                ? activeAtt.break_seconds
+                : 0;
           const dbIsOnBreak = Boolean(activeAtt.is_on_break);
           const dbStartMs =
             dbIsOnBreak && activeAtt.break_started_at
@@ -272,7 +291,6 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         setBreakStartMs(null);
         setCurrentBreakSeconds(0);
         await authStorage.clearDutyStartTime();
-        await authStorage.clearBreakState();
       }
 
       const [rota, history] = await Promise.all([
@@ -282,6 +300,43 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
       setRotaList(rota);
       setAttendanceHistory(history);
+
+      if (!activeAtt || (activeAtt.status !== 'checked_in' && activeAtt.status !== 'in_progress')) {
+        const todayHistory = history.filter((rec) => {
+          const raw = rec.check_in_at || rec.device_time || rec.created_at || rec.date;
+          return raw ? String(raw).slice(0, 10) === todayStr : false;
+        });
+        const historyDailyBreak = (() => {
+          let maxDaily: number | null = null;
+          let sumPerRecord = 0;
+          for (const rec of todayHistory) {
+            if (typeof rec.daily_break_seconds === 'number') {
+              maxDaily = maxDaily === null ? rec.daily_break_seconds : Math.max(maxDaily, rec.daily_break_seconds);
+            }
+            sumPerRecord +=
+              typeof rec.break_seconds === 'number'
+                ? rec.break_seconds
+                : (rec.break_minutes ?? 0) * 60;
+          }
+          return maxDaily !== null ? Math.max(maxDaily, sumPerRecord) : sumPerRecord;
+        })();
+        if (todayHistory.length > 0) {
+          setAccumulatedBreakSeconds(historyDailyBreak);
+          await authStorage.setBreakState({
+            date: todayStr,
+            accumulatedSeconds: historyDailyBreak,
+            startMs: null,
+          });
+        } else {
+          const stored = await authStorage.getBreakState();
+          if (stored && stored.date === todayStr) {
+            setAccumulatedBreakSeconds(stored.accumulatedSeconds);
+          } else {
+            setAccumulatedBreakSeconds(0);
+            await authStorage.clearBreakState();
+          }
+        }
+      }
 
       if (rota && rota.length > 0) {
         const todayDow = new Date().getDay();
@@ -600,8 +655,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
       const serverAccumulated =
         'data' in result
-          ? result.data?.break_seconds
-          : (result as AttendanceRecord)?.break_seconds;
+          ? (result.data?.daily_break_seconds ?? result.data?.break_seconds)
+          : ((result as AttendanceRecord)?.daily_break_seconds ??
+              (result as AttendanceRecord)?.break_seconds);
       const nextAccumulated =
         typeof serverAccumulated === 'number'
           ? serverAccumulated
@@ -616,6 +672,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         accumulatedSeconds: nextAccumulated,
         startMs: nowMs,
       });
+      notifyMobileAttendanceEvent();
     } catch (err: any) {
       Alert.alert('Break Error', err?.message || 'Unable to start break.');
     } finally {
@@ -641,8 +698,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
       const serverBreakSeconds =
         'data' in result
-          ? result.data?.break_seconds
-          : (result as AttendanceRecord)?.break_seconds;
+          ? (result.data?.daily_break_seconds ?? result.data?.break_seconds)
+          : ((result as AttendanceRecord)?.daily_break_seconds ??
+              (result as AttendanceRecord)?.break_seconds);
       const elapsed =
         breakStartMs !== null
           ? Math.max(0, Math.floor((nowMs - breakStartMs) / 1000))
@@ -661,6 +719,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         accumulatedSeconds: nextAccumulated,
         startMs: null,
       });
+      notifyMobileAttendanceEvent();
     } catch (err: any) {
       Alert.alert('Break Error', err?.message || 'Unable to stop break.');
     } finally {
@@ -723,12 +782,30 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         request_id: requestId,
       });
 
+      const activeBreakElapsed =
+        isOnBreak && breakStartMs !== null
+          ? Math.max(0, Math.floor((Date.now() - breakStartMs) / 1000))
+          : currentBreakSeconds;
+      const serverDailyBreak =
+        'data' in result
+          ? (result.data?.daily_break_seconds ?? result.data?.break_seconds)
+          : ((result as AttendanceRecord)?.daily_break_seconds ??
+              (result as AttendanceRecord)?.break_seconds);
+      const nextDailyBreakSeconds =
+        typeof serverDailyBreak === 'number'
+          ? serverDailyBreak
+          : accumulatedBreakSeconds + (isOnBreak ? activeBreakElapsed : 0);
+
       await authStorage.clearDutyStartTime();
-      await authStorage.clearBreakState();
+      await authStorage.setBreakState({
+        date: todayStr,
+        accumulatedSeconds: nextDailyBreakSeconds,
+        startMs: null,
+      });
       setCurrentBreakSeconds(0);
       setBreakStartMs(null);
       setIsOnBreak(false);
-      setAccumulatedBreakSeconds(0);
+      setAccumulatedBreakSeconds(nextDailyBreakSeconds);
       setIsClockedIn(false);
       setCurrentAttendance(null);
       setElapsedSeconds(0);
@@ -765,6 +842,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       }
 
       await loadShiftData();
+      notifyMobileAttendanceEvent();
     } catch (err: any) {
       setSwipeResetCounter((c) => c + 1);
       Alert.alert(
@@ -849,6 +927,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       setIsAttendancePending(false);
       Alert.alert('Shift Started', `Clocked into ${targetShift?.name || 'shift'} successfully.`);
       loadShiftData();
+      notifyMobileAttendanceEvent();
     }
   };
 
@@ -909,6 +988,14 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       Alert.alert(
         'Early Check-In Restricted',
         `You cannot check in before your shift starts at ${targetShift?.start_time}.`
+      );
+      return;
+    }
+
+    if (!isClockedIn && isAfterShiftEnd) {
+      Alert.alert(
+        'Shift Ended',
+        `Your shift ended at ${targetShift?.end_time}. Check-in is closed.`
       );
       return;
     }
@@ -1056,12 +1143,30 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     currentAttendance?.check_in_at;
 
   // Compute attendance metrics for selected date & current month
-  const selectedDayAttendance = useMemo(() => {
-    return attendanceHistory.find((rec) => {
+  const selectedDayRecords = useMemo(() => {
+    return attendanceHistory.filter((rec) => {
       const raw = rec.check_in_at || rec.device_time || rec.created_at || rec.date;
       return raw ? String(raw).slice(0, 10) === selectedDate : false;
     });
   }, [attendanceHistory, selectedDate]);
+
+  const selectedDayAttendance = selectedDayRecords[0];
+
+  const selectedDayTotalBreakSeconds = useMemo(() => {
+    if (selectedDayRecords.length === 0) return null;
+    let maxDaily: number | null = null;
+    let sumPerRecord = 0;
+    for (const rec of selectedDayRecords) {
+      if (typeof rec.daily_break_seconds === 'number') {
+        maxDaily = maxDaily === null ? rec.daily_break_seconds : Math.max(maxDaily, rec.daily_break_seconds);
+      }
+      sumPerRecord +=
+        typeof rec.break_seconds === 'number'
+          ? rec.break_seconds
+          : (rec.break_minutes ?? 0) * 60;
+    }
+    return maxDaily !== null ? Math.max(maxDaily, sumPerRecord) : sumPerRecord;
+  }, [selectedDayRecords]);
 
   const monthPrefix = todayStr.slice(0, 7);
   const totalWorkingDaysThisMonth = useMemo(() => {
@@ -1116,11 +1221,10 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
   const totalBreakSeconds = isClockedIn
     ? accumulatedBreakSeconds + (isOnBreak ? currentBreakSeconds : 0)
-    : (selectedDayAttendance?.break_seconds ?? accumulatedBreakSeconds);
+    : (selectedDayTotalBreakSeconds ?? accumulatedBreakSeconds);
   const pastBreakSeconds =
-    selectedDayAttendance?.break_seconds ??
-    (selectedDayAttendance?.break_minutes ??
-      selectedDayAttendance?.lunch_deduction ??
+    selectedDayTotalBreakSeconds ??
+    (selectedDayAttendance?.lunch_deduction ??
       activeShift?.lunch_deduction_minutes ??
       0) *
       60;
@@ -1723,12 +1827,17 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                           ? 'No Shift Assigned'
                           : isBeforeShiftStart
                             ? `Enable at ${activeShift.start_time}`
-                            : 'Swipe to Check In'
+                            : isAfterShiftEnd
+                              ? 'Shift Ended'
+                              : 'Swipe to Check In'
                   }
                   loadingTitle={isClockedIn ? 'Clocking Out...' : 'Checking In...'}
                   onSwipeSuccess={handleClockToggle}
                   variant={isClockedIn ? 'danger' : 'primary'}
-                  disabled={(!isViewingToday || !activeShift || isBeforeShiftStart) && !isClockedIn}
+                  disabled={
+                    (!isViewingToday || !activeShift || isBeforeShiftStart || isAfterShiftEnd) &&
+                    !isClockedIn
+                  }
                   isLoading={isActionLoading}
                   resetKey={`${isClockedIn ? 'clocked-in' : 'clocked-out'}-${swipeResetCounter}-${selectedDate}`}
                   onSwipeStart={() => setIsSwiping(true)}
@@ -1743,7 +1852,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                         ? 'You have no shift scheduled today'
                         : isBeforeShiftStart
                           ? `Early check-in is restricted. Check-in opens at ${activeShift.start_time}`
-                          : 'Swipe right to punch in at current GPS coordinates'}
+                          : isAfterShiftEnd
+                            ? `Shift ended at ${activeShift.end_time}. Check-in is closed.`
+                            : 'Swipe right to punch in '}
                 </Text>
               </View>
               {/* Animated Active Shift & GPS Geofence Status Card */}

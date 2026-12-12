@@ -290,7 +290,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
     <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
       <Header
         title="Attendance Calendar"
-        subtitle="Rota & Daily Attendance Log"
+        subtitle="Daily Attendance Log"
         onPressQueue={() => navigation.navigate('More')}
         onPressProfile={() => navigation.navigate('More')}
       />
@@ -300,7 +300,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
         <View style={{ flex: 1, marginRight: 8 }}>
           <Text style={styles.sectionTitle} numberOfLines={1}>
             {selectedDate === todayStr
-              ? 'Schedule & Log'
+              ? 'Calender'
               : selectedDateObj.toLocaleDateString(undefined, {
                   weekday: 'short',
                   month: 'short',
@@ -825,7 +825,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
               />
               <Text style={styles.emptyTitle}>No overtime shifts assigned yet</Text>
               <Text style={styles.emptySubtitle}>
-                Accepted overtime cover requests will appear here and on your Calendar below your regular shift.
+                Accepted overtime cover requests will appear here.
               </Text>
             </Card>
           ) : (

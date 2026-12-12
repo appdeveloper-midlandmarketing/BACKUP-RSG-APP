@@ -547,6 +547,7 @@ export const api = {
     start_date?: string;
     end_date?: string;
     status?: string;
+    group_by_day?: boolean;
   }) => {
     const q = new URLSearchParams();
     if (params?.page) q.set('page', String(params.page));
@@ -556,6 +557,7 @@ export const api = {
     if (params?.start_date) q.set('start_date', params.start_date);
     if (params?.end_date) q.set('end_date', params.end_date);
     if (params?.status) q.set('status', params.status);
+    if (params?.group_by_day) q.set('group_by_day', 'true');
     return apiFetch<any>(`/attendance?${q}`);
   },
   getActiveAttendance: (branchId?: string) => {

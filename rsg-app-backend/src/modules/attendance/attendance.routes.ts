@@ -438,6 +438,11 @@ router.get('/current', getCurrentAttendanceHandler);
  *         name: status
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: group_by_day
+ *         schema:
+ *           type: boolean
+ *         description: When true, aggregates multiple check-ins/outs per employee per UTC day into a single daily record
  *     responses:
  *       200:
  *         description: Paginated attendance records

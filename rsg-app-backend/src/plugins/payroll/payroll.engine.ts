@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import type {
   BranchRateOverride,
   EmployeeRateCard,
+  LiveGuardState,
+  LiveRateKind,
   PayrollExceptionType,
   PayrollSettings,
   RateType,
@@ -272,20 +274,34 @@ export function computePayrollInputHash(input: PayrollEngineInput): string {
 // ──────────────────────────────────────────────────────────────────────────────
 
 function isRateEffective(
-  row: { effective_from: string; effective_to: string | null },
-  workDate: string
+  row: { effective_from: string; effective_from_time?: string | null; effective_to: string | null },
+  workDate: string,
+  asOfLocalTime?: string | null
 ): boolean {
   if (row.effective_from > workDate) return false;
   if (row.effective_to && row.effective_to < workDate) return false;
+  if (
+    row.effective_from === workDate &&
+    row.effective_from_time &&
+    asOfLocalTime &&
+    row.effective_from_time > asOfLocalTime
+  ) {
+    return false;
+  }
   return true;
 }
 
-function sortRatesNewestFirst<T extends { effective_from: string; created_at: string; id: string }>(
-  rows: T[]
-): T[] {
+function sortRatesNewestFirst<
+  T extends { effective_from: string; effective_from_time?: string | null; created_at: string; id: string }
+>(rows: T[]): T[] {
   return [...rows].sort((a, b) => {
     if (a.effective_from !== b.effective_from) {
       return b.effective_from.localeCompare(a.effective_from);
+    }
+    const aTime = a.effective_from_time || '00:00';
+    const bTime = b.effective_from_time || '00:00';
+    if (aTime !== bTime) {
+      return bTime.localeCompare(aTime);
     }
     if (a.created_at !== b.created_at) {
       return b.created_at.localeCompare(a.created_at);
@@ -298,21 +314,25 @@ export function resolveRatesPure(params: {
   userId: string;
   branchId: string | null;
   workDate: string;
+  asOfLocalTime?: string | null;
   settings: PayrollSettings;
   employeeRates: EmployeeRateCard[];
   branchRates: BranchRateOverride[];
 }): ResolvedRatesForDate {
-  const { userId, branchId, workDate, settings, employeeRates, branchRates } = params;
+  const { userId, branchId, workDate, asOfLocalTime, settings, employeeRates, branchRates } = params;
 
   const empRate =
     sortRatesNewestFirst(
-      employeeRates.filter((r) => r.user_id === userId && isRateEffective(r, workDate))
+      employeeRates.filter((r) => r.user_id === userId && isRateEffective(r, workDate, asOfLocalTime))
     )[0] || null;
 
   const empBranchRates = branchId
     ? sortRatesNewestFirst(
         branchRates.filter(
-          (r) => r.branch_id === branchId && r.user_id === userId && isRateEffective(r, workDate)
+          (r) =>
+            r.branch_id === branchId &&
+            r.user_id === userId &&
+            isRateEffective(r, workDate, asOfLocalTime)
         )
       )
     : [];
@@ -320,7 +340,10 @@ export function resolveRatesPure(params: {
   const branchDefaultRates = branchId
     ? sortRatesNewestFirst(
         branchRates.filter(
-          (r) => r.branch_id === branchId && r.user_id === null && isRateEffective(r, workDate)
+          (r) =>
+            r.branch_id === branchId &&
+            r.user_id === null &&
+            isRateEffective(r, workDate, asOfLocalTime)
         )
       )
     : [];
@@ -425,6 +448,7 @@ function evaluateIntervalMinutes(params: {
   hourlyRatePence: number;
   branchTimezone: string;
   settings: PayrollSettings;
+  timedRateResolver?: (localTime: string) => { hourlyRatePence: number; baseRatePence: number } | null;
 }): MinuteBucket[] {
   const {
     startMs,
@@ -436,13 +460,24 @@ function evaluateIntervalMinutes(params: {
     hourlyRatePence,
     branchTimezone,
     settings,
+    timedRateResolver,
   } = params;
 
   if (endMs <= startMs) return [];
 
-  const nightRatePence = resolvePremiumRatePence(settings.night_premium, hourlyRatePence);
-  const weekendRatePence = resolvePremiumRatePence(settings.weekend_premium, hourlyRatePence);
-  const bhRatePence = resolvePremiumRatePence(settings.bank_holiday_premium, hourlyRatePence);
+  const hasAnyPremium =
+    settings.night_premium.enabled ||
+    settings.weekend_premium.enabled ||
+    settings.bank_holiday_premium.enabled;
+  const staticNightRatePence = timedRateResolver
+    ? null
+    : resolvePremiumRatePence(settings.night_premium, hourlyRatePence);
+  const staticWeekendRatePence = timedRateResolver
+    ? null
+    : resolvePremiumRatePence(settings.weekend_premium, hourlyRatePence);
+  const staticBhRatePence = timedRateResolver
+    ? null
+    : resolvePremiumRatePence(settings.bank_holiday_premium, hourlyRatePence);
   const weekendDaySet = new Set(settings.weekend_premium.days);
   const bhDateSet = new Set(settings.bank_holiday_premium.dates);
 
@@ -458,18 +493,37 @@ function evaluateIntervalMinutes(params: {
       continue;
     }
 
+    const needLocal = hasAnyPremium || Boolean(timedRateResolver);
+    const local = needLocal ? getLocalPartsInTimezone(new Date(t), branchTimezone) : null;
+
+    let minuteHourly = hourlyRatePence;
     let winningRate = baseRatePence;
+    if (timedRateResolver && local) {
+      const resolved = timedRateResolver(local.time);
+      if (resolved) {
+        minuteHourly = resolved.hourlyRatePence;
+        winningRate = resolved.baseRatePence;
+      }
+    }
+
     let winningType: 'REGULAR' | 'OVERTIME' | 'PREMIUM' = baseCategory;
     let winningPremium: 'night' | 'weekend' | 'bank_holiday' | null = null;
 
+    const nightRatePence = timedRateResolver
+      ? resolvePremiumRatePence(settings.night_premium, minuteHourly)
+      : staticNightRatePence;
+    const weekendRatePence = timedRateResolver
+      ? resolvePremiumRatePence(settings.weekend_premium, minuteHourly)
+      : staticWeekendRatePence;
+    const bhRatePence = timedRateResolver
+      ? resolvePremiumRatePence(settings.bank_holiday_premium, minuteHourly)
+      : staticBhRatePence;
+
     // Only check local timezone properties if at least one premium is enabled
     if (
-      nightRatePence !== null ||
-      weekendRatePence !== null ||
-      bhRatePence !== null
+      local &&
+      (nightRatePence !== null || weekendRatePence !== null || bhRatePence !== null)
     ) {
-      const local = getLocalPartsInTimezone(new Date(t), branchTimezone);
-
       if (
         nightRatePence !== null &&
         isMinuteInNightWindow(
@@ -526,11 +580,161 @@ function evaluateIntervalMinutes(params: {
   );
 }
 
+/**
+ * Pure single-instant rate & live state evaluator that reuses the exact same
+ * shift window, overtime limit, and non-stacking premium rules as `calculatePayroll`.
+ */
+export function evaluateRateAtInstant(params: {
+  instantMs: number;
+  checkInMs: number;
+  workDate: string;
+  shift: EngineShiftInput | null;
+  branchTimezone: string;
+  userId: string;
+  branchId: string | null;
+  settings: PayrollSettings;
+  employeeRates: EmployeeRateCard[];
+  branchRates: BranchRateOverride[];
+}): {
+  rate_pence: number | null;
+  rate_kind: LiveRateKind;
+  hourly_rate_pence: number | null;
+  hourly_rate_source: ResolvedRatesForDate['hourly_rate_source'];
+  overtime_rate_pence: number | null;
+  overtime_type: RateType | null;
+  overtime_multiplier: number | null;
+  missing_rate: boolean;
+  state: LiveGuardState;
+  scheduled_start_ms: number | null;
+  scheduled_end_ms: number | null;
+  max_payable_end_ms: number | null;
+} {
+  const {
+    instantMs,
+    checkInMs,
+    workDate,
+    shift,
+    branchTimezone,
+    userId,
+    branchId,
+    settings,
+    employeeRates,
+    branchRates,
+  } = params;
+
+  const tz = resolveTimezone(branchTimezone || settings.timezone);
+  const localNow = getLocalPartsInTimezone(new Date(instantMs), tz);
+  const rates = resolveRatesPure({
+    userId,
+    branchId,
+    workDate,
+    asOfLocalTime: localNow.date === workDate ? localNow.time : null,
+    settings,
+    employeeRates,
+    branchRates,
+  });
+
+  let scheduledStartMs: number | null = null;
+  let scheduledEndMs: number | null = null;
+  let maxPayableEndMs: number | null = null;
+
+  if (shift) {
+    const sched = computeShiftWindowInTimezone(workDate, shift.start_time, shift.end_time, tz);
+    scheduledStartMs = sched.startUtc.getTime();
+    scheduledEndMs = sched.endUtc.getTime();
+    maxPayableEndMs = shift.overtime_enabled
+      ? scheduledEndMs + Math.max(0, shift.overtime_limit_hours) * 3600 * 1000
+      : scheduledEndMs;
+  } else {
+    // Unscheduled shift safety cap: 24h without clock-out transitions to WAITING_FOR_CLOCK_OUT
+    maxPayableEndMs = checkInMs + 24 * 3600 * 1000;
+  }
+
+  const isWaitingForClockOut = maxPayableEndMs !== null && instantMs >= maxPayableEndMs;
+  const state: LiveGuardState = isWaitingForClockOut ? 'WAITING_FOR_CLOCK_OUT' : 'EARNING';
+
+  if (rates.missing_rate || rates.hourly_rate_pence === null) {
+    return {
+      rate_pence: null,
+      rate_kind: 'none',
+      hourly_rate_pence: null,
+      hourly_rate_source: rates.hourly_rate_source,
+      overtime_rate_pence: rates.overtime_rate_pence,
+      overtime_type: rates.overtime_type,
+      overtime_multiplier: rates.overtime_multiplier,
+      missing_rate: true,
+      state,
+      scheduled_start_ms: scheduledStartMs,
+      scheduled_end_ms: scheduledEndMs,
+      max_payable_end_ms: maxPayableEndMs,
+    };
+  }
+
+  // Evaluate the minute containing `instantMs` (or the last payable minute if waiting for clock-out)
+  const evalInstantMs =
+    isWaitingForClockOut && maxPayableEndMs !== null
+      ? Math.max(checkInMs, maxPayableEndMs - 60000)
+      : instantMs;
+  const minuteStartMs = Math.floor(evalInstantMs / 60000) * 60000;
+
+  const isInOvertimeWindow =
+    Boolean(shift) &&
+    Boolean(shift?.overtime_enabled) &&
+    (shift?.overtime_limit_hours ?? 0) > 0 &&
+    scheduledEndMs !== null &&
+    evalInstantMs >= scheduledEndMs;
+
+  const baseCategory: 'REGULAR' | 'OVERTIME' = isInOvertimeWindow ? 'OVERTIME' : 'REGULAR';
+  const baseRatePence =
+    isInOvertimeWindow && rates.overtime_rate_pence !== null
+      ? rates.overtime_rate_pence
+      : rates.hourly_rate_pence;
+
+  const buckets = evaluateIntervalMinutes({
+    startMs: minuteStartMs,
+    endMs: minuteStartMs + 60000,
+    baseCategory,
+    baseRatePence,
+    hourlyRatePence: rates.hourly_rate_pence,
+    branchTimezone: tz,
+    settings,
+  });
+
+  const bucket = buckets[0];
+  let rateKind: LiveRateKind = isInOvertimeWindow ? 'overtime' : 'normal';
+  let ratePence = baseRatePence;
+  if (bucket) {
+    ratePence = bucket.rate_pence;
+    if (bucket.line_type === 'PREMIUM' && bucket.premium_kind) {
+      rateKind = bucket.premium_kind;
+    } else if (bucket.line_type === 'OVERTIME') {
+      rateKind = 'overtime';
+    } else {
+      rateKind = 'normal';
+    }
+  }
+
+  return {
+    rate_pence: ratePence,
+    rate_kind: rateKind,
+    hourly_rate_pence: rates.hourly_rate_pence,
+    hourly_rate_source: rates.hourly_rate_source,
+    overtime_rate_pence: rates.overtime_rate_pence,
+    overtime_type: rates.overtime_type,
+    overtime_multiplier: rates.overtime_multiplier,
+    missing_rate: false,
+    state,
+    scheduled_start_ms: scheduledStartMs,
+    scheduled_end_ms: scheduledEndMs,
+    max_payable_end_ms: maxPayableEndMs,
+  };
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // ATTENDANCE WORK-DATE ASSIGNMENT & OVERLAP DETECTION
 // ──────────────────────────────────────────────────────────────────────────────
 
-function resolveAttendanceWorkDate(
+export function resolveAttendanceWorkDate(
   att: EngineAttendanceInput,
   shift: EngineShiftInput | null,
   branchTimezone: string,
@@ -563,7 +767,7 @@ function resolveAttendanceWorkDate(
   return local.date;
 }
 
-function isDateInAssignment(a: EngineShiftAssignmentInput, dateStr: string): boolean {
+export function isDateInAssignment(a: EngineShiftAssignmentInput, dateStr: string): boolean {
   if (dateStr < a.start_date) return false;
   if (a.end_date && dateStr > a.end_date) return false;
   if (a.excluded_dates.includes(dateStr)) return false;
@@ -775,10 +979,26 @@ export function calculatePayroll(input: PayrollEngineInput): PayrollEngineOutput
         }
 
         // Resolve rates for workDate (Section 5)
+        const checkInLocal = getLocalPartsInTimezone(new Date(att.check_in_at!), branchTz);
+        const hasTimedRatesOnDate =
+          input.employee_rates.some(
+            (r) => r.user_id === emp.id && r.effective_from === workDate && Boolean(r.effective_from_time)
+          ) ||
+          (branchId !== null &&
+            input.branch_rates.some(
+              (r) =>
+                r.branch_id === branchId &&
+                (r.user_id === emp.id || r.user_id === null) &&
+                r.effective_from === workDate &&
+                Boolean(r.effective_from_time)
+            ));
+
         const rates = resolveRatesPure({
           userId: emp.id,
           branchId,
           workDate,
+          asOfLocalTime:
+            hasTimedRatesOnDate && checkInLocal.date === workDate ? checkInLocal.time : null,
           settings: input.settings,
           employeeRates: input.employee_rates,
           branchRates: input.branch_rates,
@@ -874,6 +1094,24 @@ export function calculatePayroll(input: PayrollEngineInput): PayrollEngineOutput
             hourlyRatePence,
             branchTimezone: branchTz,
             settings: input.settings,
+            timedRateResolver: hasTimedRatesOnDate
+              ? (localTime) => {
+                  const r = resolveRatesPure({
+                    userId: emp.id,
+                    branchId,
+                    workDate,
+                    asOfLocalTime: localTime,
+                    settings: input.settings,
+                    employeeRates: input.employee_rates,
+                    branchRates: input.branch_rates,
+                  });
+                  if (r.hourly_rate_pence === null) return null;
+                  return {
+                    hourlyRatePence: r.hourly_rate_pence,
+                    baseRatePence: r.hourly_rate_pence,
+                  };
+                }
+              : undefined,
           });
 
           for (const b of regBuckets) {
@@ -935,6 +1173,24 @@ export function calculatePayroll(input: PayrollEngineInput): PayrollEngineOutput
                 hourlyRatePence,
                 branchTimezone: branchTz,
                 settings: input.settings,
+                timedRateResolver: hasTimedRatesOnDate
+                  ? (localTime) => {
+                      const r = resolveRatesPure({
+                        userId: emp.id,
+                        branchId,
+                        workDate,
+                        asOfLocalTime: localTime,
+                        settings: input.settings,
+                        employeeRates: input.employee_rates,
+                        branchRates: input.branch_rates,
+                      });
+                      if (r.hourly_rate_pence === null) return null;
+                      return {
+                        hourlyRatePence: r.hourly_rate_pence,
+                        baseRatePence: r.overtime_rate_pence ?? r.hourly_rate_pence,
+                      };
+                    }
+                  : undefined,
               });
 
               for (const b of otBuckets) {

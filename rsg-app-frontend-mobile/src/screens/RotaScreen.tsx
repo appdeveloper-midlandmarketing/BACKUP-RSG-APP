@@ -138,7 +138,7 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           </View>
 
           <View style={styles.metaCell}>
-            <Text style={styles.metaCellLabel}>Lunch Deduction</Text>
+            <Text style={styles.metaCellLabel}>Break Time</Text>
             <Text style={styles.metaCellValue}>
               {shift.lunch_deduction_minutes} mins
             </Text>
@@ -154,7 +154,7 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
       <Header
         title="Shifts"
-        subtitle="Operational Shift Schedule"
+        subtitle=" Scheduled Shifts"
         onPressQueue={() => navigation.navigate('More')}
         onPressProfile={() => navigation.navigate('More')}
       />
@@ -223,7 +223,7 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
               <View style={styles.insightsTextWrap}>
                 <Text style={styles.insightsBtnTitle}>Insights</Text>
                 <Text style={styles.insightsBtnSub} numberOfLines={1}>
-                  Worked hours, punctuality & logs
+                  Shift insights
                 </Text>
               </View>
             </View>

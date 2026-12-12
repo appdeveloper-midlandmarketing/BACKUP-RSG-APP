@@ -39,6 +39,7 @@ import {
   getTicketOutcomeLabel,
   getTicketStatusBadgeClass,
   getTicketStatusLabel,
+  isPeriodApprovedFrozen,
 } from '../utils';
 import { PayrollAdminGate } from '../components/PayrollAdminGate';
 import { PayrollPageSkeleton } from '../components/PayrollSkeleton';
@@ -311,7 +312,7 @@ export const PayQueriesPage: React.FC = () => {
   };
 
   const selectedTicketPeriod = selectedTicket ? periodById.get(selectedTicket.period_id) || null : null;
-  const isTicketPeriodLocked = selectedTicketPeriod?.status === 'LOCKED';
+  const isTicketPeriodLocked = isPeriodApprovedFrozen(selectedTicketPeriod?.status);
 
   const dayRecordForTicket = useMemo(() => {
     const records = detailQuery.data?.daily_calculation?.records || [];
@@ -407,7 +408,7 @@ export const PayQueriesPage: React.FC = () => {
                 >
                   <option value="ALL">All statuses</option>
                   <option value="OPEN">Open</option>
-                  <option value="IN_REVIEW">In review</option>
+                  <option value="IN_REVIEW">Checking</option>
                   <option value="ANSWERED">Answered</option>
                   <option value="REOPENED">Reopened</option>
                   <option value="RESOLVED">Resolved</option>
@@ -666,8 +667,8 @@ export const PayQueriesPage: React.FC = () => {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <Lock size={15} />
                         <span>
-                          This query is for a locked pay week. Any adjustment created now will go
-                          into the next open pay period.
+                          This query is for an approved (frozen) week. Any adjustment created now
+                          will go into the next running week.
                         </span>
                       </div>
                     </div>
@@ -995,8 +996,9 @@ export const PayQueriesPage: React.FC = () => {
             {isTicketPeriodLocked && (
               <div className="pr-banner pr-banner--warning">
                 <span>
-                  This pay week is locked. Any adjustment created for this query goes into the next
-                  open pay period — mention that in your note so the guard knows when to expect it.
+                  This week is approved (frozen). Any adjustment created for this query goes into
+                  the next running week — mention that in your note so the guard knows when to
+                  expect it.
                 </span>
               </div>
             )}

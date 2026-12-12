@@ -46,6 +46,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
+          
           <div
             style={{
               width: '32px',
@@ -62,6 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <Shield size={20} />
           </div>
+          
           <div>
             <div
               style={{
