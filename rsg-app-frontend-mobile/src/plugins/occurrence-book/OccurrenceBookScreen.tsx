@@ -418,7 +418,8 @@ export const OccurrenceBookScreen: React.FC<{ navigation: any }> = ({ navigation
     <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
       <Header
         title="Occurrence Book"
-        subtitle="Daily Site Log & Shift Handovers"
+        variant="profile"
+        onPressBack={() => navigation.navigate('Home')}
         onPressQueue={() => setPendingModalVisible(true)}
         onPressProfile={() => navigation.navigate('More')}
       />

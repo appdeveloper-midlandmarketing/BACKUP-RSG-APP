@@ -62,10 +62,8 @@ export const ReviewRequestModal: React.FC<ReviewRequestModalProps> = ({
     Promise.all(
       uniqueDates.map(async (d) => {
         try {
-          const shiftForDate = request.clashing_shifts?.find((c) => c.date === d);
           const list = await leaveApi.getAvailableGuards({
             date: d,
-            branch_id: shiftForDate?.branch_id || request.branch_id || undefined,
             exclude_user_id: request.user_id,
           });
           return [d, list] as const;

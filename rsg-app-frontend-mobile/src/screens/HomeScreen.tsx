@@ -570,9 +570,25 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
       if (isCancelled) return;
 
+      const shiftBreakSeconds =
+        typeof currentAttendance?.break_seconds === 'number'
+          ? currentAttendance.break_seconds
+          : 0;
+
+      // Pause duty timer while on break, freezing at breakStartMs
+      if (isOnBreak) {
+        const freezeAtMs = breakStartMs ?? now;
+        const frozenSec = Math.max(
+          0,
+          Math.floor((freezeAtMs - startMs!) / 1000) - shiftBreakSeconds
+        );
+        setElapsedSeconds(frozenSec);
+        return;
+      }
+
       const tick = () => {
-        const diffMs = Date.now() - startMs!;
-        setElapsedSeconds(diffMs > 0 ? Math.floor(diffMs / 1000) : 0);
+        const diffSec = Math.floor((Date.now() - startMs!) / 1000) - shiftBreakSeconds;
+        setElapsedSeconds(diffSec > 0 ? diffSec : 0);
       };
 
       tick();
@@ -591,9 +607,12 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     };
   }, [
     isClockedIn,
+    isOnBreak,
+    breakStartMs,
     currentAttendance?.id,
     currentAttendance?.device_time,
     currentAttendance?.check_in_at,
+    currentAttendance?.break_seconds,
   ]);
 
   const onRefresh = async () => {
@@ -667,6 +686,15 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       setBreakStartMs(nowMs);
       setCurrentBreakSeconds(0);
       setIsOnBreak(true);
+      setCurrentAttendance((prev) =>
+        prev
+          ? {
+              ...prev,
+              is_on_break: true,
+              break_started_at: deviceIso,
+            }
+          : prev
+      );
       await authStorage.setBreakState({
         date: todayStr,
         accumulatedSeconds: nextAccumulated,
@@ -710,10 +738,28 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           ? serverBreakSeconds
           : accumulatedBreakSeconds + elapsed;
 
+      const serverShiftBreakSeconds =
+        'data' in result
+          ? result.data?.break_seconds
+          : (result as AttendanceRecord)?.break_seconds;
+
       setAccumulatedBreakSeconds(nextAccumulated);
       setCurrentBreakSeconds(0);
       setBreakStartMs(null);
       setIsOnBreak(false);
+      setCurrentAttendance((prev) =>
+        prev
+          ? {
+              ...prev,
+              is_on_break: false,
+              break_started_at: null,
+              break_seconds:
+                typeof serverShiftBreakSeconds === 'number'
+                  ? serverShiftBreakSeconds
+                  : (prev.break_seconds ?? 0) + elapsed,
+            }
+          : prev
+      );
       await authStorage.setBreakState({
         date: todayStr,
         accumulatedSeconds: nextAccumulated,
@@ -1212,7 +1258,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       : '--:--';
 
   const checkOutSub = isViewingToday && isClockedIn
-    ? 'Live Duty Timer'
+    ? isOnBreak
+      ? 'Paused on Break'
+      : 'Live Duty Timer'
     : selectedDayAttendance?.check_out_at
       ? 'Go Home'
       : activeShift
@@ -1382,7 +1430,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       : 'Lunch Deduction';
 
   const selectedDateLabel = useMemo(() => {
-    if (isViewingToday) return 'Today Attendance';
+    if (isViewingToday) return 'Today Attendance Log';
     const parsed = new Date(`${selectedDate}T12:00:00`);
     return parsed.toLocaleDateString(undefined, {
       weekday: 'short',
@@ -2160,10 +2208,10 @@ const styles = StyleSheet.create({
     paddingBottom: theme.spacing.base + 2,
     marginBottom: theme.spacing.md,
     shadowColor: theme.colors.shadow,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.18,
-    shadowRadius: 14,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.30,
+    shadowRadius: 16,
+    elevation: 10,
   },
   rightRedWaveArc: {
     position: 'absolute',
@@ -2327,19 +2375,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: theme.colors.shadow,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 5,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.26,
+    shadowRadius: 8,
+    elevation: 5,
   },
   datePillSelected: {
     backgroundColor: theme.colors.dateStripActiveBg,
     borderColor: theme.colors.dateStripActiveBorder,
     shadowColor: theme.colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.38,
-    shadowRadius: 8,
-    elevation: 6,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.42,
+    shadowRadius: 10,
+    elevation: 7,
   },
   datePillPressed: {
     backgroundColor: theme.colors.dateStripActiveBg,
@@ -2373,6 +2421,11 @@ const styles = StyleSheet.create({
     padding: theme.spacing.md,
     marginBottom: theme.spacing.base,
     gap: theme.spacing.sm,
+    shadowColor: theme.colors.shadow,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.10,
+    shadowRadius: 8,
+    elevation: 3,
   },
   offlineBannerPressed: {
     opacity: 0.8,
@@ -2427,14 +2480,12 @@ const styles = StyleSheet.create({
     width: '48.2%',
     backgroundColor: theme.colors.surface,
     borderRadius: theme.borderRadius.lg,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
     padding: theme.spacing.md,
     shadowColor: theme.colors.shadow,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    elevation: 5,
   },
   metricCardPressed: {
     borderColor: theme.colors.primary,

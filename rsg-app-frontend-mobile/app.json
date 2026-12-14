@@ -13,11 +13,6 @@
     "userInterfaceStyle": "dark",
     "backgroundColor": "#333333",
     "primaryColor": "#eb0505",
-    "splash": {
-      "image": "./assets/rsg-logo.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#FFFFFF"
-    },
     "ios": {
       "bundleIdentifier": "com.rsg.guardterminal",
       "buildNumber": "3",
@@ -95,7 +90,14 @@
         }
       ],
       "expo-status-bar",
-      "expo-splash-screen",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/rsg-logo.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#FFFFFF"
+        }
+      ],
       "./src/plugins/sos-power-shortcut/withSosPowerShortcut",
       "./scripts/withReleaseSigning",
       "expo-updates",
@@ -106,7 +108,8 @@
             "usesCleartextTraffic": true
           }
         }
-      ]
+      ],
+      "expo-font"
     ],
     "extra": {
       "eas": {

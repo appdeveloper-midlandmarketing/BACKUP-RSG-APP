@@ -1,0 +1,118 @@
+export type TimeRangeFilter = 'today' | '7d' | '30d';
+
+export interface DashboardFilters {
+  clientId: string;
+  branchId: string;
+  timeRange: TimeRangeFilter;
+}
+
+export interface DashboardClientOption {
+  id: string;
+  name: string;
+  code?: string | null;
+  contact_photo?: string | null;
+  status?: string;
+}
+
+export interface DashboardBranchOption {
+  id: string;
+  name: string;
+  address?: string | null;
+  lat: number;
+  lng: number;
+  radius_m?: number;
+  is_active?: boolean;
+  client_id?: string | null;
+  client?: {
+    id: string;
+    name: string;
+    code?: string | null;
+  } | null;
+}
+
+export interface DashboardAlertItem {
+  id: string;
+  type: string;
+  severity: string;
+  status: string;
+  message: string;
+  branch_id?: string | null;
+  created_at: string;
+  branch?: {
+    id: string;
+    name: string;
+    address?: string | null;
+  } | null;
+  sosId?: string;
+  guardName?: string | null;
+  clientName?: string | null;
+}
+
+export function getInitials(name?: string | null, fallback = 'RS'): string {
+  if (!name) return fallback;
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return fallback;
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+export function formatTimeAgo(isoDate?: string | null): string {
+  if (!isoDate) return 'just now';
+  const ts = new Date(isoDate).getTime();
+  if (Number.isNaN(ts)) return 'just now';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
+export function formatHms(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function formatPenceCurrency(pence: number | null | undefined, currency = 'GBP'): string {
+  if (pence === null || pence === undefined || Number.isNaN(pence)) return '£0.00';
+  const sym = currency === 'GBP' ? '£' : `${currency} `;
+  return `${sym}${(pence / 100).toFixed(2)}`;
+}
+
+export function getTimeRangeDays(range: TimeRangeFilter): number {
+  if (range === 'today') return 1;
+  if (range === '30d') return 30;
+  return 7;
+}
+
+export function isWithinTimeRange(isoDate: string | null | undefined, range: TimeRangeFilter): boolean {
+  if (!isoDate) return true;
+  const ts = new Date(isoDate).getTime();
+  if (Number.isNaN(ts)) return true;
+  if (range === 'today') {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    return ts >= start.getTime();
+  }
+  const days = range === '30d' ? 30 : 7;
+  const cutoff = Date.now() - days * 86_400_000;
+  return ts >= cutoff;
+}
+
+export function latLngToCartesian(
+  lat: number,
+  lng: number,
+  radius: number
+): [number, number, number] {
+  const phi = ((90 - lat) * Math.PI) / 180;
+  const theta = ((lng + 180) * Math.PI) / 180;
+  const x = -radius * Math.sin(phi) * Math.cos(theta);
+  const y = radius * Math.cos(phi);
+  const z = radius * Math.sin(phi) * Math.sin(theta);
+  return [x, y, z];
+}

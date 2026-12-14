@@ -14,6 +14,7 @@
     "expo-constants": "~58.0.13",
     "expo-document-picker": "^58.0.5",
     "expo-file-system": "~58.0.13",
+    "expo-font": "~58.0.12",
     "expo-image-picker": "~58.0.10",
     "expo-local-authentication": "~58.0.2",
     "expo-location": "~58.0.19",
@@ -41,7 +42,10 @@
     "start:tunnel": "expo start --tunnel",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "update:ota": "eas update --channel preview",
+    "build:apk:eas": "eas build --platform android --profile preview",
+    "build:apk:local": "cd android && gradlew.bat assembleRelease"
   },
   "private": true
 }

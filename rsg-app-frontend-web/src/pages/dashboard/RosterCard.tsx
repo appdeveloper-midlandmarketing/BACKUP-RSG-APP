@@ -1,46 +1,78 @@
 import React, { useCallback, useState } from 'react';
-import { ArrowRight, Clock, MapPin, Users } from 'lucide-react';
-import { useMinuteTick } from './clockStore';
+import { ArrowRight, Clock, MapPin, RefreshCw, Users } from 'lucide-react';
+import { useSecondTick } from './clockStore';
+import { formatHms, getInitials } from './dashboardTypes';
 
-const INITIAL_VISIBLE_ROWS = 6;
-const VIRTUAL_THRESHOLD = 12;
-const VIRTUAL_ROW_HEIGHT = 66;
-const VIRTUAL_VIEWPORT_HEIGHT = 372;
+const INITIAL_VISIBLE_ROWS = 5;
+const VIRTUAL_THRESHOLD = 10;
+const VIRTUAL_ROW_HEIGHT = 68;
+const VIRTUAL_VIEWPORT_HEIGHT = 340;
 const VIRTUAL_OVERSCAN = 4;
 
-function getInitials(name?: string): string {
-  if (!name) return 'SO';
-  const parts = name.trim().split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-function formatOnDutyDuration(checkInAt?: string | null): string {
-  if (!checkInAt) return 'On duty just now';
-  const ts = new Date(checkInAt).getTime();
-  if (Number.isNaN(ts)) return 'On duty';
-  const totalMins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
-  const hours = Math.floor(totalMins / 60);
-  const mins = totalMins % 60;
-  if (hours === 0) return `On duty for ${mins}m`;
-  return `On duty for ${hours}h ${mins}m`;
-}
-
 /**
- * Isolated memoized timer — subscribes to the shared minute ticker so only
- * this tiny text node updates once per minute.
+ * Isolated memoized 1-second timer — ONLY this tiny text span updates each second
+ * via the shared singleton Dashboard clock.
  */
-const OnDutyDuration: React.FC<{ checkInAt?: string | null }> = React.memo(({ checkInAt }) => {
-  useMinuteTick();
+const TickingDutyTimer: React.FC<{ checkInAt?: string | null }> = React.memo(({ checkInAt }) => {
+  const nowMs = useSecondTick();
+  if (!checkInAt) {
+    return <span className="dash-duration-cell dash-num">00:00:00</span>;
+  }
+  const inMs = new Date(checkInAt).getTime();
+  const elapsedSec = Number.isNaN(inMs) ? 0 : Math.max(0, Math.floor((nowMs - inMs) / 1000));
+
   return (
-    <span className="dash-duration-cell">
-      <Clock size={13} style={{ color: 'var(--color-success)', flexShrink: 0 }} />
-      <span>{formatOnDutyDuration(checkInAt)}</span>
+    <span className="dash-duration-cell dash-num" aria-label={`Time on duty ${formatHms(elapsedSec)}`}>
+      <Clock size={12} style={{ color: 'var(--color-success)', flexShrink: 0 }} />
+      <span>{formatHms(elapsedSec)}</span>
     </span>
   );
 });
 
-OnDutyDuration.displayName = 'OnDutyDuration';
+TickingDutyTimer.displayName = 'TickingDutyTimer';
+
+function computeShiftProgress(
+  checkInAt?: string | null,
+  startTime?: string | null,
+  endTime?: string | null
+): number {
+  if (!startTime || !endTime) return 50;
+  const parseHm = (hm: string): number | null => {
+    const parts = hm.split(':').map(Number);
+    if (parts.length < 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return null;
+    return parts[0] * 60 + parts[1];
+  };
+  const sMin = parseHm(startTime);
+  const eMin = parseHm(endTime);
+  if (sMin === null || eMin === null) return 50;
+
+  let durationMin = eMin - sMin;
+  if (durationMin <= 0) durationMin += 24 * 60;
+  if (durationMin <= 0) return 50;
+
+  const refDate = checkInAt ? new Date(checkInAt) : new Date();
+  const inMs = Number.isNaN(refDate.getTime()) ? Date.now() : refDate.getTime();
+  const elapsedMin = Math.max(0, (Date.now() - inMs) / 60000);
+  return Math.max(4, Math.min(100, Math.round((elapsedMin / durationMin) * 100)));
+}
+
+function isCheckInLate(
+  status?: string,
+  checkInAt?: string | null,
+  startTime?: string | null
+): boolean {
+  if (status?.toLowerCase() === 'late') return true;
+  if (!checkInAt || !startTime) return false;
+  const parts = startTime.split(':').map(Number);
+  if (parts.length < 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return false;
+  const checkDate = new Date(checkInAt);
+  if (Number.isNaN(checkDate.getTime())) return false;
+  const scheduled = new Date(checkDate);
+  scheduled.setHours(parts[0], parts[1], 0, 0);
+  // Grace of 15 minutes if same day
+  const diffMin = (checkDate.getTime() - scheduled.getTime()) / 60000;
+  return diffMin > 15 && diffMin < 360;
+}
 
 const OfficerAvatar: React.FC<{ name?: string; photoUrl?: string | null }> = React.memo(
   ({ name, photoUrl }) => {
@@ -52,8 +84,8 @@ const OfficerAvatar: React.FC<{ name?: string; photoUrl?: string | null }> = Rea
           <img
             src={photoUrl}
             alt={name || 'Security Officer'}
-            width={38}
-            height={38}
+            width={36}
+            height={36}
             loading="lazy"
             decoding="async"
             onError={() => setImgFailed(true)}
@@ -63,8 +95,8 @@ const OfficerAvatar: React.FC<{ name?: string; photoUrl?: string | null }> = Rea
     }
 
     return (
-      <div className="dash-avatar" aria-hidden="true">
-        {getInitials(name)}
+      <div className="dash-avatar is-initials" aria-hidden="true">
+        {getInitials(name, 'SO')}
       </div>
     );
   }
@@ -72,47 +104,124 @@ const OfficerAvatar: React.FC<{ name?: string; photoUrl?: string | null }> = Rea
 
 OfficerAvatar.displayName = 'OfficerAvatar';
 
-const RosterRow: React.FC<{ row: any; style?: React.CSSProperties }> = React.memo(
-  ({ row, style }) => {
-    const officerName = row.user?.name || 'Security Officer';
-    const branchName = row.shift?.branch?.name || 'Main Branch';
-    const shiftLabel = row.shift?.name || 'Standard Shift';
+export type WelfareDotStatus = 'answered' | 'pending' | 'missed' | 'none';
 
-    return (
-      <div className="dash-roster-row" style={style}>
-        <div className="dash-officer-cell">
+const RosterRow: React.FC<{
+  row: any;
+  clientName?: string | null;
+  showWelfareDot: boolean;
+  welfareStatus?: WelfareDotStatus;
+  style?: React.CSSProperties;
+}> = React.memo(({ row, clientName, showWelfareDot, welfareStatus = 'none', style }) => {
+  const officerName = row.user?.name || 'Security Officer';
+  const branchName = row.shift?.branch?.name || 'Main Branch';
+  const locationLabel = clientName ? `${clientName} • ${branchName}` : branchName;
+  const isLate = isCheckInLate(row.status, row.check_in_at, row.shift?.start_time);
+  const progressPct = computeShiftProgress(
+    row.check_in_at,
+    row.shift?.start_time,
+    row.shift?.end_time
+  );
+
+  const welfareColor =
+    welfareStatus === 'answered'
+      ? 'var(--color-success)'
+      : welfareStatus === 'pending'
+      ? 'var(--color-warning)'
+      : welfareStatus === 'missed'
+      ? 'var(--color-primary)'
+      : 'var(--dash-text-muted)';
+
+  const welfareTitle =
+    welfareStatus === 'answered'
+      ? 'Welfare check: Safe'
+      : welfareStatus === 'pending'
+      ? 'Welfare check: Pending response'
+      : welfareStatus === 'missed'
+      ? 'Welfare check: Missed'
+      : 'Welfare check: No check scheduled yet';
+
+  return (
+    <div className="dash-roster-row" style={style}>
+      <div className="dash-officer-cell">
+        <div className="dash-avatar-wrap">
           <OfficerAvatar name={officerName} photoUrl={row.user?.photo_url} />
-          <div style={{ minWidth: 0 }}>
-            <div className="dash-officer-name">{officerName}</div>
-            <div className="dash-officer-meta">{shiftLabel}</div>
+          {showWelfareDot && (
+            <span
+              className="dash-welfare-dot"
+              style={{ backgroundColor: welfareColor }}
+              title={welfareTitle}
+              aria-label={welfareTitle}
+            />
+          )}
+        </div>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div className="dash-officer-name" title={officerName}>
+            {officerName}
+          </div>
+          <div className="dash-officer-meta" title={locationLabel}>
+            <MapPin size={11} style={{ flexShrink: 0 }} />
+            <span className="dash-ellipsis">{locationLabel}</span>
           </div>
         </div>
-
-        <div className="dash-branch-cell" title={branchName}>
-          <MapPin size={13} style={{ flexShrink: 0 }} />
-          <span className="dash-branch-text">{branchName}</span>
-        </div>
-
-        <OnDutyDuration checkInAt={row.check_in_at} />
-
-        <span className="badge badge-success" style={{ justifySelf: 'end' }}>
-          On Duty
-        </span>
       </div>
-    );
-  }
-);
+
+      <div className="dash-roster-progress-col" title={`Shift progress: ${progressPct}%`}>
+        <div className="dash-roster-progress-meta">
+          <span>{row.shift?.name || 'Shift'}</span>
+          <span className="dash-num">{progressPct}%</span>
+        </div>
+        <div
+          className="dash-progress-track"
+          role="progressbar"
+          aria-valuenow={progressPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label={`Shift progress for ${officerName}`}
+        >
+          <div
+            className="dash-progress-fill"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      </div>
+
+      <TickingDutyTimer checkInAt={row.check_in_at} />
+
+      <span
+        className={`badge ${isLate ? 'badge-warning' : 'badge-success'}`}
+        style={{ justifySelf: 'end' }}
+      >
+        {isLate ? 'Late' : 'On duty'}
+      </span>
+    </div>
+  );
+});
 
 RosterRow.displayName = 'RosterRow';
 
 interface RosterCardProps {
   isLoading: boolean;
+  error?: string | null;
+  onRetry: () => void;
   employees: any[];
+  branchClientMap: Map<string, string>;
+  showWelfareDot: boolean;
+  welfareStatusByAttendance?: Map<string, WelfareDotStatus>;
   onNavigate: (path: string) => void;
 }
 
 export const RosterCard: React.FC<RosterCardProps> = React.memo(
-  ({ isLoading, employees, onNavigate }) => {
+  ({
+    isLoading,
+    error,
+    onRetry,
+    employees,
+    branchClientMap,
+    showWelfareDot,
+    welfareStatusByAttendance,
+    onNavigate,
+  }) => {
     const [expanded, setExpanded] = useState(false);
     const [scrollTop, setScrollTop] = useState(0);
 
@@ -125,7 +234,6 @@ export const RosterCard: React.FC<RosterCardProps> = React.memo(
     const useVirtual = expanded && total > VIRTUAL_THRESHOLD;
     const visibleSlice = expanded ? employees : employees.slice(0, INITIAL_VISIBLE_ROWS);
 
-    // Lightweight virtualizer calculations (only active when > 12 rows expanded)
     const startIdx = useVirtual
       ? Math.max(0, Math.floor(scrollTop / VIRTUAL_ROW_HEIGHT) - VIRTUAL_OVERSCAN)
       : 0;
@@ -139,14 +247,14 @@ export const RosterCard: React.FC<RosterCardProps> = React.memo(
 
     return (
       <section
-        className="dash-card dash-panel dash-enter"
-        style={{ '--stagger': 6 } as React.CSSProperties}
+        className="dash-card dash-roster-card dash-enter"
+        style={{ '--stagger': 5 } as React.CSSProperties}
         aria-label="On-Duty Guard Roster"
       >
         <div className="dash-panel-header">
-          <div>
+          <div className="dash-panel-heading-min">
             <div className="dash-panel-title-row">
-              <h2 className="dash-section-title">On-Duty Roster</h2>
+              <h2 className="dash-section-title">On-duty roster</h2>
               <span className="dash-live-chip">
                 <span className="dash-dot-wrap" aria-hidden="true">
                   <span
@@ -158,12 +266,11 @@ export const RosterCard: React.FC<RosterCardProps> = React.memo(
                     style={{ backgroundColor: 'var(--color-success)' }}
                   />
                 </span>
-                <span>Live</span>
-                {!isLoading && <span>&bull; {total}</span>}
+                <span className="dash-num">Live{!isLoading ? ` • ${total}` : ''}</span>
               </span>
             </div>
             <p className="dash-section-sub">
-              Real-time verified guard attendance at client sites
+              Active officers, shift progress{showWelfareDot ? ', and welfare status' : ''}
             </p>
           </div>
 
@@ -172,41 +279,49 @@ export const RosterCard: React.FC<RosterCardProps> = React.memo(
             className="dash-link-btn"
             onClick={() => onNavigate('/attendance')}
           >
-            <span>View all</span>
-            <ArrowRight size={14} />
+            <span>View details</span>
+            <ArrowRight size={13} />
           </button>
         </div>
 
-        {isLoading ? (
+        {error ? (
+          <div className="dash-state-box" role="alert">
+            <p className="dash-state-text">{error}</p>
+            <button type="button" className="dash-retry-btn" onClick={onRetry}>
+              <RefreshCw size={13} />
+              <span>Retry</span>
+            </button>
+          </div>
+        ) : isLoading ? (
           <div className="dash-roster-list" aria-label="Loading on-duty roster">
-            {[0, 1, 2, 3, 4, 5].map((i) => (
+            {[0, 1, 2, 3, 4].map((i) => (
               <div key={i} className="dash-roster-row">
                 <div className="dash-officer-cell">
                   <div
                     className="dash-skel"
-                    style={{ width: '38px', height: '38px', borderRadius: '50%' }}
+                    style={{ width: '36px', height: '36px', borderRadius: '50%' }}
                   />
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
-                    <div className="dash-skel" style={{ width: '130px', height: '13px' }} />
-                    <div className="dash-skel" style={{ width: '90px', height: '11px' }} />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', flex: 1 }}>
+                    <div className="dash-skel" style={{ width: '120px', height: '13px' }} />
+                    <div className="dash-skel" style={{ width: '140px', height: '10px' }} />
                   </div>
                 </div>
-                <div className="dash-skel" style={{ width: '100px', height: '13px' }} />
-                <div className="dash-skel" style={{ width: '96px', height: '13px' }} />
+                <div className="dash-skel" style={{ width: '96px', height: '16px' }} />
+                <div className="dash-skel" style={{ width: '68px', height: '13px' }} />
                 <div
                   className="dash-skel"
-                  style={{ width: '64px', height: '22px', borderRadius: '999px' }}
+                  style={{ width: '62px', height: '22px', borderRadius: '999px' }}
                 />
               </div>
             ))}
           </div>
         ) : total === 0 ? (
-          <div className="dash-empty">
+          <div className="dash-state-box">
             <div className="dash-empty-icon">
-              <Users size={20} />
+              <Users size={18} />
             </div>
-            <p className="dash-empty-text">
-              No security officers are currently clocked into an active shift.
+            <p className="dash-state-text" title="No officers on an active shift.">
+              No officers on an active shift.
             </p>
           </div>
         ) : (
@@ -221,10 +336,14 @@ export const RosterCard: React.FC<RosterCardProps> = React.memo(
                 >
                   {employees.slice(startIdx, endIdx).map((row, offset) => {
                     const actualIdx = startIdx + offset;
+                    const branchId = row.shift?.branch?.id || '';
                     return (
                       <RosterRow
                         key={row.id}
                         row={row}
+                        clientName={branchClientMap.get(branchId) || null}
+                        showWelfareDot={showWelfareDot}
+                        welfareStatus={welfareStatusByAttendance?.get(row.id)}
                         style={{
                           position: 'absolute',
                           top: 0,
@@ -239,16 +358,25 @@ export const RosterCard: React.FC<RosterCardProps> = React.memo(
               </div>
             ) : (
               <div className="dash-roster-list">
-                {visibleSlice.map((row) => (
-                  <RosterRow key={row.id} row={row} />
-                ))}
+                {visibleSlice.map((row) => {
+                  const branchId = row.shift?.branch?.id || '';
+                  return (
+                    <RosterRow
+                      key={row.id}
+                      row={row}
+                      clientName={branchClientMap.get(branchId) || null}
+                      showWelfareDot={showWelfareDot}
+                      welfareStatus={welfareStatusByAttendance?.get(row.id)}
+                    />
+                  );
+                })}
               </div>
             )}
 
             {hasMore && (
               <div className="dash-roster-footer">
                 <span className="dash-num">
-                  Showing {expanded ? total : INITIAL_VISIBLE_ROWS} of {total} on-duty officers
+                  Showing {expanded ? total : INITIAL_VISIBLE_ROWS} of {total} on-duty guards
                 </span>
                 <button
                   type="button"

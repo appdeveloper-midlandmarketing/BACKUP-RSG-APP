@@ -175,6 +175,11 @@ const styles = StyleSheet.create({
   badgeSafe: {
     backgroundColor: theme.colors.welfareBadgeBg,
     borderColor: theme.colors.welfareBadgeBg,
+    shadowColor: theme.colors.welfareBadgeBg,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.32,
+    shadowRadius: 6,
+    elevation: 4,
   },
   badgeDue: {
     backgroundColor: theme.colors.primary,
@@ -188,10 +193,20 @@ const styles = StyleSheet.create({
   badgeWarning: {
     backgroundColor: theme.colors.warningBg,
     borderColor: theme.colors.warningBorder,
+    shadowColor: theme.colors.warning,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 6,
+    elevation: 3,
   },
   badgeStandby: {
     backgroundColor: theme.colors.welfareBadgeBg,
     borderColor: theme.colors.welfareBadgeBg,
+    shadowColor: theme.colors.welfareBadgeBg,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.32,
+    shadowRadius: 6,
+    elevation: 4,
   },
   badgePressed: {
     opacity: 0.9,

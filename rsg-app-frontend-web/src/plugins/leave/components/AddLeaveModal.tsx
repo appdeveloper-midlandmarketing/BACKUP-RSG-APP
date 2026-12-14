@@ -75,7 +75,6 @@ export const AddLeaveModal: React.FC<AddLeaveModalProps> = ({
             try {
               const list = await leaveApi.getAvailableGuards({
                 date: d,
-                branch_id: selectedBranchId || undefined,
                 exclude_user_id: userId,
               });
               return [d, list] as const;

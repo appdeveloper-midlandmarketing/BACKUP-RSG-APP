@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -47,8 +47,10 @@ export const UpdatePrompt: React.FC = () => {
   );
   const [isUpdating, setIsUpdating] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const isUpdatingRef = useRef(false);
 
   const checkForUpdates = useCallback(async () => {
+    if (isUpdatingRef.current) return;
     try {
       const overrideUrl = await authStorage.getServerUrl();
       const baseUrl = (overrideUrl && overrideUrl.trim() ? overrideUrl.trim() : API_URL).replace(/\/+$/, '');
@@ -93,6 +95,8 @@ export const UpdatePrompt: React.FC = () => {
       try {
         const result = await Updates.checkForUpdateAsync();
         if (result.isAvailable) {
+          setErrorText(null);
+          setUpdateMessage('A new app update is ready. Tap Update Now to download and apply it.');
           setUpdateMode('ota');
         }
       } catch {
@@ -123,12 +127,14 @@ export const UpdatePrompt: React.FC = () => {
     }
 
     if (updateMode === 'ota') {
+      isUpdatingRef.current = true;
       setIsUpdating(true);
       try {
         await Updates.fetchUpdateAsync();
         await Updates.reloadAsync();
       } catch {
         setErrorText('Failed to download update. Please try again.');
+        isUpdatingRef.current = false;
         setIsUpdating(false);
       }
     }

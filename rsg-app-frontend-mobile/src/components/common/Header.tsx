@@ -15,6 +15,7 @@ interface HeaderProps {
   rightAction?: React.ReactNode;
   showProfileButton?: boolean;
   showQrButton?: boolean;
+  variant?: 'default' | 'profile';
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -25,7 +26,9 @@ export const Header: React.FC<HeaderProps> = ({
   onPressBack,
   rightAction,
   showProfileButton = true,
+  variant = 'default',
 }) => {
+  const isProfileVariant = variant === 'profile';
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const route = useRoute();
@@ -46,30 +49,40 @@ export const Header: React.FC<HeaderProps> = ({
 
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top + theme.spacing.sm }]}>
+    <View
+      style={[
+        isProfileVariant ? styles.profileContainer : styles.container,
+        { paddingTop: insets.top + theme.spacing.sm },
+      ]}
+    >
       <View style={styles.topRow}>
-        <View style={styles.titleSection}>
+        <View style={isProfileVariant ? styles.profileTitleSection : styles.titleSection}>
           {onPressBack && (
             <Pressable
               onPress={onPressBack}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               accessibilityRole="button"
               accessibilityLabel="Go back"
               style={({ pressed }) => [
-                styles.backButton,
-                pressed && styles.iconButtonPressed,
+                isProfileVariant ? styles.profileBackButton : styles.backButton,
+                !isProfileVariant && pressed && styles.iconButtonPressed,
+                isProfileVariant && pressed && styles.profileBackButtonPressed,
               ]}
             >
               {({ pressed }) => (
                 <MaterialCommunityIcons
-                  name="arrow-left"
-                  size={22}
-                  color={pressed ? theme.colors.textOnInk : theme.colors.ink}
+                  name={isProfileVariant ? 'chevron-left' : 'arrow-left'}
+                  size={isProfileVariant ? 28 : 22}
+                  color={
+                    !isProfileVariant && pressed
+                      ? theme.colors.textOnInk
+                      : theme.colors.ink
+                  }
                 />
               )}
             </Pressable>
           )}
-          <View style={styles.logoFrame}>
+          <View style={isProfileVariant ? styles.profileLogoFrame : styles.logoFrame}>
             <Image
               source={require('../../../assets/rsg-logo.png')}
               style={styles.logoImage}
@@ -77,10 +90,13 @@ export const Header: React.FC<HeaderProps> = ({
             />
           </View>
           <View style={styles.titleTextColumn}>
-            <Text style={styles.title} numberOfLines={1}>
+            <Text
+              style={isProfileVariant ? styles.profileTitle : styles.title}
+              numberOfLines={1}
+            >
               {title}
             </Text>
-            {subtitle && (
+            {subtitle && !isProfileVariant && (
               <Text style={styles.subtitle} numberOfLines={1}>
                 {subtitle}
               </Text>
@@ -100,9 +116,10 @@ export const Header: React.FC<HeaderProps> = ({
               accessibilityRole="button"
               accessibilityLabel="Open officer profile"
               style={({ pressed }) => [
-                styles.iconButton,
+                isProfileVariant ? styles.profileBadgeBtn : styles.iconButton,
                 isProfileActive && styles.iconButtonActive,
-                pressed && styles.iconButtonPressed,
+                !isProfileVariant && pressed && styles.iconButtonPressed,
+                isProfileVariant && pressed && styles.profileBadgeBtnPressed,
               ]}
             >
               <MaterialCommunityIcons
@@ -144,6 +161,59 @@ const styles = StyleSheet.create({
     paddingBottom: theme.spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
+  },
+  profileContainer: {
+    backgroundColor: theme.colors.background,
+    paddingHorizontal: theme.spacing.base,
+    paddingBottom: 10,
+  },
+  profileTitleSection: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginRight: theme.spacing.sm,
+  },
+  profileBackButton: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  profileBackButtonPressed: {
+    opacity: 0.7,
+  },
+  profileLogoFrame: {
+    width: 32,
+    height: 32,
+    borderRadius: theme.borderRadius.sm,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    padding: 2,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 6,
+  },
+  profileTitle: {
+    fontSize: theme.typography.fontSizes.lg,
+    fontWeight: '700',
+    color: theme.colors.ink,
+    letterSpacing: -0.3,
+  },
+  profileBadgeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: theme.colors.surface,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: theme.colors.black,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  profileBadgeBtnPressed: {
+    opacity: 0.75,
   },
   topRow: {
     flexDirection: 'row',

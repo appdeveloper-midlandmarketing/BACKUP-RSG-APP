@@ -1,0 +1,213 @@
+import React, { useMemo } from 'react';
+import { getFlatWorldMapDots } from './globeLandData';
+import type { GlobePinItem, GlobePinState, GlobeScreenPos } from './GlobeCanvas3D';
+import type { DashboardBranchOption } from './dashboardTypes';
+
+function hasValidCoords(b: DashboardBranchOption): boolean {
+  if (b.lat === null || b.lat === undefined || b.lng === null || b.lng === undefined) {
+    return false;
+  }
+  const lat = Number(b.lat);
+  const lng = Number(b.lng);
+  return !Number.isNaN(lat) && !Number.isNaN(lng);
+}
+
+function getPinStatusWord(state: GlobePinState): 'Idle' | 'On duty' | 'Alert' {
+  if (state === 'critical' || state === 'open' || state === 'acknowledged') return 'Alert';
+  if (state === 'duty') return 'On duty';
+  return 'Idle';
+}
+
+export interface FlatWorldMapFallbackProps {
+  pins: GlobePinItem[];
+  allBranches: DashboardBranchOption[];
+  selectedBranchId: string | null;
+  onHoverPin: (pin: GlobePinItem | null, pos?: GlobeScreenPos) => void;
+  onSelectPin: (pin: GlobePinItem, pos?: GlobeScreenPos) => void;
+}
+
+const FlatWorldMapFallback: React.FC<FlatWorldMapFallbackProps> = React.memo(
+  ({ pins, allBranches, selectedBranchId, onHoverPin, onSelectPin }) => {
+    const flatDots = useMemo(() => getFlatWorldMapDots(), []);
+    const W = 720;
+    const H = 360;
+
+    const toXY = (lat: number, lng: number) => ({
+      x: Number((((lng + 180) / 360) * W).toFixed(1)),
+      y: Number((((90 - lat) / 180) * H).toFixed(1)),
+    });
+
+    const clientArcPaths = useMemo(() => {
+      const byClient = new Map<string, DashboardBranchOption[]>();
+      for (const b of allBranches) {
+        if (!hasValidCoords(b)) continue;
+        const cId = b.client_id ?? b.client?.id;
+        if (!cId) continue;
+        const list = byClient.get(cId);
+        if (list) list.push(b);
+        else byClient.set(cId, [b]);
+      }
+      const paths: string[] = [];
+      for (const grp of byClient.values()) {
+        if (grp.length < 2) continue;
+        for (let i = 0; i < grp.length - 1; i++) {
+          const p1 = toXY(Number(grp[i].lat), Number(grp[i].lng));
+          const p2 = toXY(Number(grp[i + 1].lat), Number(grp[i + 1].lng));
+          const mx = (p1.x + p2.x) / 2;
+          const my =
+            Math.min(p1.y, p2.y) -
+            Math.min(44, Math.hypot(p2.x - p1.x, p2.y - p1.y) * 0.25);
+          paths.push(`M${p1.x},${p1.y} Q${mx.toFixed(1)},${my.toFixed(1)} ${p2.x},${p2.y}`);
+        }
+      }
+      return paths;
+    }, [allBranches]);
+
+    return (
+      <svg
+        className="dash-globe-svg"
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label={`World map showing ${pins.length} monitored branches`}
+      >
+        <rect
+          x="1"
+          y="1"
+          width={W - 2}
+          height={H - 2}
+          rx="18"
+          fill="var(--dash-globe-ocean-edge)"
+          stroke="var(--dash-globe-rim)"
+          strokeWidth="1"
+        />
+        {[90, 180, 270].map((y) => (
+          <line
+            key={`h-${y}`}
+            x1="0"
+            y1={y}
+            x2={W}
+            y2={y}
+            stroke="var(--dash-globe-3d-grid)"
+            strokeWidth="0.8"
+          />
+        ))}
+        {[180, 360, 540].map((x) => (
+          <line
+            key={`v-${x}`}
+            x1={x}
+            y1="0"
+            x2={x}
+            y2={H}
+            stroke="var(--dash-globe-3d-grid)"
+            strokeWidth="0.8"
+          />
+        ))}
+
+        {flatDots.map((d, i) => {
+          const { x, y } = toXY(d.lat, d.lng);
+          return (
+            <circle
+              key={i}
+              cx={x}
+              cy={y}
+              r="1.9"
+              fill="var(--dash-globe-3d-dots)"
+              opacity="0.58"
+            />
+          );
+        })}
+
+        {clientArcPaths.map((d, i) => (
+          <path
+            key={i}
+            d={d}
+            fill="none"
+            stroke="var(--dash-globe-3d-arc)"
+            strokeWidth="1.2"
+            strokeDasharray="4 4"
+          />
+        ))}
+
+        {pins
+          .filter((p) => hasValidCoords(p.branch))
+          .map((pin) => {
+            const { x, y } = toXY(Number(pin.branch.lat), Number(pin.branch.lng));
+            const isCritical = pin.pinState === 'critical';
+            const isOpen = pin.pinState === 'open';
+            const isAck = pin.pinState === 'acknowledged';
+            const isDuty = pin.pinState === 'duty';
+            const isSelected = selectedBranchId === pin.branch.id;
+            const fill =
+              isCritical || isOpen || isAck
+                ? 'var(--dash-pin-alert)'
+                : isDuty
+                ? 'var(--dash-pin-duty)'
+                : 'var(--dash-pin-idle)';
+            const ringStroke = isSelected
+              ? 'var(--dash-text)'
+              : pin.pinState === 'idle'
+              ? 'var(--dash-pin-idle-ring)'
+              : 'var(--dash-globe-ocean-edge)';
+            const screenPos = { x: Math.round((x / W) * 460), y: Math.round((y / H) * 320) };
+
+            return (
+              <g
+                key={pin.branch.id}
+                transform={`translate(${x}, ${y})`}
+                className="dash-globe-pin"
+                opacity={pin.dimmed ? 0.25 : 1}
+                role="button"
+                tabIndex={0}
+                aria-label={`${pin.branch.name}: ${getPinStatusWord(pin.pinState)}, ${pin.guardsOnDutyCount} on duty`}
+                onClick={() => onSelectPin(pin, screenPos)}
+                onMouseEnter={() => onHoverPin(pin, screenPos)}
+                onMouseLeave={() => onHoverPin(null)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectPin(pin, screenPos);
+                  }
+                }}
+              >
+                <circle r="14" fill="transparent" />
+                {(isCritical || isOpen) && (
+                  <circle
+                    r={isCritical ? 12 : 9}
+                    fill="none"
+                    stroke="var(--dash-pin-alert)"
+                    strokeWidth="1.8"
+                    className={`dash-globe-pulse-ring${isCritical ? ' is-fast' : ''}`}
+                  />
+                )}
+                {isAck && (
+                  <circle
+                    r="10"
+                    fill="none"
+                    stroke="var(--dash-pin-alert)"
+                    strokeWidth="2"
+                  />
+                )}
+                <circle
+                  r={isCritical || isOpen ? 6.5 : isDuty ? 5.8 : 5}
+                  fill={fill}
+                  stroke={ringStroke}
+                  strokeWidth="1.8"
+                  className={
+                    isCritical
+                      ? 'dash-svg-blink-fast'
+                      : isOpen
+                      ? 'dash-svg-blink-slow'
+                      : undefined
+                  }
+                />
+              </g>
+            );
+          })}
+      </svg>
+    );
+  }
+);
+
+FlatWorldMapFallback.displayName = 'FlatWorldMapFallback';
+
+export default FlatWorldMapFallback;

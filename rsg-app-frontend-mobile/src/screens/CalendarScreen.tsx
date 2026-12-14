@@ -290,7 +290,8 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
     <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
       <Header
         title="Attendance Calendar"
-        subtitle="Daily Attendance Log"
+        variant="profile"
+        onPressBack={() => navigation.navigate('Home')}
         onPressQueue={() => navigation.navigate('More')}
         onPressProfile={() => navigation.navigate('More')}
       />

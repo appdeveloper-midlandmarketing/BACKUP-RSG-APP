@@ -184,9 +184,16 @@ const styles = StyleSheet.create({
 
   variantPrimary: {
     backgroundColor: theme.colors.primary,
+    borderWidth: 0,
+    shadowColor: theme.colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.28,
+    shadowRadius: 8,
+    elevation: 5,
   },
   variantClock: {
     backgroundColor: theme.colors.primary,
+    borderWidth: 0,
     shadowColor: theme.colors.primary,
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.35,
@@ -195,27 +202,39 @@ const styles = StyleSheet.create({
   },
   variantSecondary: {
     backgroundColor: theme.colors.surface,
-    borderWidth: 1.5,
-    borderColor: theme.colors.ink,
+    borderWidth: 0,
+    shadowColor: theme.colors.shadow,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    elevation: 4,
   },
   variantOutline: {
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: theme.colors.borderLight,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 0,
+    shadowColor: theme.colors.shadow,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    elevation: 4,
   },
   variantDanger: {
     backgroundColor: theme.colors.ink,
+    borderWidth: 0,
+    shadowColor: theme.colors.ink,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 5,
   },
   pressedInk: {
     backgroundColor: theme.colors.ink,
   },
   pressedSecondary: {
     backgroundColor: theme.colors.ink,
-    borderColor: theme.colors.ink,
   },
   pressedOutline: {
     backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
   },
 
   disabled: {
