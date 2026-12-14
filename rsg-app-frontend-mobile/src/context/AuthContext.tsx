@@ -21,7 +21,7 @@ interface AuthContextType {
   loginWithBiometrics: () => Promise<boolean>;
   loginWithFaceAuth: (enrolled: EnrolledFaceData) => Promise<boolean>;
   logout: () => Promise<void>;
-  toggleBiometrics: (enabled: boolean) => Promise<void>;
+  toggleBiometrics: (enabled: boolean) => Promise<boolean>;
   refreshUser: () => Promise<void>;
 }
 
@@ -49,16 +49,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let cancelled = false;
 
     const restoreSession = async (): Promise<void> => {
-      const [storedToken, storedUser, bioEnabled, isFaceEnrolled] = await Promise.all([
+      const [storedToken, storedUser, bioEnabled, bioSession] = await Promise.all([
         authStorage.getAccessToken(),
         authStorage.getUser(),
         authStorage.isBiometricsEnabled(),
-        faceAuthStorage.isFaceAuthEnrolled(),
+        authStorage.getBiometricSession(),
       ]);
 
       if (cancelled) return;
 
-      setBiometricsEnabled(bioEnabled && isFaceEnrolled);
+      setBiometricsEnabled(bioEnabled && !!bioSession);
 
       if (storedToken && storedUser) {
         setToken(storedToken);
@@ -135,26 +135,85 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToken(auth.accessToken);
     setUser(auth.user);
     offlineQueue.startPeriodicSync(30000);
+
+    // Keep the biometric vault in sync for the same user, or clear it if another user signs in.
+    const bioEnabled = await authStorage.isBiometricsEnabled();
+    if (bioEnabled) {
+      const existingBio = await authStorage.getBiometricSession();
+      if (existingBio && existingBio.user.id === auth.user.id) {
+        await authStorage.setBiometricSession({
+          accessToken: auth.accessToken,
+          refreshToken: auth.refreshToken,
+          user: auth.user,
+        });
+      } else {
+        await authStorage.setBiometricsEnabled(false);
+        await authStorage.clearBiometricSession();
+        setBiometricsEnabled(false);
+      }
+    }
   };
 
   const loginWithBiometrics = async (): Promise<boolean> => {
     if (!biometricStatus.isAvailable || !biometricsEnabled) return false;
 
-    const storedToken = await authStorage.getAccessToken();
-    const storedUser = await authStorage.getUser();
-    if (!storedToken || !storedUser) return false;
+    const bioSession = await authStorage.getBiometricSession();
+    if (!bioSession) return false;
 
-    const success = await biometricsService.authenticate(
-      'Unlock RSG Guard Mobile App',
-    );
+    const promptLabel =
+      biometricStatus.biometryType === 'FaceID'
+        ? 'Sign in with Face ID'
+        : biometricStatus.biometryType === 'TouchID'
+          ? 'Sign in with Fingerprint'
+          : 'Sign in with Device Biometrics';
 
-    if (success) {
-      setToken(storedToken);
-      setUser(storedUser);
-      offlineQueue.startPeriodicSync(30000);
-      return true;
+    const success = await biometricsService.authenticate(promptLabel);
+    if (!success) return false;
+
+    let accessToken = bioSession.accessToken;
+    let refreshToken = bioSession.refreshToken;
+    let sessionUser = bioSession.user;
+
+    try {
+      const refreshed = await api.refreshSession(bioSession.refreshToken);
+      accessToken = refreshed.accessToken;
+      if (refreshed.refreshToken) {
+        refreshToken = refreshed.refreshToken;
+      }
+    } catch (err: any) {
+      if (err?.status === 401 || err?.status === 403) {
+        // Refresh token expired/revoked or user suspended — clear biometric vault and require password.
+        await authStorage.setBiometricsEnabled(false);
+        await authStorage.clearBiometricSession();
+        setBiometricsEnabled(false);
+        throw err;
+      }
+      // Network/offline error: fall back to cached biometric session.
     }
-    return false;
+
+    await authStorage.setAccessToken(accessToken);
+    await authStorage.setRefreshToken(refreshToken);
+    await authStorage.setUser(sessionUser);
+    await authStorage.setBiometricSession({
+      accessToken,
+      refreshToken,
+      user: sessionUser,
+    });
+
+    setToken(accessToken);
+    setUser(sessionUser);
+    offlineQueue.startPeriodicSync(30000);
+
+    // Refresh user profile in background
+    api
+      .getCurrentUser()
+      .then((fresh) => {
+        setUser(fresh);
+        authStorage.setUser(fresh);
+      })
+      .catch(() => {});
+
+    return true;
   };
 
   const loginWithFaceAuth = async (enrolled: EnrolledFaceData): Promise<boolean> => {
@@ -206,12 +265,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const toggleBiometrics = async (enabled: boolean) => {
-    await authStorage.setBiometricsEnabled(enabled);
-    if (!enabled) {
+  const toggleBiometrics = async (enabled: boolean): Promise<boolean> => {
+    if (enabled) {
+      if (!biometricStatus.isAvailable) {
+        return false;
+      }
+      const promptLabel =
+        biometricStatus.biometryType === 'FaceID'
+          ? 'Verify Face ID to enable quick login'
+          : biometricStatus.biometryType === 'TouchID'
+            ? 'Verify Fingerprint to enable quick login'
+            : 'Verify biometrics to enable quick login';
+
+      const verified = await biometricsService.authenticate(promptLabel);
+      if (!verified) {
+        return false;
+      }
+
+      const [accessToken, refreshToken, currentUser] = await Promise.all([
+        authStorage.getAccessToken(),
+        authStorage.getRefreshToken(),
+        authStorage.getUser(),
+      ]);
+
+      const resolvedToken = accessToken || token;
+      const resolvedUser = currentUser || user;
+      if (!resolvedToken || !refreshToken || !resolvedUser) {
+        return false;
+      }
+
+      await authStorage.setBiometricSession({
+        accessToken: resolvedToken,
+        refreshToken,
+        user: resolvedUser,
+      });
+      await authStorage.setBiometricsEnabled(true);
+      setBiometricsEnabled(true);
+      return true;
+    } else {
+      await authStorage.setBiometricsEnabled(false);
+      await authStorage.clearBiometricSession();
       await faceAuthStorage.clearEnrolledFace();
+      setBiometricsEnabled(false);
+      return true;
     }
-    setBiometricsEnabled(enabled);
   };
 
   const refreshUserInFlightRef = useRef<Promise<void> | null>(null);

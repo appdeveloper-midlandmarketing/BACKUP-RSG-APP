@@ -21,7 +21,6 @@ import { useAuth } from '../context/AuthContext';
 import { theme, loginColors } from '../theme';
 import { authStorage, DEFAULT_SERVER_URL } from '../services/storage';
 import { API_URL } from '../config';
-import { FaceAuthModal, faceAuthStorage, EnrolledFaceData } from '../plugins/faceAuth';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -76,8 +75,8 @@ export const LoginScreen: React.FC = () => {
   const {
     login,
     loginWithBiometrics,
-    loginWithFaceAuth,
     biometricStatus,
+    biometricsEnabled,
   } = useAuth();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -89,8 +88,7 @@ export const LoginScreen: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [serverUrl, setServerUrl] = useState('');
   const [showContact, setShowContact] = useState(false);
-  const [isFaceAuthAvailable, setIsFaceAuthAvailable] = useState(false);
-  const [showFaceLoginModal, setShowFaceLoginModal] = useState(false);
+  const [hasBiometricSession, setHasBiometricSession] = useState(false);
   const [showServerModal, setShowServerModal] = useState(false);
   const [customServerInput, setCustomServerInput] = useState('');
   const [testStatus, setTestStatus] = useState<{ loading: boolean; ok?: boolean; message?: string } | null>(null);
@@ -101,8 +99,10 @@ export const LoginScreen: React.FC = () => {
         setServerUrl(url);
         setCustomServerInput(url);
       });
-      // Check if Face Authentication is enabled and enrolled
-      faceAuthStorage.isFaceAuthEnrolled().then(setIsFaceAuthAvailable);
+      // Check if device biometrics login is enabled and a session is stored
+      authStorage.getBiometricSession().then((session) => {
+        setHasBiometricSession(!!session);
+      });
     }, [])
   );
 
@@ -149,27 +149,24 @@ export const LoginScreen: React.FC = () => {
     setErrorMessage(null);
   };
 
-  const handleFaceAuthSuccess = async (enrolled: EnrolledFaceData) => {
-    setShowFaceLoginModal(false);
-    setErrorMessage(null);
-    setIsLoading(true);
-    try {
-      const ok = await loginWithFaceAuth(enrolled);
-      if (!ok) {
-        setErrorMessage('Face authentication verified, but stored session expired. Please sign in with password.');
-      }
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Face authentication login failed. Please sign in with password.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   // Biometric unlock is OPTIONAL and manual-only: it is never auto-triggered
   // on mount, so it can never block normal email/password login.
   const handleBiometricUnlock = async () => {
     setErrorMessage(null);
-    await loginWithBiometrics();
+    setIsLoading(true);
+    try {
+      const ok = await loginWithBiometrics();
+      if (!ok) {
+        setHasBiometricSession(false);
+      }
+    } catch (err: any) {
+      setHasBiometricSession(false);
+      setErrorMessage(
+        err?.message || 'Biometric session expired. Please sign in with your password.'
+      );
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleLogin = async () => {
@@ -204,6 +201,15 @@ export const LoginScreen: React.FC = () => {
         setErrorMessage(
           err?.message ||
             'This account has been suspended. Please contact operations management.'
+        );
+      } else if (
+        status === 429 ||
+        status === 423 ||
+        code === 'TOO_MANY_ATTEMPTS' ||
+        code === 'ACCOUNT_LOCKED'
+      ) {
+        setErrorMessage(
+          err?.message || 'Too many failed login attempts. Please try again later.'
         );
       } else {
         setErrorMessage(
@@ -432,22 +438,30 @@ export const LoginScreen: React.FC = () => {
                   )}
                 </TouchableOpacity>
 
-                {/* Face Authentication Login Button (Pluggable Module) */}
-                {isFaceAuthAvailable && (
+                {/* Native Device Biometric Login Button (Face ID / Fingerprint) */}
+                {biometricsEnabled && biometricStatus.isAvailable && hasBiometricSession && (
                   <TouchableOpacity
                     style={styles.faceAuthButton}
-                    onPress={() => setShowFaceLoginModal(true)}
+                    onPress={handleBiometricUnlock}
                     activeOpacity={0.85}
                     disabled={isLoading}
                   >
                     <View style={styles.buttonContentRow}>
                       <MaterialCommunityIcons
-                        name="face-recognition"
+                        name={
+                          biometricStatus.biometryType === 'FaceID'
+                            ? 'face-recognition'
+                            : 'fingerprint'
+                        }
                         size={21}
                         color={theme.colors.primary}
                       />
                       <Text style={styles.faceAuthButtonText}>
-                        Face Authentication
+                        {biometricStatus.biometryType === 'FaceID'
+                          ? 'Sign in with Face ID'
+                          : biometricStatus.biometryType === 'TouchID'
+                            ? 'Sign in with Fingerprint'
+                            : 'Biometric Login'}
                       </Text>
                     </View>
                   </TouchableOpacity>
@@ -501,14 +515,6 @@ export const LoginScreen: React.FC = () => {
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
-
-      {/* ─── Pluggable Face Authentication Modal ─── */}
-      <FaceAuthModal
-        visible={showFaceLoginModal}
-        mode="login"
-        onClose={() => setShowFaceLoginModal(false)}
-        onSuccess={handleFaceAuthSuccess}
-      />
 
       {/* ─── Server Configuration Modal ─── */}
       <Modal

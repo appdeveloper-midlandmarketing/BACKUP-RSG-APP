@@ -7,6 +7,8 @@ import { leavePlugin } from './leave';
 import { payrollPlugin } from './payroll';
 import { notificationsPlugin } from './notifications';
 import { permissionsPlugin } from './permissions';
+import { backgroundGeofencePlugin } from './background-geofence';
+import { gpsSecurityPlugin } from './gps-security';
 
 /**
  * ============================================================================
@@ -26,4 +28,6 @@ export const plugins: MobilePlugin[] = [
   payrollPlugin,
   notificationsPlugin,
   permissionsPlugin,
+  backgroundGeofencePlugin,
+  gpsSecurityPlugin,
 ];

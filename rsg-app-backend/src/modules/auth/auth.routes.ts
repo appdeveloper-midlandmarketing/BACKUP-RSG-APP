@@ -79,8 +79,14 @@ const router = Router();
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ApiError'
+ *       423:
+ *         description: Account locked after too many failed login attempts
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiError'
  *       429:
- *         description: Rate limit exceeded
+ *         description: Temporary login cooldown (5 minutes after 3 failed attempts) or rate limit exceeded
  *         content:
  *           application/json:
  *             schema:
@@ -242,8 +248,14 @@ router.post('/forgot-password', authLimiter, forgotPasswordHandler);
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ApiError'
+ *       423:
+ *         description: Account locked after too many failed login attempts
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiError'
  *       429:
- *         description: Rate limit exceeded
+ *         description: Temporary login cooldown (5 minutes after 3 failed attempts) or rate limit exceeded
  *         content:
  *           application/json:
  *             schema:

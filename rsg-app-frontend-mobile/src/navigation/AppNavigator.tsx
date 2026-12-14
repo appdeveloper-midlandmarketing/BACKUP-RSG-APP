@@ -28,7 +28,7 @@ import { RotaScreen } from '../screens/RotaScreen';
 import { InsightsScreen } from '../screens/InsightsScreen';
 import { MoreScreen } from '../screens/MoreScreen';
 import { OccurrenceBookScreen } from '../plugins/occurrence-book';
-import { getPluginScreens, getPluginTabs, getPluginRootOverlays } from '../plugins';
+import { getPluginScreens, getPluginTabs, getPluginRootOverlays, getPluginAppOverlays } from '../plugins';
 import { SosTriggerModal } from '../plugins/sos';
 
 interface NavIconProps {
@@ -543,6 +543,9 @@ export const AppNavigator: React.FC = () => {
         getPluginRootOverlays().map((Overlay, idx) => (
           <Overlay key={`plugin-overlay-${idx}`} />
         ))}
+      {getPluginAppOverlays().map((Overlay, idx) => (
+        <Overlay key={`plugin-app-overlay-${idx}`} />
+      ))}
     </View>
   );
 };

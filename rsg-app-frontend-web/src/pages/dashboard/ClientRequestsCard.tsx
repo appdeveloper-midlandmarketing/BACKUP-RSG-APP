@@ -21,6 +21,7 @@ interface ClientRequestsCardProps {
   error?: string | null;
   onRetry: () => void;
   requests: DashboardClientRequestItem[];
+  rangeLabel: string;
   onNavigate: (path: string) => void;
 }
 
@@ -69,7 +70,7 @@ function getRequestStatusChip(status?: string): {
 }
 
 export const ClientRequestsCard: React.FC<ClientRequestsCardProps> = React.memo(
-  ({ isLoading, error, onRetry, requests, onNavigate }) => {
+  ({ isLoading, error, onRetry, requests, rangeLabel, onNavigate }) => {
     const unreadCount = requests.filter((r) => r.status === 'open').length;
     const visibleRequests = requests.slice(0, 3);
 
@@ -83,6 +84,7 @@ export const ClientRequestsCard: React.FC<ClientRequestsCardProps> = React.memo(
           <div className="dash-panel-heading-min">
             <div className="dash-panel-title-row">
               <h2 className="dash-section-title">Client requests</h2>
+              <span className="dash-chip-neutral">{rangeLabel}</span>
               {!isLoading && !error && unreadCount > 0 && (
                 <span className="dash-count-badge is-alert dash-num">{unreadCount} new</span>
               )}

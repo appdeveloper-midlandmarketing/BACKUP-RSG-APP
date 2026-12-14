@@ -1,22 +1,12 @@
 import React, { useMemo } from 'react';
 import { getFlatWorldMapDots } from './globeLandData';
-import type { GlobePinItem, GlobePinState, GlobeScreenPos } from './GlobeCanvas3D';
+import {
+  formatBranchStatusWords,
+  parseBranchCoordinates,
+  spreadOverlappingCoords,
+} from './globeDataUtils';
+import type { GlobePinItem, GlobeScreenPos } from './GlobeCanvas3D';
 import type { DashboardBranchOption } from './dashboardTypes';
-
-function hasValidCoords(b: DashboardBranchOption): boolean {
-  if (b.lat === null || b.lat === undefined || b.lng === null || b.lng === undefined) {
-    return false;
-  }
-  const lat = Number(b.lat);
-  const lng = Number(b.lng);
-  return !Number.isNaN(lat) && !Number.isNaN(lng);
-}
-
-function getPinStatusWord(state: GlobePinState): 'Idle' | 'On duty' | 'Alert' {
-  if (state === 'critical' || state === 'open' || state === 'acknowledged') return 'Alert';
-  if (state === 'duty') return 'On duty';
-  return 'Idle';
-}
 
 export interface FlatWorldMapFallbackProps {
   pins: GlobePinItem[];
@@ -38,21 +28,22 @@ const FlatWorldMapFallback: React.FC<FlatWorldMapFallbackProps> = React.memo(
     });
 
     const clientArcPaths = useMemo(() => {
-      const byClient = new Map<string, DashboardBranchOption[]>();
+      const byClient = new Map<string, Array<{ lat: number; lng: number }>>();
       for (const b of allBranches) {
-        if (!hasValidCoords(b)) continue;
+        const parsed = parseBranchCoordinates(b);
+        if (!parsed.valid || parsed.lat === null || parsed.lng === null) continue;
         const cId = b.client_id ?? b.client?.id;
         if (!cId) continue;
         const list = byClient.get(cId);
-        if (list) list.push(b);
-        else byClient.set(cId, [b]);
+        if (list) list.push({ lat: parsed.lat, lng: parsed.lng });
+        else byClient.set(cId, [{ lat: parsed.lat, lng: parsed.lng }]);
       }
       const paths: string[] = [];
       for (const grp of byClient.values()) {
         if (grp.length < 2) continue;
         for (let i = 0; i < grp.length - 1; i++) {
-          const p1 = toXY(Number(grp[i].lat), Number(grp[i].lng));
-          const p2 = toXY(Number(grp[i + 1].lat), Number(grp[i + 1].lng));
+          const p1 = toXY(grp[i].lat, grp[i].lng);
+          const p2 = toXY(grp[i + 1].lat, grp[i + 1].lng);
           const mx = (p1.x + p2.x) / 2;
           const my =
             Math.min(p1.y, p2.y) -
@@ -62,6 +53,46 @@ const FlatWorldMapFallback: React.FC<FlatWorldMapFallbackProps> = React.memo(
       }
       return paths;
     }, [allBranches]);
+
+    const positionedPins = useMemo(() => {
+      const validEntries: Array<{ item: GlobePinItem; id: string; lat: number; lng: number }> = [];
+      for (const pin of pins) {
+        const parsed = parseBranchCoordinates(pin.branch);
+        if (!parsed.valid || parsed.lat === null || parsed.lng === null) continue;
+        validEntries.push({ item: pin, id: pin.branch.id, lat: parsed.lat, lng: parsed.lng });
+      }
+      const geoSpread = spreadOverlappingCoords(validEntries).map((e) => ({
+        pin: e.item,
+        ...toXY(e.displayLat, e.displayLng),
+      }));
+
+      // Ensure pins within 12 SVG px never hide each other on the 2D fallback map
+      const visited = new Set<number>();
+      for (let i = 0; i < geoSpread.length; i++) {
+        if (visited.has(i)) continue;
+        const grp = [i];
+        visited.add(i);
+        for (let j = i + 1; j < geoSpread.length; j++) {
+          if (visited.has(j)) continue;
+          if (Math.hypot(geoSpread[j].x - geoSpread[i].x, geoSpread[j].y - geoSpread[i].y) < 12) {
+            grp.push(j);
+            visited.add(j);
+          }
+        }
+        if (grp.length > 1) {
+          const avgX = grp.reduce((s, idx) => s + geoSpread[idx].x, 0) / grp.length;
+          const avgY = grp.reduce((s, idx) => s + geoSpread[idx].y, 0) / grp.length;
+          const rad = 7 + Math.min(8, (grp.length - 2) * 2);
+          grp.forEach((idx, k) => {
+            const ang = (2 * Math.PI * k) / grp.length;
+            geoSpread[idx].x = Number((avgX + rad * Math.cos(ang)).toFixed(1));
+            geoSpread[idx].y = Number((avgY + rad * Math.sin(ang)).toFixed(1));
+          });
+        }
+      }
+
+      return geoSpread;
+    }, [pins]);
 
     return (
       <svg
@@ -128,23 +159,23 @@ const FlatWorldMapFallback: React.FC<FlatWorldMapFallbackProps> = React.memo(
           />
         ))}
 
-        {pins
-          .filter((p) => hasValidCoords(p.branch))
-          .map((pin) => {
-            const { x, y } = toXY(Number(pin.branch.lat), Number(pin.branch.lng));
+        {positionedPins.map(({ pin, x, y }) => {
             const isCritical = pin.pinState === 'critical';
             const isOpen = pin.pinState === 'open';
-            const isAck = pin.pinState === 'acknowledged';
+            const isAlertPin = isCritical || isOpen;
             const isDuty = pin.pinState === 'duty';
+            const hasDutyOverlap = isAlertPin && pin.guardsOnDutyCount > 0;
+            const alertCount = pin.openAlerts.length;
             const isSelected = selectedBranchId === pin.branch.id;
-            const fill =
-              isCritical || isOpen || isAck
-                ? 'var(--dash-pin-alert)'
-                : isDuty
-                ? 'var(--dash-pin-duty)'
-                : 'var(--dash-pin-idle)';
+            const fill = isAlertPin
+              ? 'var(--dash-pin-alert)'
+              : isDuty
+              ? 'var(--dash-pin-duty)'
+              : 'var(--dash-pin-idle)';
             const ringStroke = isSelected
               ? 'var(--dash-text)'
+              : hasDutyOverlap
+              ? 'var(--dash-pin-duty)'
               : pin.pinState === 'idle'
               ? 'var(--dash-pin-idle-ring)'
               : 'var(--dash-globe-ocean-edge)';
@@ -158,7 +189,10 @@ const FlatWorldMapFallback: React.FC<FlatWorldMapFallbackProps> = React.memo(
                 opacity={pin.dimmed ? 0.25 : 1}
                 role="button"
                 tabIndex={0}
-                aria-label={`${pin.branch.name}: ${getPinStatusWord(pin.pinState)}, ${pin.guardsOnDutyCount} on duty`}
+                aria-label={`${pin.branch.name}: ${formatBranchStatusWords(
+                  pin.guardsOnDutyCount,
+                  alertCount
+                )}`}
                 onClick={() => onSelectPin(pin, screenPos)}
                 onMouseEnter={() => onHoverPin(pin, screenPos)}
                 onMouseLeave={() => onHoverPin(null)}
@@ -170,28 +204,20 @@ const FlatWorldMapFallback: React.FC<FlatWorldMapFallbackProps> = React.memo(
                 }}
               >
                 <circle r="14" fill="transparent" />
-                {(isCritical || isOpen) && (
+                {isAlertPin && (
                   <circle
-                    r={isCritical ? 12 : 9}
+                    r={isCritical ? 12 : 9.5}
                     fill="none"
                     stroke="var(--dash-pin-alert)"
                     strokeWidth="1.8"
                     className={`dash-globe-pulse-ring${isCritical ? ' is-fast' : ''}`}
                   />
                 )}
-                {isAck && (
-                  <circle
-                    r="10"
-                    fill="none"
-                    stroke="var(--dash-pin-alert)"
-                    strokeWidth="2"
-                  />
-                )}
                 <circle
-                  r={isCritical || isOpen ? 6.5 : isDuty ? 5.8 : 5}
+                  r={isAlertPin ? 6.5 : isDuty ? 5.8 : 5}
                   fill={fill}
                   stroke={ringStroke}
-                  strokeWidth="1.8"
+                  strokeWidth={hasDutyOverlap ? '2.2' : '1.8'}
                   className={
                     isCritical
                       ? 'dash-svg-blink-fast'
@@ -200,6 +226,49 @@ const FlatWorldMapFallback: React.FC<FlatWorldMapFallbackProps> = React.memo(
                       : undefined
                   }
                 />
+                {alertCount > 1 && (
+                  <g transform="translate(8, -8)">
+                    <rect
+                      x="-8"
+                      y="-6"
+                      width={alertCount > 99 ? 22 : alertCount > 9 ? 18 : 14}
+                      height="12"
+                      rx="6"
+                      fill="var(--dash-pin-alert)"
+                      stroke="var(--color-text-on-primary)"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x={alertCount > 99 ? 3 : alertCount > 9 ? 1 : -1}
+                      y="3"
+                      textAnchor="middle"
+                      fontSize="8"
+                      fontWeight="800"
+                      fill="var(--color-text-on-primary)"
+                    >
+                      {alertCount}
+                    </text>
+                  </g>
+                )}
+                {hasDutyOverlap && (
+                  <g transform="translate(8, 7)">
+                    <circle
+                      r="6"
+                      fill="var(--dash-pin-duty)"
+                      stroke="var(--color-text-on-primary)"
+                      strokeWidth="1.2"
+                    />
+                    <text
+                      y="3"
+                      textAnchor="middle"
+                      fontSize="8"
+                      fontWeight="800"
+                      fill="var(--color-text-on-primary)"
+                    >
+                      {pin.guardsOnDutyCount}
+                    </text>
+                  </g>
+                )}
               </g>
             );
           })}

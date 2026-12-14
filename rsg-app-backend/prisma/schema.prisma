@@ -149,8 +149,11 @@ model User {
   id_number            String?
   restrict_early_start Boolean           @default(true)
   auto_checkout        Boolean           @default(true)
-  managerial_access    Boolean           @default(false)
-  created_at           DateTime          @default(now())
+  managerial_access     Boolean           @default(false)
+  failed_login_attempts Int               @default(0)
+  locked_until          DateTime?
+  is_locked             Boolean           @default(false)
+  created_at            DateTime          @default(now())
   updated_at           DateTime          @updatedAt
 
   client               Client?           @relation(fields: [client_id], references: [id], onDelete: SetNull)

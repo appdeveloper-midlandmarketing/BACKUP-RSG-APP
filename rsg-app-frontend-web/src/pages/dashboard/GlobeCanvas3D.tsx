@@ -2,6 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildLandGeometryData, latLngToCartesian } from './globeLandData';
+import {
+  formatBranchStatusWords,
+  parseBranchCoordinates,
+  spreadOverlappingCoords,
+} from './globeDataUtils';
 import type { DashboardAlertItem, DashboardBranchOption } from './dashboardTypes';
 
 export type GlobePinState = 'critical' | 'open' | 'acknowledged' | 'duty' | 'idle';
@@ -21,6 +26,8 @@ export interface GlobeClusterItem {
   pins: GlobePinItem[];
   primaryPin: GlobePinItem;
   pinState: GlobePinState;
+  totalGuardsOnDuty: number;
+  totalOpenAlerts: number;
   dimmed: boolean;
   lat: number;
   lng: number;
@@ -44,6 +51,7 @@ export interface GlobeScreenPos {
 export interface GlobeCanvas3DProps {
   pins: GlobePinItem[];
   allActiveBranchesForArcs: DashboardBranchOption[];
+  initialCenter?: { lat: number; lng: number };
   ecoMode: boolean;
   selectedBranchId: string | null;
   cameraCommand: GlobeCameraCommand | null;
@@ -51,13 +59,33 @@ export interface GlobeCanvas3DProps {
   isStageVisible: boolean;
   onHoverCluster: (cluster: GlobeClusterItem | null, pos?: GlobeScreenPos) => void;
   onClickCluster: (cluster: GlobeClusterItem, pos?: GlobeScreenPos) => void;
+  onClustersChange?: (clusters: GlobeClusterItem[]) => void;
   onUserInteract: () => void;
   onWebGLUnavailable: () => void;
 }
 
 const GLOBE_RADIUS = 1.0;
 const FOV_DEG = 38;
-const CLUSTER_RADIUS_PX = 26;
+const CLUSTER_RADIUS_PX = 12;
+const MIN_CAMERA_DIST = 1.18;
+
+function slerpUnitVectors(from: THREE.Vector3, to: THREE.Vector3, t: number): THREE.Vector3 {
+  const dot = Math.max(-1, Math.min(1, from.dot(to)));
+  if (dot > 0.9995) {
+    return from.clone().lerp(to, t).normalize();
+  }
+  if (dot < -0.9995) {
+    // Nearly antipodal: pick a stable orthogonal axis so flight smoothly arcs around the sphere
+    const ortho = Math.abs(from.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    const axis = new THREE.Vector3().crossVectors(from, ortho).normalize();
+    return from.clone().applyAxisAngle(axis, Math.PI * t).normalize();
+  }
+  const theta = Math.acos(dot);
+  const sinTheta = Math.sin(theta);
+  const w1 = Math.sin((1 - t) * theta) / sinTheta;
+  const w2 = Math.sin(t * theta) / sinTheta;
+  return from.clone().multiplyScalar(w1).add(to.clone().multiplyScalar(w2)).normalize();
+}
 
 const STATE_PRIORITY: Record<GlobePinState, number> = {
   critical: 5,
@@ -65,14 +93,6 @@ const STATE_PRIORITY: Record<GlobePinState, number> = {
   acknowledged: 3,
   duty: 2,
   idle: 1,
-};
-
-const STATE_LABEL: Record<GlobePinState, string> = {
-  critical: 'Alert',
-  open: 'Alert',
-  acknowledged: 'Alert (Acknowledged)',
-  duty: 'On duty',
-  idle: 'Idle',
 };
 
 function parseCssColor(
@@ -207,6 +227,7 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
   ({
     pins,
     allActiveBranchesForArcs,
+    initialCenter,
     ecoMode,
     selectedBranchId,
     cameraCommand,
@@ -214,6 +235,7 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
     isStageVisible,
     onHoverCluster,
     onClickCluster,
+    onClustersChange,
     onUserInteract,
     onWebGLUnavailable,
   }) => {
@@ -224,16 +246,19 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
     const clusterCoordsRef = useRef<Map<string, { x: number; y: number; visible: boolean }>>(
       new Map()
     );
+    const initialCenterRef = useRef(initialCenter ?? { lat: 28, lng: -8 });
 
     const callbacksRef = useRef({
       onHoverCluster,
       onClickCluster,
+      onClustersChange,
       onUserInteract,
       onWebGLUnavailable,
     });
     callbacksRef.current = {
       onHoverCluster,
       onClickCluster,
+      onClustersChange,
       onUserInteract,
       onWebGLUnavailable,
     };
@@ -284,11 +309,14 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
       isHoveringPin: boolean;
       pinEntries: Array<{
         pin: GlobePinItem;
+        lat: number;
+        lng: number;
         worldPos: THREE.Vector3;
       }>;
       rebuildLandAndNet: () => void;
       rebuildArcs: () => void;
       rebuildPinEntries: () => void;
+      projectAndClusterPins: () => void;
       applyTheme: () => void;
       syncSize: () => void;
       ensureLoop: () => void;
@@ -344,7 +372,11 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
       const scene = new THREE.Scene();
       const overviewDist = computeOverviewDistance(initW, initH);
       const camera = new THREE.PerspectiveCamera(FOV_DEG, initW / initH, 0.1, 30);
-      const [cx, cy, cz] = latLngToCartesian(28, -8, overviewDist);
+      const [cx, cy, cz] = latLngToCartesian(
+        initialCenterRef.current.lat,
+        initialCenterRef.current.lng,
+        overviewDist
+      );
       camera.position.set(cx, cy, cz);
 
       const controls = new OrbitControls(camera, renderer.domElement);
@@ -353,7 +385,7 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
       controls.enablePan = false;
       controls.rotateSpeed = 0.65;
       controls.zoomSpeed = 0.85;
-      controls.minDistance = 1.48;
+      controls.minDistance = MIN_CAMERA_DIST;
       controls.maxDistance = Math.max(5.4, overviewDist * 1.4);
 
       const theme = readGlobeTheme();
@@ -525,14 +557,13 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
         const byClient = new Map<string, DashboardBranchOption[]>();
 
         for (const b of branches) {
-          const lat = Number(b.lat);
-          const lng = Number(b.lng);
-          if (Number.isNaN(lat) || Number.isNaN(lng)) continue;
+          const parsed = parseBranchCoordinates(b);
+          if (!parsed.valid || parsed.lat === null || parsed.lng === null) continue;
           const cId = b.client_id ?? b.client?.id;
           if (!cId) continue;
           const list = byClient.get(cId);
-          if (list) list.push(b);
-          else byClient.set(cId, [b]);
+          if (list) list.push({ ...b, lat: parsed.lat, lng: parsed.lng });
+          else byClient.set(cId, [{ ...b, lat: parsed.lat, lng: parsed.lng }]);
         }
 
         for (const groupBranches of byClient.values()) {
@@ -629,30 +660,31 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
       const rebuildPinEntries = () => {
         const refs = sceneRefs.current;
         if (!refs) return;
-        refs.pinEntries = stateRef.current.pins
-          .filter((p) => {
-            const lat = Number(p.branch.lat);
-            const lng = Number(p.branch.lng);
-            return (
-              p.branch.lat !== null &&
-              p.branch.lat !== undefined &&
-              p.branch.lng !== null &&
-              p.branch.lng !== undefined &&
-              !Number.isNaN(lat) &&
-              !Number.isNaN(lng)
-            );
-          })
-          .map((pin) => {
-            const [px, py, pz] = latLngToCartesian(
-              Number(pin.branch.lat),
-              Number(pin.branch.lng),
-              GLOBE_RADIUS * 1.015
-            );
-            return {
-              pin,
-              worldPos: new THREE.Vector3(px, py, pz),
-            };
+        const validInput: Array<{ item: GlobePinItem; id: string; lat: number; lng: number }> = [];
+        for (const pin of stateRef.current.pins) {
+          const parsed = parseBranchCoordinates(pin.branch);
+          if (!parsed.valid || parsed.lat === null || parsed.lng === null) continue;
+          validInput.push({
+            item: pin,
+            id: pin.branch.id,
+            lat: parsed.lat,
+            lng: parsed.lng,
           });
+        }
+        const spread = spreadOverlappingCoords(validInput);
+        refs.pinEntries = spread.map((entry) => {
+          const [px, py, pz] = latLngToCartesian(
+            entry.displayLat,
+            entry.displayLng,
+            GLOBE_RADIUS * 1.015
+          );
+          return {
+            pin: entry.item,
+            lat: entry.lat,
+            lng: entry.lng,
+            worldPos: new THREE.Vector3(px, py, pz),
+          };
+        });
       };
 
       const projectAndClusterPins = () => {
@@ -665,6 +697,8 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
 
         interface VisibleScreenEntry {
           pin: GlobePinItem;
+          lat: number;
+          lng: number;
           worldPos: THREE.Vector3;
           x: number;
           y: number;
@@ -674,18 +708,29 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
         for (const e of entries) {
           const pinDir = e.worldPos.clone().normalize();
           // Front-hemisphere visibility check
-          if (pinDir.dot(camDir) < 0.06) continue;
+          if (pinDir.dot(camDir) < 0.04) continue;
           const proj = e.worldPos.clone().project(refs.camera);
           const x = ((proj.x + 1) / 2) * w;
           const y = ((-proj.y + 1) / 2) * h;
           if (x < -20 || x > w + 20 || y < -20 || y > h + 20) continue;
-          visibleEntries.push({ pin: e.pin, worldPos: e.worldPos, x, y });
+          visibleEntries.push({
+            pin: e.pin,
+            lat: e.lat,
+            lng: e.lng,
+            worldPos: e.worldPos,
+            x,
+            y,
+          });
         }
 
-        // Greedy screen-space clustering within CLUSTER_RADIUS_PX
+        // Greedy screen-space clustering ONLY when pins are closer than 12px on screen
         const sorted = visibleEntries
           .slice()
-          .sort((a, b) => STATE_PRIORITY[b.pin.pinState] - STATE_PRIORITY[a.pin.pinState]);
+          .sort((a, b) => {
+            const pDiff = STATE_PRIORITY[b.pin.pinState] - STATE_PRIORITY[a.pin.pinState];
+            if (pDiff !== 0) return pDiff;
+            return a.pin.branch.id.localeCompare(b.pin.branch.id);
+          });
 
         const formed: Array<{
           key: string;
@@ -695,6 +740,10 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
           dimmed: boolean;
           x: number;
           y: number;
+          sumX: number;
+          sumY: number;
+          sumLat: number;
+          sumLng: number;
           lat: number;
           lng: number;
           worldPos: THREE.Vector3;
@@ -702,14 +751,25 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
 
         for (const item of sorted) {
           let targetGroup: (typeof formed)[number] | null = null;
+          let bestDist = CLUSTER_RADIUS_PX;
           for (const grp of formed) {
-            if (Math.hypot(grp.x - item.x, grp.y - item.y) <= CLUSTER_RADIUS_PX) {
+            const distPx = Math.hypot(grp.x - item.x, grp.y - item.y);
+            if (distPx < bestDist) {
+              bestDist = distPx;
               targetGroup = grp;
-              break;
             }
           }
           if (targetGroup) {
             targetGroup.pins.push(item.pin);
+            targetGroup.sumX += item.x;
+            targetGroup.sumY += item.y;
+            targetGroup.sumLat += item.lat;
+            targetGroup.sumLng += item.lng;
+            const n = targetGroup.pins.length;
+            targetGroup.x = targetGroup.sumX / n;
+            targetGroup.y = targetGroup.sumY / n;
+            targetGroup.lat = targetGroup.sumLat / n;
+            targetGroup.lng = targetGroup.sumLng / n;
             if (!item.pin.dimmed) targetGroup.dimmed = false;
           } else {
             formed.push({
@@ -720,16 +780,25 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
               dimmed: item.pin.dimmed,
               x: item.x,
               y: item.y,
-              lat: Number(item.pin.branch.lat),
-              lng: Number(item.pin.branch.lng),
+              sumX: item.x,
+              sumY: item.y,
+              sumLat: item.lat,
+              sumLng: item.lng,
+              lat: item.lat,
+              lng: item.lng,
               worldPos: item.worldPos,
             });
           }
         }
 
         const nextClusters: GlobeClusterItem[] = formed.map((g) => {
+          const totalGuardsOnDuty = g.pins.reduce((sum, p) => sum + p.guardsOnDutyCount, 0);
+          const totalOpenAlerts = g.pins.reduce((sum, p) => sum + p.openAlerts.length, 0);
           const key = g.pins
-            .map((p) => `${p.branch.id}:${p.pinState}:${p.dimmed ? 1 : 0}:${p.guardsOnDutyCount}`)
+            .map(
+              (p) =>
+                `${p.branch.id}:${p.pinState}:${p.dimmed ? 1 : 0}:${p.guardsOnDutyCount}:${p.openAlerts.length}`
+            )
             .sort()
             .join('|');
           clusterCoordsRef.current.set(key, {
@@ -742,6 +811,8 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
             pins: g.pins,
             primaryPin: g.primaryPin,
             pinState: g.pinState,
+            totalGuardsOnDuty,
+            totalOpenAlerts,
             dimmed: g.dimmed,
             lat: g.lat,
             lng: g.lng,
@@ -753,6 +824,7 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
         if (sig !== clusterSignatureRef.current) {
           clusterSignatureRef.current = sig;
           setClusters(nextClusters);
+          callbacksRef.current.onClustersChange?.(nextClusters);
         }
 
         // Update DOM pin transforms directly for 60fps zero-re-render tracking
@@ -823,7 +895,7 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
         if (refs.flyAnim.active) {
           const rawT = Math.min(1, (nowMs - refs.flyAnim.startTime) / refs.flyAnim.duration);
           const eased = easeInOutCubic(rawT);
-          const dir = refs.flyAnim.fromDir.clone().lerp(refs.flyAnim.toDir, eased).normalize();
+          const dir = slerpUnitVectors(refs.flyAnim.fromDir, refs.flyAnim.toDir, eased);
           const dist =
             refs.flyAnim.fromDist + (refs.flyAnim.toDist - refs.flyAnim.fromDist) * eased;
           camera.position.copy(dir.multiplyScalar(dist));
@@ -889,6 +961,7 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
         rebuildLandAndNet,
         rebuildArcs,
         rebuildPinEntries,
+        projectAndClusterPins,
         applyTheme,
         syncSize,
         ensureLoop,
@@ -947,6 +1020,7 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
       refs.rebuildPinEntries();
       clusterSignatureRef.current = '';
       refs.renderer.render(refs.scene, refs.camera);
+      refs.projectAndClusterPins();
     }, [pins, allActiveBranchesForArcs]);
 
     // Pause / resume rAF on visibility
@@ -968,15 +1042,16 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
 
       let targetDist = refs.overviewDist;
       if (cameraCommand.mode === 'branch') {
-        targetDist = Math.min(refs.overviewDist * 0.56, 1.92);
+        targetDist = Math.min(refs.overviewDist * 0.52, 1.72);
       } else if (cameraCommand.mode === 'fit') {
         const span = cameraCommand.spanRad ?? 0.2;
         const halfFov = ((FOV_DEG / 2) * Math.PI) / 180;
         const fitDist =
           (Math.sin(Math.min(Math.max(span / 2, 0.08), 1.35)) / Math.tan(halfFov)) * 1.45 + 1.05;
-        targetDist = Math.min(Math.max(fitDist, 1.95), refs.overviewDist);
+        targetDist = Math.min(Math.max(fitDist, 1.78), refs.overviewDist);
       } else if (cameraCommand.mode === 'cluster') {
-        targetDist = cameraCommand.targetDist ?? Math.max(1.48, curDist * 0.55);
+        targetDist =
+          cameraCommand.targetDist ?? Math.max(MIN_CAMERA_DIST, Math.min(curDist * 0.45, 1.24));
       }
 
       if (ecoMode) {
@@ -984,6 +1059,7 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
         refs.camera.position.copy(toDir.multiplyScalar(targetDist));
         refs.controls.update();
         refs.renderer.render(refs.scene, refs.camera);
+        refs.projectAndClusterPins();
         return;
       }
 
@@ -1003,18 +1079,25 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
         <div className="dash-globe-pins-layer" aria-label="Branch pins overlay">
           {clusters.map((cluster) => {
             const isMulti = cluster.pins.length > 1;
+            const isAlertPin = cluster.pinState === 'critical' || cluster.pinState === 'open';
+            const hasDutyOverlap = isAlertPin && cluster.totalGuardsOnDuty > 0;
+            const showAlertCountBadge = !isMulti && cluster.totalOpenAlerts > 1;
             const isSelected = cluster.pins.some((p) => p.branch.id === selectedBranchId);
             const initPos = clusterCoordsRef.current.get(cluster.key);
             const transformStyle = initPos
               ? `translate3d(${initPos.x}px, ${initPos.y}px, 0) translate(-50%, -50%)`
               : 'translate3d(-9999px, -9999px, 0)';
+            const statusWords = formatBranchStatusWords(
+              cluster.totalGuardsOnDuty,
+              cluster.totalOpenAlerts
+            );
             const label = isMulti
-              ? `${cluster.pins.length} branches (${STATE_LABEL[cluster.pinState]}). Click to zoom in.`
+              ? `${cluster.pins.length} branches (${statusWords}). Click to expand and zoom in.`
               : `${cluster.primaryPin.branch.name}${
                   cluster.primaryPin.branch.client?.name
                     ? ` (${cluster.primaryPin.branch.client.name})`
                     : ''
-                }: ${STATE_LABEL[cluster.pinState]}, ${cluster.primaryPin.guardsOnDutyCount} on duty`;
+                }: ${statusWords}`;
 
             return (
               <button
@@ -1025,8 +1108,8 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
                 }}
                 type="button"
                 className={`dash-3d-pin is-${cluster.pinState}${isMulti ? ' is-cluster' : ''}${
-                  cluster.dimmed ? ' is-dimmed' : ''
-                }${isSelected ? ' is-selected' : ''}`}
+                  hasDutyOverlap ? ' has-duty-overlap' : ''
+                }${cluster.dimmed ? ' is-dimmed' : ''}${isSelected ? ' is-selected' : ''}`}
                 style={{ transform: transformStyle }}
                 aria-label={label}
                 onMouseEnter={() => {
@@ -1054,23 +1137,31 @@ const GlobeCanvas3D: React.FC<GlobeCanvas3DProps> = React.memo(
                   )
                 }
               >
-                {(cluster.pinState === 'critical' || cluster.pinState === 'open') && (
-                  <>
-                    <span className="dash-pin-pulse-ring" aria-hidden="true" />
-                    {cluster.pinState === 'critical' && (
-                      <span className="dash-pin-pulse-ring is-second" aria-hidden="true" />
-                    )}
-                  </>
-                )}
-                {cluster.pinState === 'acknowledged' && (
-                  <span className="dash-pin-steady-ring" aria-hidden="true" />
-                )}
+                {/* Strictly ONE blink/pulse animation regardless of alert count */}
+                {isAlertPin && <span className="dash-pin-pulse-ring" aria-hidden="true" />}
+                {hasDutyOverlap && <span className="dash-pin-duty-ring" aria-hidden="true" />}
                 {isSelected && <span className="dash-pin-focus-ring" aria-hidden="true" />}
                 <span className="dash-pin-core">
                   {isMulti ? (
                     <span className="dash-pin-num dash-num">{cluster.pins.length}</span>
                   ) : null}
                 </span>
+                {showAlertCountBadge && (
+                  <span
+                    className="dash-pin-alert-badge dash-num"
+                    aria-hidden="true"
+                  >
+                    {cluster.totalOpenAlerts}
+                  </span>
+                )}
+                {hasDutyOverlap && (
+                  <span
+                    className="dash-pin-guard-badge dash-num"
+                    aria-hidden="true"
+                  >
+                    {cluster.totalGuardsOnDuty}
+                  </span>
+                )}
               </button>
             );
           })}

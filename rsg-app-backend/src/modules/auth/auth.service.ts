@@ -31,6 +31,10 @@ import {
   verifyFaceMatch,
 } from './face-recognition';
 
+const COOLDOWN_ATTEMPTS = 3;
+const COOLDOWN_DURATION_MS = 5 * 60 * 1000; // 5 minutes
+const MAX_FAILED_ATTEMPTS = 10;
+
 export class AuthService {
   /**
    * Authenticate user with email and password.
@@ -83,16 +87,132 @@ export class AuthService {
       );
     }
 
-    const isPasswordValid =
-      (await bcrypt.compare(input.password, user.password_hash)) ||
-      (await bcrypt.compare(input.password.trim(), user.password_hash));
-    if (!isPasswordValid) {
+    if (user.is_locked) {
       await recordAuditLog({
         userId: user.id,
         action: 'LOGIN_FAILED',
         entity: 'users',
         entityId: user.id,
-        details: { email: input.email, reason: 'INVALID_PASSWORD' },
+        details: { email: input.email, reason: 'ACCOUNT_LOCKED' },
+        req,
+      });
+      throw new AppError(
+        'ACCOUNT_LOCKED',
+        'Account is locked due to too many failed login attempts. Please contact your administrator or reset your password.',
+        423
+      );
+    }
+
+    const now = new Date();
+    if (user.locked_until && user.locked_until > now) {
+      const remainingMinutes = Math.max(
+        1,
+        Math.ceil((user.locked_until.getTime() - now.getTime()) / 60000)
+      );
+      await recordAuditLog({
+        userId: user.id,
+        action: 'LOGIN_FAILED',
+        entity: 'users',
+        entityId: user.id,
+        details: {
+          email: input.email,
+          reason: 'LOGIN_COOLDOWN',
+          locked_until: user.locked_until.toISOString(),
+        },
+        req,
+      });
+      throw new AppError(
+        'TOO_MANY_ATTEMPTS',
+        `Too many failed login attempts. Please try again after ${remainingMinutes} minute${remainingMinutes === 1 ? '' : 's'}.`,
+        429
+      );
+    }
+
+    const isPasswordValid =
+      (await bcrypt.compare(input.password, user.password_hash)) ||
+      (await bcrypt.compare(input.password.trim(), user.password_hash));
+    if (!isPasswordValid) {
+      const nextAttempts = user.failed_login_attempts + 1;
+
+      if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: {
+            failed_login_attempts: nextAttempts,
+            is_locked: true,
+            locked_until: null,
+          },
+        });
+
+        await recordAuditLog({
+          userId: user.id,
+          action: 'ACCOUNT_LOCKED',
+          entity: 'users',
+          entityId: user.id,
+          details: {
+            email: input.email,
+            reason: 'MAX_FAILED_LOGIN_ATTEMPTS',
+            failed_attempts: nextAttempts,
+          },
+          req,
+        });
+
+        throw new AppError(
+          'ACCOUNT_LOCKED',
+          'Account has been locked due to too many failed login attempts. Please contact your administrator or reset your password.',
+          423
+        );
+      }
+
+      if (nextAttempts % COOLDOWN_ATTEMPTS === 0) {
+        const lockedUntil = new Date(Date.now() + COOLDOWN_DURATION_MS);
+        await prisma.user.update({
+          where: { id: user.id },
+          data: {
+            failed_login_attempts: nextAttempts,
+            locked_until: lockedUntil,
+          },
+        });
+
+        await recordAuditLog({
+          userId: user.id,
+          action: 'LOGIN_FAILED',
+          entity: 'users',
+          entityId: user.id,
+          details: {
+            email: input.email,
+            reason: 'INVALID_PASSWORD_COOLDOWN',
+            failed_attempts: nextAttempts,
+            locked_until: lockedUntil.toISOString(),
+          },
+          req,
+        });
+
+        throw new AppError(
+          'TOO_MANY_ATTEMPTS',
+          'Too many failed login attempts. Please try again after 5 minutes.',
+          429
+        );
+      }
+
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          failed_login_attempts: nextAttempts,
+          locked_until: null,
+        },
+      });
+
+      await recordAuditLog({
+        userId: user.id,
+        action: 'LOGIN_FAILED',
+        entity: 'users',
+        entityId: user.id,
+        details: {
+          email: input.email,
+          reason: 'INVALID_PASSWORD',
+          failed_attempts: nextAttempts,
+        },
         req,
       });
       throw new AppError('INVALID_CREDENTIALS', 'Invalid email or password', 401);
@@ -148,6 +268,17 @@ export class AuthService {
       sub: user.id,
       tokenId,
     });
+
+    // Reset failed login attempts on successful login
+    if (user.failed_login_attempts > 0 || user.locked_until !== null) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          failed_login_attempts: 0,
+          locked_until: null,
+        },
+      });
+    }
 
     // Store hashed refresh token in database
     const tokenHash = hashToken(refreshToken);
@@ -377,7 +508,12 @@ export class AuthService {
     await prisma.$transaction([
       prisma.user.update({
         where: { id: resetRecord.user_id },
-        data: { password_hash: newPasswordHash },
+        data: {
+          password_hash: newPasswordHash,
+          failed_login_attempts: 0,
+          locked_until: null,
+          is_locked: false,
+        },
       }),
       prisma.passwordReset.update({
         where: { id: resetRecord.id },

@@ -233,82 +233,106 @@
   border: 1px solid transparent;
 }
 
-/* ── Top Bar Card (Row 1 Full Width) ─────────────────────────────────────── */
+/* ── Top Bar Card (Row 1 Full Width — 8px base unit, 12px gaps, 16px inner padding) ── */
 .dash-topbar {
   grid-column: 1 / -1;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px;
 }
 
 .dash-topbar-top {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto auto minmax(220px, 260px) minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  min-width: 0;
-}
-
-.dash-topbar-identity {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 20px;
+  gap: 12px;
+  min-height: 72px;
   min-width: 0;
 }
 
 .dash-topbar-greet-block {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 4px;
+  min-width: 0;
+}
+
+.dash-topbar-greet-block .dash-title {
+  font-size: clamp(18px, 1.55vw, 22px);
+  line-height: 1.15;
+  white-space: nowrap;
 }
 
 .dash-clock-meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
-  font-size: 12.5px;
+  gap: 6px;
+  font-size: 12px;
   font-weight: 500;
+  line-height: 1.2;
   color: var(--dash-text-muted);
+  white-space: nowrap;
 }
 
 .dash-big-clock {
-  font-size: clamp(22px, 2.2vw, 28px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 56px;
+  padding: 0 16px;
+  box-sizing: border-box;
+  font-size: clamp(18px, 1.55vw, 22px);
   font-weight: 800;
   letter-spacing: 0.02em;
   line-height: 1;
-  padding: 8px 14px;
-  min-width: 128px;
   text-align: center;
   border-radius: 14px;
   background: var(--dash-inner-bg);
   border: 1px solid var(--dash-inner-border);
   color: var(--dash-text);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.dash-topbar-right {
+.dash-clock-tz {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--dash-text-muted);
+}
+
+.dash-topbar-weather-slot {
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
 }
 
-/* Weather Chip */
+.dash-topbar-spacer {
+  min-width: 0;
+}
+
+/* Weather Chip (56px height, same radius & padding as clock chip, 36px icon tile) */
 .dash-weather-box {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 12px;
-  min-width: 170px;
-  min-height: 48px;
+  height: 56px;
+  width: 100%;
+  min-width: 220px;
+  max-width: 260px;
+  padding: 0 16px;
+  box-sizing: border-box;
   border-radius: 14px;
   background: var(--dash-inner-bg);
   border: 1px solid var(--dash-inner-border);
 }
 
 .dash-weather-icon-tile {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
   background: var(--dash-control-bg);
   border: 1px solid var(--dash-inner-border);
@@ -319,38 +343,65 @@
 }
 
 .dash-weather-temp {
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 800;
+  letter-spacing: -0.02em;
   color: var(--dash-text);
-  line-height: 1.1;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.dash-weather-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
 }
 
 .dash-weather-desc {
   font-size: 12px;
   font-weight: 600;
-  color: var(--dash-text-muted);
+  line-height: 1.2;
+  color: var(--dash-text);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dash-weather-city {
-  font-size: 11px;
-  color: var(--dash-text-muted);
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 4px;
-  margin-top: 2px;
-  max-width: 132px;
+  gap: 3px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--dash-text-muted);
+}
+
+.dash-weather-approx {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--dash-text-muted);
+}
+
+.dash-weather-place-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Quick Action Buttons */
+/* Quick Action Buttons (40px height, uniform padding, vertical center, red button last) */
 .dash-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  flex-shrink: 0;
 }
 
 .dash-action-btn {
@@ -358,16 +409,19 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 38px;
-  padding: 0 13px;
-  border-radius: 11px;
-  font-size: 13px;
+  height: 40px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  font-size: 12.5px;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
   border: 1px solid var(--dash-inner-border);
   background: var(--dash-control-bg);
   color: var(--dash-text);
   white-space: nowrap;
+  flex-shrink: 0;
   transition: transform 110ms ease, background-color 140ms ease, border-color 140ms ease;
 }
 
@@ -392,46 +446,58 @@
   border-color: var(--color-primary-hover);
 }
 
-/* Top Bar Controls Strip (Filters + Live Indicator) */
+.dash-topbar-divider {
+  height: 1px;
+  width: 100%;
+  background: var(--dash-inner-border);
+}
+
+/* Top Bar Row 2 (48px height, all controls 40px high, identical radius & label baseline) */
 .dash-topbar-controls {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--dash-inner-border);
+  gap: 12px;
+  min-height: 48px;
+  min-width: 0;
 }
 
 .dash-filters-group {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
 }
 
 .dash-filter-field {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+  height: 40px;
+  flex-shrink: 0;
 }
 
 .dash-filter-label {
-  font-size: 11.5px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
   color: var(--dash-text-muted);
+  white-space: nowrap;
 }
 
 .dash-select {
-  min-height: 36px;
-  padding: 0 10px;
+  height: 40px;
+  padding: 0 12px;
+  box-sizing: border-box;
   border-radius: 10px;
   border: 1px solid var(--dash-inner-border);
   background: var(--dash-control-bg);
   color: var(--dash-text);
   font-size: 12.5px;
   font-weight: 600;
-  max-width: 185px;
+  line-height: 1;
+  max-width: 184px;
   cursor: pointer;
 }
 
@@ -443,20 +509,25 @@
 .dash-range-group {
   display: inline-flex;
   align-items: center;
+  height: 40px;
   padding: 3px;
-  border-radius: 11px;
+  box-sizing: border-box;
+  border-radius: 10px;
   background: var(--dash-inner-bg);
   border: 1px solid var(--dash-inner-border);
   gap: 2px;
+  flex-shrink: 0;
 }
 
 .dash-range-btn {
-  min-height: 30px;
-  padding: 0 10px;
-  border-radius: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1;
   color: var(--dash-text-muted);
+  white-space: nowrap;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
@@ -472,26 +543,31 @@
 .dash-live-status {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  flex-shrink: 0;
 }
 
 .dash-live-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 34px;
+  gap: 8px;
+  height: 40px;
   padding: 0 12px;
-  border-radius: var(--radius-full);
+  box-sizing: border-box;
+  border-radius: 10px;
   background: var(--dash-inner-bg);
   border: 1px solid var(--dash-inner-border);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1;
   color: var(--dash-text-muted);
+  white-space: nowrap;
 }
 
 .dash-icon-refresh {
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
+  box-sizing: border-box;
   border-radius: 10px;
   display: inline-flex;
   align-items: center;
@@ -499,13 +575,122 @@
   background: var(--dash-control-bg);
   border: 1px solid var(--dash-inner-border);
   color: var(--dash-text-muted);
+  flex-shrink: 0;
   transition: transform 110ms ease, background-color 140ms ease, color 140ms ease;
 }
 
-.dash-icon-refresh:hover {
+.dash-icon-refresh:hover:not(:disabled) {
   background: var(--dash-control-hover);
   color: var(--dash-text);
   transform: translateY(-1px);
+}
+
+.dash-icon-refresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.dash-refresh-toast {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: var(--color-success-bg);
+  border: 1px solid var(--color-success);
+  color: var(--color-success);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Below 1200px: Weather moves under greeting, quick buttons sit on row 2 aligned to grid */
+@media (max-width: 1199px) {
+  .dash-topbar-top {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 0;
+  }
+
+  .dash-topbar-greet-block {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .dash-big-clock {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .dash-topbar-weather-slot {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .dash-actions {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    flex-wrap: wrap;
+  }
+
+  .dash-topbar-top .dash-topbar-spacer {
+    display: none;
+  }
+}
+
+/* Tablet (<= 960px): Filters become a horizontally scrollable single row */
+@media (max-width: 960px) {
+  .dash-topbar-controls {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  .dash-topbar-controls .dash-topbar-spacer {
+    display: none;
+  }
+
+  .dash-filters-group {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    padding-bottom: 2px;
+  }
+
+  .dash-live-status {
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 720px) {
+  .dash-topbar-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dash-topbar-greet-block,
+  .dash-big-clock,
+  .dash-topbar-weather-slot,
+  .dash-actions {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: stretch;
+  }
+
+  .dash-topbar-greet-block .dash-title,
+  .dash-clock-meta {
+    white-space: normal;
+  }
+
+  .dash-weather-box {
+    max-width: 100%;
+  }
+
+  .dash-actions {
+    justify-content: flex-start;
+  }
 }
 
 @keyframes dashSpin {
@@ -1277,6 +1462,7 @@
   font-weight: 700;
   color: var(--dash-text-muted);
   padding: 0 3px;
+  white-space: nowrap;
 }
 
 .dash-banner-open-btn {
@@ -2529,6 +2715,308 @@
     grid-column: 1 / -1;
     order: 3;
   }
+}
+
+/* ── Globe Coverage Warning, Cluster Expansion & Dev Data Check ──────────── */
+.dash-globe-header {
+  flex-wrap: wrap;
+}
+
+.dash-globe-coverage-chip {
+  white-space: nowrap;
+}
+
+.dash-chip-neutral.is-warn {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  border-color: var(--color-warning);
+}
+
+.dash-no-loc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  border: 1px solid var(--color-warning);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.dash-cluster-expand-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.dash-cluster-expand-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: var(--dash-inner-bg);
+  border: 1px solid var(--dash-inner-border);
+  color: var(--dash-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.dash-cluster-expand-item:hover {
+  background: var(--dash-inner-bg-hover);
+  border-color: var(--dash-card-border-hover);
+}
+
+.dash-cluster-expand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dash-cluster-expand-text strong {
+  font-size: 12px;
+  color: var(--dash-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-cluster-expand-text span {
+  font-size: 11px;
+  color: var(--dash-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-dev-check-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--dash-inner-bg);
+  border: 1px solid var(--dash-inner-border);
+}
+
+.dash-dev-check-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dash-dev-check-table-wrap {
+  width: 100%;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.dash-dev-check-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  color: var(--dash-text);
+}
+
+.dash-dev-check-table th,
+.dash-dev-check-table td {
+  padding: 5px 7px;
+  text-align: left;
+  border-bottom: 1px solid var(--dash-inner-border);
+  white-space: nowrap;
+}
+
+.dash-dev-check-table th {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--dash-text-muted);
+}
+
+.dash-dev-check-table tr.is-not-drawn td {
+  opacity: 0.85;
+}
+
+.dash-dev-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.dash-dev-check-table td.is-ok-cell {
+  color: var(--color-success);
+  font-weight: 600;
+}
+
+.dash-dev-check-table td.is-warn-cell {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+/* ── Non-Exclusive Pin Badges, Active Filter Chip & Legend Note ──────────── */
+.dash-pin-duty-ring {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--dash-pin-duty);
+  pointer-events: none;
+}
+
+.dash-3d-pin.is-cluster .dash-pin-duty-ring {
+  width: 30px;
+  height: 30px;
+}
+
+.dash-pin-alert-badge,
+.dash-pin-guard-badge {
+  position: absolute;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--color-text-on-primary);
+  border: 1.5px solid var(--color-surface);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.dash-pin-alert-badge {
+  top: -3px;
+  right: -6px;
+  background: var(--dash-pin-alert);
+}
+
+.dash-pin-guard-badge {
+  bottom: -3px;
+  right: -5px;
+  background: var(--dash-pin-duty);
+}
+
+.dash-globe-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--dash-inner-bg);
+  border: 1px solid var(--dash-inner-border);
+}
+
+.dash-globe-filter-chip {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dash-text-muted);
+}
+
+.dash-globe-filter-chip strong {
+  color: var(--dash-text);
+  font-weight: 700;
+}
+
+.dash-show-all-btn {
+  min-height: 24px;
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  border: 1px solid var(--color-primary);
+  color: var(--color-text-on-primary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.dash-show-all-btn:hover {
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+}
+
+.dash-legend-note {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dash-text-muted);
+  white-space: nowrap;
+}
+
+.dash-branch-a11y-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.dash-dev-color-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+
+/* ── Row Live / Range Tags & Dense Hourly/30d Attendance Chart ───────────── */
+.dash-stat-row-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.dash-row-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: var(--dash-control-bg);
+  border: 1px solid var(--dash-inner-border);
+  color: var(--dash-text-muted);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.dash-row-tag.is-live {
+  background: var(--color-success-bg);
+  border-color: transparent;
+  color: var(--color-success);
+}
+
+.dash-bars-stage.is-dense {
+  gap: 2px;
+}
+
+.dash-bar-col.is-dense {
+  padding: 2px 0;
+  gap: 4px;
+}
+
+.dash-bar-col.is-dense .dash-bar-track {
+  max-width: 10px;
+}
+
+.dash-bar-col.is-dense .dash-bar-day {
+  font-size: 9.5px;
+  white-space: nowrap;
 }
 
 /* ── Reduced Motion Support ──────────────────────────────────────────────── */

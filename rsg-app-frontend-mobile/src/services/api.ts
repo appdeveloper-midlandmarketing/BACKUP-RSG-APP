@@ -45,6 +45,15 @@ export const api = {
     return res;
   },
 
+  refreshSession: async (
+    refreshToken: string
+  ): Promise<{ accessToken: string; refreshToken?: string }> => {
+    return apiFetch<{ accessToken: string; refreshToken?: string }>('/auth/refresh', {
+      method: 'POST',
+      body: { refreshToken },
+    });
+  },
+
   faceEnroll: async (
     facePhotoBase64?: string
   ): Promise<{ faceKey: string; features?: number[]; user: User }> => {

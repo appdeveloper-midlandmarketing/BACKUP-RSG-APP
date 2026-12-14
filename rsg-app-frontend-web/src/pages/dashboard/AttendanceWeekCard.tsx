@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import { ArrowRight, CalendarDays, RefreshCw } from 'lucide-react';
 import { useCountUp } from './useCountUp';
+import type { TimeRangeFilter } from './dashboardTypes';
 
 export interface AttendanceWeekDay {
+  key: string;
   label: string;
+  axisLabel?: string;
   dateStr: string;
+  tooltipTitle?: string;
   onTimeCount: number;
   lateCount: number;
   absentCount: number;
@@ -19,14 +23,35 @@ export interface AttendanceWeekCardProps {
   days: AttendanceWeekDay[];
   maxCount: number;
   totalCount: number;
+  timeRange: TimeRangeFilter;
+  rangeLabel: string;
   branchId?: string;
   onNavigate: (path: string) => void;
 }
 
 const AttendanceWeekCard: React.FC<AttendanceWeekCardProps> = React.memo(
-  ({ isLoading, error, onRetry, days, maxCount, totalCount, branchId, onNavigate }) => {
+  ({
+    isLoading,
+    error,
+    onRetry,
+    days,
+    maxCount,
+    totalCount,
+    timeRange,
+    rangeLabel,
+    branchId,
+    onNavigate,
+  }) => {
     const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
     const animatedTotal = useCountUp(totalCount, !isLoading && !error, 550);
+    const isDense = days.length > 10;
+
+    const subtitle =
+      timeRange === 'today'
+        ? 'Hourly check-ins today (00:00–23:00)'
+        : timeRange === '30d'
+        ? 'Daily shift status across the last 30 days'
+        : 'Daily shift status across the last 7 days';
 
     const chartSummary = days
       .map((d) => `${d.label}: ${d.onTimeCount} on time, ${d.lateCount} late, ${d.absentCount} absent`)
@@ -36,17 +61,18 @@ const AttendanceWeekCard: React.FC<AttendanceWeekCardProps> = React.memo(
       <section
         className="dash-card dash-week-card dash-enter"
         style={{ '--stagger': 6 } as React.CSSProperties}
-        aria-label="Attendance This Week"
+        aria-label={`Attendance (${rangeLabel})`}
       >
         <div className="dash-panel-header">
           <div className="dash-panel-heading-min">
             <div className="dash-panel-title-row">
-              <h2 className="dash-section-title">Attendance this week</h2>
+              <h2 className="dash-section-title">Attendance</h2>
+              <span className="dash-chip-neutral">{rangeLabel}</span>
               {!isLoading && !error && (
                 <span className="dash-chip-neutral dash-num">{animatedTotal}</span>
               )}
             </div>
-            <p className="dash-section-sub">Monday to Sunday shift status</p>
+            <p className="dash-section-sub">{subtitle}</p>
           </div>
 
           <button
@@ -87,8 +113,8 @@ const AttendanceWeekCard: React.FC<AttendanceWeekCardProps> = React.memo(
             <div className="dash-empty-icon">
               <CalendarDays size={18} />
             </div>
-            <p className="dash-state-text" title="No attendance logged this week.">
-              No attendance logged this week.
+            <p className="dash-state-text" title="No attendance logged in this period.">
+              No attendance logged in this period.
             </p>
           </div>
         ) : (
@@ -109,9 +135,9 @@ const AttendanceWeekCard: React.FC<AttendanceWeekCardProps> = React.memo(
             </div>
 
             <div
-              className="dash-bars-stage"
+              className={`dash-bars-stage${isDense ? ' is-dense' : ''}`}
               role="group"
-              aria-label={`Weekly attendance bar chart. ${chartSummary}`}
+              aria-label={`Attendance bar chart (${rangeLabel}). ${chartSummary}`}
             >
               {days.map((day, idx) => {
                 const totalHeightPct =
@@ -123,23 +149,25 @@ const AttendanceWeekCard: React.FC<AttendanceWeekCardProps> = React.memo(
                 const targetPath = branchId
                   ? `/attendance?date=${day.dateStr}&branch_id=${encodeURIComponent(branchId)}`
                   : `/attendance?date=${day.dateStr}`;
+                const axisText = day.axisLabel !== undefined ? day.axisLabel : day.label;
 
                 return (
                   <button
-                    key={day.dateStr}
+                    key={day.key}
                     type="button"
-                    className={`dash-bar-col${day.isToday ? ' is-today' : ''}`}
+                    className={`dash-bar-col${day.isToday ? ' is-today' : ''}${isDense ? ' is-dense' : ''}`}
                     onClick={() => onNavigate(targetPath)}
                     onMouseEnter={() => setHoveredIdx(idx)}
                     onMouseLeave={() => setHoveredIdx(null)}
                     onFocus={() => setHoveredIdx(idx)}
                     onBlur={() => setHoveredIdx(null)}
-                    aria-label={`${day.label} (${day.dateStr}): ${day.onTimeCount} on time, ${day.lateCount} late, ${day.absentCount} absent. Open Attendance.`}
+                    aria-label={`${day.tooltipTitle || `${day.label} (${day.dateStr})`}: ${day.onTimeCount} on time, ${day.lateCount} late, ${day.absentCount} absent. Open Attendance.`}
                   >
                     {showTip && (
                       <div className="dash-tooltip" role="tooltip">
                         <div>
-                          <strong>{day.label}</strong> ({day.dateStr})
+                          <strong>{day.tooltipTitle || day.label}</strong>
+                          {!day.tooltipTitle && ` (${day.dateStr})`}
                         </div>
                         <div>
                           On time {day.onTimeCount} &bull; Late {day.lateCount} &bull; Absent{' '}
@@ -148,7 +176,7 @@ const AttendanceWeekCard: React.FC<AttendanceWeekCardProps> = React.memo(
                       </div>
                     )}
 
-                    <span className="dash-bar-num dash-num">{day.total}</span>
+                    {!isDense && <span className="dash-bar-num dash-num">{day.total}</span>}
 
                     <div className="dash-bar-track">
                       <div
@@ -197,7 +225,7 @@ const AttendanceWeekCard: React.FC<AttendanceWeekCardProps> = React.memo(
                     </div>
 
                     <span className={`dash-bar-day${day.isToday ? ' is-today' : ''}`}>
-                      {day.label}
+                      {axisText || '\u00A0'}
                     </span>
                   </button>
                 );

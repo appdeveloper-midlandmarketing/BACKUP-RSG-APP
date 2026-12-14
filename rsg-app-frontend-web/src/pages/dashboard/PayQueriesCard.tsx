@@ -27,6 +27,7 @@ export interface PayQueriesCardProps {
   byStatus: PayQueriesStatusCounts;
   latestQueries: PayQuerySummaryItem[];
   weeksToApproveCount: number;
+  rangeLabel: string;
   isFilteredBySite: boolean;
   onNavigate: (path: string) => void;
 }
@@ -78,6 +79,7 @@ const PayQueriesCard: React.FC<PayQueriesCardProps> = React.memo(
     byStatus,
     latestQueries,
     weeksToApproveCount,
+    rangeLabel,
     isFilteredBySite,
     onNavigate,
   }) => {
@@ -130,6 +132,7 @@ const PayQueriesCard: React.FC<PayQueriesCardProps> = React.memo(
           <div className="dash-panel-heading-min">
             <div className="dash-panel-title-row">
               <h2 className="dash-section-title">Pay queries</h2>
+              <span className="dash-chip-neutral">{rangeLabel}</span>
               {isFilteredBySite && <span className="dash-all-clients-tag">All clients</span>}
             </div>
             <p className="dash-section-sub">Guard ticket status &amp; period sign-off</p>
@@ -247,6 +250,7 @@ const PayQueriesCard: React.FC<PayQueriesCardProps> = React.memo(
                 <button
                   type="button"
                   className="dash-weeks-chip"
+                  title="Current pending pay periods awaiting approval (Live only)"
                   onClick={() => onNavigate('/payroll/periods')}
                 >
                   <CalendarCheck2 size={13} />
@@ -254,6 +258,7 @@ const PayQueriesCard: React.FC<PayQueriesCardProps> = React.memo(
                     {weeksToApproveCount}{' '}
                     {weeksToApproveCount === 1 ? 'week' : 'weeks'} to approve
                   </span>
+                  <span className="dash-row-tag is-live">Live only</span>
                 </button>
               </div>
             </div>

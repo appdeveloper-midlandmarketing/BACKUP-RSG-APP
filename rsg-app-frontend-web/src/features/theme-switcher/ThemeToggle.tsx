@@ -54,47 +54,24 @@ export const ThemeToggle: React.FC = () => {
   };
 
   const isDark = theme === 'dark';
+  const label = isDark ? 'Switch to light mode' : 'Switch to dark mode';
 
   return (
     <button
       type="button"
       onClick={toggleTheme}
-      aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-      title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: '6px',
-        padding: '5px 11px',
-        borderRadius: 'var(--radius-full)',
-        backgroundColor: 'var(--color-surface)',
-        border: '1px solid var(--color-border)',
-        color: 'var(--color-text)',
-        fontSize: '12px',
-        fontWeight: 600,
-        cursor: 'pointer',
-        transition: 'all var(--transition-fast)',
-        userSelect: 'none',
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.borderColor = 'var(--color-primary)';
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.borderColor = 'var(--color-border)';
-      }}
+      className="rsg-topbar-glass-btn rsg-theme-toggle-btn"
+      aria-label={label}
+      title={label}
     >
-      {isDark ? (
-        <>
-          <Sun size={15} style={{ color: '#f59e0b' }} />
-          <span>Light</span>
-        </>
-      ) : (
-        <>
-          <Moon size={15} style={{ color: '#6366f1' }} />
-          <span>Dark</span>
-        </>
-      )}
+      <span className="rsg-theme-icon-stage" aria-hidden="true">
+        <span className={`rsg-theme-icon rsg-theme-icon-sun${isDark ? ' is-active' : ''}`}>
+          <Sun size={18} />
+        </span>
+        <span className={`rsg-theme-icon rsg-theme-icon-moon${!isDark ? ' is-active' : ''}`}>
+          <Moon size={18} />
+        </span>
+      </span>
     </button>
   );
 };

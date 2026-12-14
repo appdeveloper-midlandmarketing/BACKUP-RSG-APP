@@ -18,8 +18,8 @@ export interface DashboardBranchOption {
   id: string;
   name: string;
   address?: string | null;
-  lat: number;
-  lng: number;
+  lat?: number | string | null;
+  lng?: number | string | null;
   radius_m?: number;
   is_active?: boolean;
   client_id?: string | null;
@@ -27,6 +27,7 @@ export interface DashboardBranchOption {
     id: string;
     name: string;
     code?: string | null;
+    status?: string;
   } | null;
 }
 
@@ -90,18 +91,108 @@ export function getTimeRangeDays(range: TimeRangeFilter): number {
   return 7;
 }
 
-export function isWithinTimeRange(isoDate: string | null | undefined, range: TimeRangeFilter): boolean {
-  if (!isoDate) return true;
-  const ts = new Date(isoDate).getTime();
-  if (Number.isNaN(ts)) return true;
-  if (range === 'today') {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    return ts >= start.getTime();
+export function getTimeRangeLabel(range: TimeRangeFilter): string {
+  if (range === 'today') return 'Today';
+  if (range === '30d') return 'Last 30 days';
+  return 'Last 7 days';
+}
+
+export function formatLocalYmd(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function addLocalDays(d: Date, deltaDays: number): Date {
+  const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+  copy.setDate(copy.getDate() + deltaDays);
+  return copy;
+}
+
+export interface TimeRangeBounds {
+  range: TimeRangeFilter;
+  days: number;
+  label: string;
+  start: Date;
+  end: Date;
+  startMs: number;
+  endMs: number;
+  prevStart: Date;
+  prevEnd: Date;
+  prevStartMs: number;
+  prevEndMs: number;
+  startYmd: string;
+  endYmd: string;
+  /** Padded by ±1 local day for UTC-based backend query params so no local records are clipped */
+  apiStartYmd: string;
+  apiEndYmd: string;
+  prevApiStartYmd: string;
+  prevApiEndYmd: string;
+  /** Plain local YYYY-MM-DD list covering the current period (length 1, 7, or 30) */
+  localDates: string[];
+}
+
+export function getTimeRangeBounds(
+  range: TimeRangeFilter,
+  now: Date = new Date()
+): TimeRangeBounds {
+  const days = getTimeRangeDays(range);
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const start = addLocalDays(todayStart, -(days - 1));
+  const end = now;
+
+  const prevStart = addLocalDays(start, -days);
+  const prevEnd = new Date(start.getTime() - 1);
+
+  const localDates: string[] = [];
+  for (let i = 0; i < days; i++) {
+    localDates.push(formatLocalYmd(addLocalDays(start, i)));
   }
-  const days = range === '30d' ? 30 : 7;
-  const cutoff = Date.now() - days * 86_400_000;
-  return ts >= cutoff;
+
+  return {
+    range,
+    days,
+    label: getTimeRangeLabel(range),
+    start,
+    end,
+    startMs: start.getTime(),
+    endMs: end.getTime(),
+    prevStart,
+    prevEnd,
+    prevStartMs: prevStart.getTime(),
+    prevEndMs: prevEnd.getTime(),
+    startYmd: formatLocalYmd(start),
+    endYmd: formatLocalYmd(todayStart),
+    apiStartYmd: formatLocalYmd(addLocalDays(start, -1)),
+    apiEndYmd: formatLocalYmd(addLocalDays(todayStart, 1)),
+    prevApiStartYmd: formatLocalYmd(addLocalDays(prevStart, -1)),
+    prevApiEndYmd: formatLocalYmd(start),
+    localDates,
+  };
+}
+
+export function isWithinTimeRange(
+  isoDate: string | null | undefined,
+  range: TimeRangeFilter,
+  now: Date = new Date()
+): boolean {
+  if (!isoDate) return false;
+  const ts = new Date(isoDate).getTime();
+  if (Number.isNaN(ts)) return false;
+  const bounds = getTimeRangeBounds(range, now);
+  return ts >= bounds.startMs && ts <= bounds.endMs;
+}
+
+export function isWithinBounds(
+  isoDate: string | null | undefined,
+  startMs: number,
+  endMs: number
+): boolean {
+  if (!isoDate) return false;
+  const ts = new Date(isoDate).getTime();
+  if (Number.isNaN(ts)) return false;
+  return ts >= startMs && ts <= endMs;
 }
 
 export function latLngToCartesian(

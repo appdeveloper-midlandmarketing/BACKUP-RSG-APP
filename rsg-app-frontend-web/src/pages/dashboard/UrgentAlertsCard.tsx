@@ -97,6 +97,13 @@ export const UrgentAlertsCard: React.FC<UrgentAlertsCardProps> = React.memo(
           <div className="dash-panel-heading-min">
             <div className="dash-panel-title-row">
               <h2 className="dash-section-title">Urgent alerts</h2>
+              <span className="dash-live-chip-sm">
+                <span
+                  className="dash-dot-core"
+                  style={{ backgroundColor: 'var(--color-success)' }}
+                />
+                <span>Live</span>
+              </span>
               {!isLoading && !error && alerts.length > 0 && (
                 <span className="dash-count-badge is-alert dash-num">{alerts.length}</span>
               )}

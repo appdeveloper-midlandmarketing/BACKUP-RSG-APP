@@ -21,7 +21,6 @@ import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { theme } from '../theme';
 import { resolvePhotoUri, API_URL } from '../config';
 import { authStorage } from '../services/storage';
-import { FaceAuthModal } from '../plugins/faceAuth';
 import { getPluginProfileCards } from '../plugins';
 
 export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
@@ -43,7 +42,6 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   } = useOffline();
 
   const [profileModalVisible, setProfileModalVisible] = useState<boolean>(false);
-  const [showFaceRegisterModal, setShowFaceRegisterModal] = useState<boolean>(false);
   const [serverBaseUrl, setServerBaseUrl] = useState<string | null>(() =>
     authStorage.getCachedServerUrl()
   );
@@ -82,25 +80,35 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
   const handleToggleBiometrics = async (value: boolean) => {
     if (value) {
-      // User wants to enable Face Authentication -> open registration modal
-      setShowFaceRegisterModal(true);
+      if (!biometricStatus.hasHardware) {
+        Alert.alert(
+          'Biometrics Unavailable',
+          'This device does not have biometric hardware.'
+        );
+        return;
+      }
+      if (!biometricStatus.isEnrolled) {
+        Alert.alert(
+          'Biometrics Not Set Up',
+          'Please set up Face ID or Fingerprint in your device Settings first.'
+        );
+        return;
+      }
+
+      const enabled = await toggleBiometrics(true);
+      if (enabled) {
+        Alert.alert(
+          'Biometric Login Enabled',
+          'You can now sign in using your device Face ID or Fingerprint.'
+        );
+      }
     } else {
-      // User toggles off -> disable and clear enrolled face data
       await toggleBiometrics(false);
       Alert.alert(
-        'Face Authentication Deactivated',
-        'Face Login has been turned off. You will sign in with your email and password.'
+        'Biometric Login Deactivated',
+        'Biometric Login has been turned off. You will sign in with your email and password.'
       );
     }
-  };
-
-  const handleFaceRegistered = async () => {
-    await toggleBiometrics(true);
-    setShowFaceRegisterModal(false);
-    Alert.alert(
-      'Face Registered Successfully',
-      'Face Authentication is now active! You can easily sign in to the Guard App with your face on the login screen.'
-    );
   };
 
   const handleLogout = () => {
@@ -349,14 +357,26 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             {/* Security & Biometrics */}
             <View style={styles.listRow}>
               <View style={styles.rowIconContainer}>
-                <MaterialCommunityIcons name="face-recognition" size={20} color={theme.colors.ink} />
+                <MaterialCommunityIcons
+                  name={
+                    biometricStatus.biometryType === 'FaceID'
+                      ? 'face-recognition'
+                      : 'fingerprint'
+                  }
+                  size={20}
+                  color={theme.colors.ink}
+                />
               </View>
               <View style={styles.rowTextCol}>
                 <Text style={styles.rowTitle}>Security & Biometrics</Text>
                 <Text style={styles.rowSubtitle}>
-                  {biometricsEnabled
-                    ? 'Face Authentication active for easy login'
-                    : 'Register your face for easy login'}
+                  {!biometricStatus.hasHardware
+                    ? 'Biometrics not supported on this device'
+                    : !biometricStatus.isEnrolled
+                      ? 'Set up Face ID or Fingerprint in device Settings'
+                      : biometricsEnabled
+                        ? 'Device Face ID / Fingerprint active for login'
+                        : 'Use device Face ID or Fingerprint to sign in'}
                 </Text>
               </View>
               <Switch
@@ -678,15 +698,6 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         </SafeAreaView>
       </Modal>
 
-      {/* ─── Face Authentication Registration Modal (Pluggable) ─── */}
-      <FaceAuthModal
-        visible={showFaceRegisterModal}
-        mode="register"
-        currentUser={user}
-        currentToken={token}
-        onClose={() => setShowFaceRegisterModal(false)}
-        onSuccess={handleFaceRegistered}
-      />
     </SafeAreaView>
   );
 };

@@ -21,7 +21,10 @@
         "NSCameraUsageDescription": "Camera permission is required to scan patrol QR checkpoints.",
         "NSLocationWhenInUseUsageDescription": "Location permission is required to verify geofence boundaries for shift attendance.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Location permission is required to attach your GPS coordinates when SOS is triggered via device shortcut.",
-        "NSFaceIDUsageDescription": "Allow RSG Guard Terminal to use Face ID for fast biometric sign-in."
+        "NSFaceIDUsageDescription": "Allow RSG Guard Terminal to use Face ID for fast biometric sign-in.",
+        "UIBackgroundModes": [
+          "location"
+        ]
       }
     },
     "android": {
@@ -37,6 +40,7 @@
         "ACCESS_COARSE_LOCATION",
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
         "FOREGROUND_SERVICE_SPECIAL_USE",
         "WAKE_LOCK",
         "POST_NOTIFICATIONS",
@@ -54,6 +58,7 @@
         "ACCESS_COARSE_LOCATION",
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
         "FOREGROUND_SERVICE_SPECIAL_USE",
         "WAKE_LOCK",
         "POST_NOTIFICATIONS",
@@ -80,7 +85,10 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Location permission is required to verify geofence boundaries for shift attendance."
+          "locationWhenInUsePermission": "Location permission is required to verify geofence boundaries for shift attendance.",
+          "locationAlwaysAndWhenInUsePermission": "Allow RSG Guard Terminal to monitor your shift geofence in the background and automatically check out if you leave the site.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       [

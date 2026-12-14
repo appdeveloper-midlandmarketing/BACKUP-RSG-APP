@@ -33,11 +33,12 @@ export interface PatrolCompletionCardProps {
   error?: string | null;
   onRetry: () => void;
   stats: PatrolCompletionStats;
+  rangeLabel: string;
   onNavigate: (path: string) => void;
 }
 
 const PatrolCompletionCard: React.FC<PatrolCompletionCardProps> = React.memo(
-  ({ isLoading, error, onRetry, stats, onNavigate }) => {
+  ({ isLoading, error, onRetry, stats, rangeLabel, onNavigate }) => {
     const [hovered, setHovered] = useState(false);
     const animatedRate = useCountUp(stats.rate, !isLoading && !error && stats.hasData, 600);
     const radius = 40;
@@ -61,7 +62,10 @@ const PatrolCompletionCard: React.FC<PatrolCompletionCardProps> = React.memo(
       >
         <div className="dash-panel-header">
           <div className="dash-panel-heading-min">
-            <h2 className="dash-section-title">Patrol completion</h2>
+            <div className="dash-panel-title-row">
+              <h2 className="dash-section-title">Patrol completion</h2>
+              <span className="dash-chip-neutral">{rangeLabel}</span>
+            </div>
             <p className="dash-section-sub">QR checkpoint scan compliance</p>
           </div>
 

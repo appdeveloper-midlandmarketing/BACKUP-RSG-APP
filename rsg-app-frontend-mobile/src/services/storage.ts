@@ -7,6 +7,7 @@ const ACCESS_TOKEN_KEY = 'rsg_mobile_access_token';
 const REFRESH_TOKEN_KEY = 'rsg_mobile_refresh_token';
 const USER_KEY = 'rsg_mobile_user';
 const BIOMETRICS_KEY = 'rsg_mobile_biometrics_enabled';
+const BIOMETRIC_SESSION_KEY = 'rsg_mobile_biometric_session';
 const SERVER_URL_KEY = 'rsg_mobile_server_url';
 const DUTY_START_KEY = 'rsg_mobile_duty_start_ms';
 const BREAK_STATE_KEY = 'rsg_mobile_break_state';
@@ -15,6 +16,12 @@ export interface StoredBreakState {
   date: string;
   accumulatedSeconds: number;
   startMs: number | null;
+}
+
+export interface BiometricSession {
+  accessToken: string;
+  refreshToken: string;
+  user: User;
 }
 
 // Default backend host. Driven by EXPO_PUBLIC_API_URL via config (with a
@@ -137,6 +144,23 @@ export const authStorage = {
   },
   setBiometricsEnabled: (enabled: boolean) =>
     setItem(BIOMETRICS_KEY, enabled ? 'true' : 'false'),
+
+  getBiometricSession: async (): Promise<BiometricSession | null> => {
+    const raw = await getItem(BIOMETRIC_SESSION_KEY);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as BiometricSession;
+      if (parsed?.refreshToken && parsed?.accessToken && parsed?.user?.id) {
+        return parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  },
+  setBiometricSession: (session: BiometricSession) =>
+    setItem(BIOMETRIC_SESSION_KEY, JSON.stringify(session)),
+  clearBiometricSession: () => deleteItem(BIOMETRIC_SESSION_KEY),
 
   getCachedServerUrl: (): string | null => cachedServerUrl,
   getServerUrl: async (): Promise<string> => {

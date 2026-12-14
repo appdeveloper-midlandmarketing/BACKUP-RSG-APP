@@ -27,7 +27,9 @@ import { Modal } from '../common/Modal';
 import { Input } from '../common/Input';
 import { api } from '../../api/client';
 import { ThemeToggle } from '../../features/theme-switcher';
+import { NotificationBell } from '../../features/notifications';
 import { getPluginNavItems, type NavRole } from '../../plugins';
+import { getRealUserName, getUserRoleLabel } from '../../utils/userName';
 import rsgLogo from '/RSG logo.png';
 
 const OPEN_GROUP_STORAGE_KEY = 'rsg_sidebar_open_group';
@@ -380,54 +382,47 @@ export const AppLayout: React.FC = () => {
         {/* Brand / Logo Header */}
         <div
           style={{
-            padding: '24px 20px',
+            minHeight: '64px',
+            padding: '13px 20px',
             borderBottom: '1px solid var(--color-border)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
             <img
               src={rsgLogo}
               alt="RSG Logo"
               style={{
-                width: '38px',
-                height: '38px',
+                width: '36px',
+                height: '36px',
                 objectFit: 'contain',
                 borderRadius: 'var(--radius-md)',
                 filter: 'drop-shadow(0 2px 6px rgba(235,5,5,0.3))',
+                flexShrink: 0,
               }}
             />
-            <div>
-              <h1
-                style={{
-                  fontSize: '16px',
-                  fontWeight: 800,
-                  letterSpacing: '0.04em',
-                  color: 'var(--color-text)',
-                  margin: 0,
-                  lineHeight: 1.1,
-                }}
-              >
-                RSG PORTAL
-              </h1>
-              <span
-                style={{
-                  fontSize: '11px',
-                  color: 'var(--color-text-muted)',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.06em',
-                }}
-              >
-                Region Security Guarding
-              </span>
-            </div>
+            <h1
+              style={{
+                fontSize: '16px',
+                fontWeight: 800,
+                letterSpacing: '0.04em',
+                color: 'var(--color-text)',
+                margin: 0,
+                lineHeight: 1,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              RSG PORTAL
+            </h1>
           </div>
 
           <button
+            type="button"
             onClick={() => setMobileMenuOpen(false)}
             className="mobile-close-btn"
+            aria-label="Close navigation menu"
             style={{
               display: 'none',
               color: 'var(--color-text-muted)',
@@ -682,27 +677,43 @@ export const AppLayout: React.FC = () => {
             >
               <UserIcon size={18} />
             </div>
-            <div style={{ flex: 1, overflow: 'hidden' }}>
-              <div
-                style={{
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  color: 'var(--color-text)',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {user?.name || 'Manager'}
-              </div>
-              <div style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
-                {user?.role === 'admin'
-                  ? 'System Administrator'
-                  : user?.role === 'manager' || user?.managerial_access
-                  ? 'Operations Manager'
-                  : 'Supervisor'}
-              </div>
-            </div>
+            {(() => {
+              const realName = getRealUserName(user?.name);
+              const roleLabel = getUserRoleLabel(user?.role, user?.managerial_access);
+              const primaryLine = realName ?? roleLabel;
+              const secondaryLine = realName ? roleLabel : user?.email || null;
+              return (
+                <div style={{ flex: 1, overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      color: 'var(--color-text)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                    title={primaryLine}
+                  >
+                    {primaryLine}
+                  </div>
+                  {secondaryLine && (
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        color: 'var(--color-text-muted)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                      title={secondaryLine}
+                    >
+                      {secondaryLine}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           <Button
@@ -790,19 +801,8 @@ export const AppLayout: React.FC = () => {
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <div
-              style={{
-                padding: '4px 10px',
-                borderRadius: 'var(--radius-full)',
-                backgroundColor: 'var(--color-surface)',
-                border: '1px solid var(--color-border)',
-                fontSize: '12px',
-                color: 'var(--color-text-muted)',
-              }}
-            >
-              UTC Operational Clock
-            </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <NotificationBell />
             <ThemeToggle />
           </div>
         </header>

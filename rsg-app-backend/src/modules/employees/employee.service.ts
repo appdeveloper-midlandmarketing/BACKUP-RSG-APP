@@ -434,7 +434,12 @@ export class EmployeeService {
     await prisma.$transaction([
       prisma.user.update({
         where: { id },
-        data: { password_hash: passwordHash },
+        data: {
+          password_hash: passwordHash,
+          failed_login_attempts: 0,
+          locked_until: null,
+          is_locked: false,
+        },
       }),
       prisma.refreshToken.updateMany({
         where: { user_id: id },
@@ -479,9 +484,22 @@ export class EmployeeService {
   ) {
     await this.getEmployeeById(id);
 
+    const updateData: {
+      status: UserStatus;
+      failed_login_attempts?: number;
+      locked_until?: null;
+      is_locked?: boolean;
+    } = { status };
+
+    if (status === UserStatus.active) {
+      updateData.failed_login_attempts = 0;
+      updateData.locked_until = null;
+      updateData.is_locked = false;
+    }
+
     const updated = await prisma.user.update({
       where: { id },
-      data: { status },
+      data: updateData,
       select: USER_SELECT_SAFE,
     });
 

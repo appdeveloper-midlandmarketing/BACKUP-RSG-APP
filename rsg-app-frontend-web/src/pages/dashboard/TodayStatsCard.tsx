@@ -23,6 +23,9 @@ interface StatRowItem {
   path: string;
   pulseCritical?: boolean;
   isRedMetric?: boolean;
+  tagLabel: string;
+  isLiveTag?: boolean;
+  isHistoryRow?: boolean;
 }
 
 const MiniSparkline: React.FC<{ points: number[]; color: string }> = React.memo(
@@ -89,7 +92,12 @@ const StatRowView: React.FC<{
         </span>
 
         <div className="dash-stat-row-text">
-          <span className="dash-stat-row-label">{item.label}</span>
+          <span className="dash-stat-row-label-wrap">
+            <span className="dash-stat-row-label">{item.label}</span>
+            <span className={`dash-row-tag${item.isLiveTag ? ' is-live' : ''}`}>
+              {item.tagLabel}
+            </span>
+          </span>
           <span className="dash-vs-chip" title={item.vsYesterdayChip}>
             {item.vsYesterdayChip}
           </span>
@@ -114,9 +122,11 @@ StatRowView.displayName = 'StatRowView';
 
 export interface TodayStatsCardProps {
   isLoading: boolean;
+  isHistoryLoading?: boolean;
   error?: string | null;
   onRetry: () => void;
   filters: DashboardFilters;
+  rangeLabel: string;
   isUnfilterableFallback?: boolean;
   onDutyCount: number;
   lateCount: number;
@@ -130,15 +140,18 @@ export interface TodayStatsCardProps {
   onDutyDeltaText?: string;
   lateDeltaText?: string;
   absentDeltaText?: string;
+  missedPatrolsDeltaText?: string;
   onNavigate: (path: string) => void;
 }
 
 export const TodayStatsCard: React.FC<TodayStatsCardProps> = React.memo(
   ({
     isLoading,
+    isHistoryLoading = false,
     error,
     onRetry,
     filters,
+    rangeLabel,
     isUnfilterableFallback = false,
     onDutyCount,
     lateCount,
@@ -152,6 +165,7 @@ export const TodayStatsCard: React.FC<TodayStatsCardProps> = React.memo(
     onDutyDeltaText,
     lateDeltaText,
     absentDeltaText,
+    missedPatrolsDeltaText,
     onNavigate,
   }) => {
     const branchQuery = filters.branchId
@@ -170,17 +184,21 @@ export const TodayStatsCard: React.FC<TodayStatsCardProps> = React.memo(
           vsYesterdayChip: onDutyDeltaText || 'Active right now',
           sparkline: attendanceDailySeries,
           path: `/attendance${branchQuery}`,
+          tagLabel: 'Live',
+          isLiveTag: true,
         },
         {
           key: 'late',
-          label: 'Late today',
+          label: 'Late',
           value: lateCount,
           icon: <Clock size={16} />,
           accentColor: 'var(--color-warning)',
           accentBg: 'var(--color-warning-bg)',
-          vsYesterdayChip: lateDeltaText || 'vs yesterday: —',
+          vsYesterdayChip: lateDeltaText || 'vs previous period: —',
           sparkline: lateDailySeries,
           path: `/attendance${branchQuery}`,
+          tagLabel: rangeLabel,
+          isHistoryRow: true,
         },
         {
           key: 'absent',
@@ -189,10 +207,12 @@ export const TodayStatsCard: React.FC<TodayStatsCardProps> = React.memo(
           icon: <AlertTriangle size={16} />,
           accentColor: 'var(--dash-red-accent)',
           accentBg: 'var(--dash-red-accent-bg)',
-          vsYesterdayChip: absentDeltaText || 'vs yesterday: —',
+          vsYesterdayChip: absentDeltaText || 'vs previous period: —',
           sparkline: absentDailySeries,
           path: `/attendance${branchQuery}`,
           isRedMetric: true,
+          tagLabel: rangeLabel,
+          isHistoryRow: true,
         },
         {
           key: 'missedPatrols',
@@ -201,8 +221,10 @@ export const TodayStatsCard: React.FC<TodayStatsCardProps> = React.memo(
           icon: <QrCode size={16} />,
           accentColor: 'var(--color-warning)',
           accentBg: 'var(--color-warning-bg)',
-          vsYesterdayChip: 'Open patrol alerts',
+          vsYesterdayChip: missedPatrolsDeltaText || 'vs previous period: —',
           path: `/patrol${branchQuery}`,
+          tagLabel: rangeLabel,
+          isHistoryRow: true,
         },
         {
           key: 'openAlerts',
@@ -219,6 +241,8 @@ export const TodayStatsCard: React.FC<TodayStatsCardProps> = React.memo(
           path: `/alerts${branchQuery}`,
           pulseCritical: hasCriticalAlert && openAlertsCount > 0,
           isRedMetric: true,
+          tagLabel: 'Live',
+          isLiveTag: true,
         },
       ],
       [
@@ -234,12 +258,11 @@ export const TodayStatsCard: React.FC<TodayStatsCardProps> = React.memo(
         onDutyDeltaText,
         lateDeltaText,
         absentDeltaText,
+        missedPatrolsDeltaText,
+        rangeLabel,
         branchQuery,
       ]
     );
-
-    const hasAnyMetric =
-      onDutyCount + lateCount + absentCount + missedPatrolsCount + openAlertsCount > 0;
 
     return (
       <section
@@ -294,27 +317,32 @@ export const TodayStatsCard: React.FC<TodayStatsCardProps> = React.memo(
               </div>
             ))}
           </div>
-        ) : !hasAnyMetric && (filters.clientId || filters.branchId) ? (
-          <div className="dash-stats-col">
-            {rows.map((item) => (
-              <StatRowView
-                key={item.key}
-                item={item}
-                ready={!isLoading}
-                onNavigate={onNavigate}
-              />
-            ))}
-          </div>
         ) : (
           <div className="dash-stats-col">
-            {rows.map((item) => (
-              <StatRowView
-                key={item.key}
-                item={item}
-                ready={!isLoading}
-                onNavigate={onNavigate}
-              />
-            ))}
+            {rows.map((item) =>
+              item.isHistoryRow && isHistoryLoading ? (
+                <div key={item.key} className="dash-stat-row is-skel" aria-hidden="true">
+                  <div className="dash-stat-row-left">
+                    <div
+                      className="dash-skel"
+                      style={{ width: '30px', height: '30px', borderRadius: '9px' }}
+                    />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                      <div className="dash-skel" style={{ width: '92px', height: '12px' }} />
+                      <div className="dash-skel" style={{ width: '74px', height: '10px' }} />
+                    </div>
+                  </div>
+                  <div className="dash-skel" style={{ width: '32px', height: '22px' }} />
+                </div>
+              ) : (
+                <StatRowView
+                  key={item.key}
+                  item={item}
+                  ready={!isLoading}
+                  onNavigate={onNavigate}
+                />
+              )
+            )}
           </div>
         )}
       </section>

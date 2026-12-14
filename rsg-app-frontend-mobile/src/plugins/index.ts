@@ -124,6 +124,20 @@ export const getPluginRootOverlays = (): React.ComponentType<any>[] => {
 };
 
 /**
+ * Collects global app-level overlays from all enabled plugins.
+ * Mounted at the app root regardless of authentication state.
+ */
+export const getPluginAppOverlays = (): React.ComponentType<any>[] => {
+  const overlays: React.ComponentType<any>[] = [];
+  for (const plugin of getEnabledMobilePlugins()) {
+    if (plugin.appOverlay) {
+      overlays.push(plugin.appOverlay);
+    }
+  }
+  return overlays;
+};
+
+/**
  * Notifies all enabled plugins whenever attendance state changes on the device
  * (check-in, break start/end, check-out) without coupling core screens to plugins.
  */

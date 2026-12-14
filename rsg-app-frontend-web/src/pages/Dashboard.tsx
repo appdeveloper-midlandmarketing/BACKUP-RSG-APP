@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { api, apiFetch, getAccessToken } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { getEnabledPlugins, getPluginDashboardWidgets } from '../plugins';
+import { DASHBOARD_REFRESH_EVENT } from '../features/notifications';
+import { getGreetingFirstName } from '../utils/userName';
 import { usePageVisible } from './dashboard/clockStore';
 import { useInView } from './dashboard/useInView';
 import { DashboardTopBar } from './dashboard/DashboardTopBar';
@@ -18,12 +20,16 @@ import {
 } from './dashboard/ClientRequestsCard';
 import { WidgetErrorBoundary } from './dashboard/WidgetErrorBoundary';
 import {
-  isWithinTimeRange,
+  formatLocalYmd,
+  getTimeRangeBounds,
+  isWithinBounds,
   type DashboardAlertItem,
   type DashboardBranchOption,
   type DashboardClientOption,
   type DashboardFilters,
+  type TimeRangeFilter,
 } from './dashboard/dashboardTypes';
+import { parseBranchCoordinates } from './dashboard/globeDataUtils';
 import type { AttendanceWeekDay } from './dashboard/AttendanceWeekCard';
 import type {
   MissedCheckpointItem,
@@ -80,18 +86,20 @@ const BottomRingSkeleton: React.FC = () => (
   </section>
 );
 
-function formatDateYmd(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+function formatVsPreviousPeriod(current: number, previous: number): string {
+  const diff = current - previous;
+  if (diff === 0) return `No change (${previous}) vs previous period`;
+  const sign = diff > 0 ? '+' : '';
+  return `${sign}${diff} vs previous period`;
 }
 
-function formatVsYesterday(today: number, yesterday: number, _unit: string): string {
-  const diff = today - yesterday;
-  if (diff === 0) return `No change (${yesterday})`;
-  const sign = diff > 0 ? '+' : '';
-  return `${sign}${diff} vs yesterday`;
+function formatHmsTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
 }
 
 function getErrMessage(err: unknown): string | null {
@@ -102,21 +110,242 @@ function getErrMessage(err: unknown): string | null {
   return 'Unable to load widget data';
 }
 
+const MAX_ENTITY_PAGES = 50;
+const MAX_REPORT_PAGES = 10;
+const TIME_RANGE_STORAGE_KEY = 'rsg_dashboard_time_range';
+
+function readStoredTimeRange(): TimeRangeFilter {
+  try {
+    const val = localStorage.getItem(TIME_RANGE_STORAGE_KEY);
+    if (val === 'today' || val === '7d' || val === '30d') return val;
+  } catch {
+    // Ignore storage errors
+  }
+  return '7d';
+}
+
+function writeStoredTimeRange(range: TimeRangeFilter): void {
+  try {
+    localStorage.setItem(TIME_RANGE_STORAGE_KEY, range);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function mergeUniqueById<T extends { id: string }>(pages: T[][]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const list of pages) {
+    for (const item of list) {
+      if (!item || !item.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+async function fetchAllClients(): Promise<{
+  items: DashboardClientOption[];
+  pagination: { total: number; totalPages: number; pagesLoaded: number };
+}> {
+  const first = await api.getClients({ page: 1, limit: 100 });
+  const firstItems: DashboardClientOption[] = Array.isArray(first?.items) ? first.items : [];
+  const totalPages = Math.min(
+    MAX_ENTITY_PAGES,
+    Math.max(1, Number(first?.pagination?.totalPages ?? 1))
+  );
+
+  if (totalPages <= 1) {
+    return {
+      items: firstItems,
+      pagination: {
+        total: Number(first?.pagination?.total ?? firstItems.length),
+        totalPages: 1,
+        pagesLoaded: 1,
+      },
+    };
+  }
+
+  const restPages: DashboardClientOption[][] = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, i) =>
+      api
+        .getClients({ page: i + 2, limit: 100 })
+        .then((r): DashboardClientOption[] => (Array.isArray(r?.items) ? r.items : []))
+    )
+  );
+  const merged = mergeUniqueById<DashboardClientOption>([firstItems, ...restPages]);
+  return {
+    items: merged,
+    pagination: {
+      total: Number(first?.pagination?.total ?? merged.length),
+      totalPages,
+      pagesLoaded: totalPages,
+    },
+  };
+}
+
+async function fetchAllBranches(): Promise<{
+  items: DashboardBranchOption[];
+  pagination: { total: number; totalPages: number; pagesLoaded: number };
+}> {
+  const first = await api.getBranches({ page: 1, limit: 100 });
+  const firstItems: DashboardBranchOption[] = Array.isArray(first?.items) ? first.items : [];
+  const totalPages = Math.min(
+    MAX_ENTITY_PAGES,
+    Math.max(1, Number(first?.pagination?.totalPages ?? 1))
+  );
+
+  if (totalPages <= 1) {
+    return {
+      items: firstItems,
+      pagination: {
+        total: Number(first?.pagination?.total ?? firstItems.length),
+        totalPages: 1,
+        pagesLoaded: 1,
+      },
+    };
+  }
+
+  const restPages: DashboardBranchOption[][] = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, i) =>
+      api
+        .getBranches({ page: i + 2, limit: 100 })
+        .then((r): DashboardBranchOption[] => (Array.isArray(r?.items) ? r.items : []))
+    )
+  );
+  const merged = mergeUniqueById<DashboardBranchOption>([firstItems, ...restPages]);
+  return {
+    items: merged,
+    pagination: {
+      total: Number(first?.pagination?.total ?? merged.length),
+      totalPages,
+      pagesLoaded: totalPages,
+    },
+  };
+}
+
+async function fetchAllAttendance(params: {
+  start_date: string;
+  end_date: string;
+  branch_id?: string;
+}): Promise<{
+  items: any[];
+  pagination: { total: number; totalPages: number };
+  truncated: boolean;
+}> {
+  const first = await api.getAttendance({ ...params, page: 1, limit: 100 });
+  const firstItems: any[] = Array.isArray(first?.items) ? first.items : [];
+  const rawTotalPages = Math.max(1, Number(first?.pagination?.totalPages ?? 1));
+  const cappedPages = Math.min(MAX_REPORT_PAGES, rawTotalPages);
+
+  if (cappedPages <= 1) {
+    return {
+      items: firstItems,
+      pagination: {
+        total: Number(first?.pagination?.total ?? firstItems.length),
+        totalPages: rawTotalPages,
+      },
+      truncated: rawTotalPages > MAX_REPORT_PAGES,
+    };
+  }
+
+  const restPages = await Promise.all(
+    Array.from({ length: cappedPages - 1 }, (_, i) =>
+      api
+        .getAttendance({ ...params, page: i + 2, limit: 100 })
+        .then((r) => (Array.isArray(r?.items) ? r.items : []))
+    )
+  );
+  return {
+    items: mergeUniqueById([firstItems, ...restPages]),
+    pagination: {
+      total: Number(first?.pagination?.total ?? firstItems.length),
+      totalPages: rawTotalPages,
+    },
+    truncated: rawTotalPages > MAX_REPORT_PAGES,
+  };
+}
+
+async function fetchAllPatrolLogs(params: {
+  start_date: string;
+  end_date?: string;
+  branch_id?: string;
+}): Promise<{
+  scans: any[];
+  pagination: { total: number; totalPages: number };
+  truncated: boolean;
+}> {
+  const first = await api.getPatrolLogs({ ...params, page: 1, limit: 100 });
+  const firstScans: any[] = Array.isArray(first?.scans)
+    ? first.scans
+    : Array.isArray(first?.items)
+    ? first.items
+    : [];
+  const rawTotalPages = Math.max(1, Number(first?.pagination?.totalPages ?? 1));
+  const cappedPages = Math.min(MAX_REPORT_PAGES, rawTotalPages);
+
+  if (cappedPages <= 1) {
+    return {
+      scans: firstScans,
+      pagination: {
+        total: Number(first?.pagination?.total ?? firstScans.length),
+        totalPages: rawTotalPages,
+      },
+      truncated: rawTotalPages > MAX_REPORT_PAGES,
+    };
+  }
+
+  const restPages = await Promise.all(
+    Array.from({ length: cappedPages - 1 }, (_, i) =>
+      api
+        .getPatrolLogs({ ...params, page: i + 2, limit: 100 })
+        .then((r) => (Array.isArray(r?.scans) ? r.scans : Array.isArray(r?.items) ? r.items : []))
+    )
+  );
+  return {
+    scans: mergeUniqueById([firstScans, ...restPages]),
+    pagination: {
+      total: Number(first?.pagination?.total ?? firstScans.length),
+      totalPages: rawTotalPages,
+    },
+    truncated: rawTotalPages > MAX_REPORT_PAGES,
+  };
+}
+
 export const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const isTabVisible = usePageVisible();
   const isAdmin = user?.role === 'admin';
-  const isManualRefreshingRef = useRef(false);
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+  const [refreshToast, setRefreshToast] = useState<string | null>(null);
+  const [manualUpdatedAt, setManualUpdatedAt] = useState<number>(0);
+  const [rangeRefreshTick, setRangeRefreshTick] = useState<number>(0);
+  const [isRangeTransitioning, setIsRangeTransitioning] = useState(false);
+  const refreshToastTimerRef = useRef<number | null>(null);
+  const rangeTransitionTimerRef = useRef<number | null>(null);
 
-  const [filters, setFilters] = useState<DashboardFilters>({
+  // On page load Client is always "All clients" and Branch is always "All branches"; remember only timeRange.
+  const [filters, setFilters] = useState<DashboardFilters>(() => ({
     clientId: '',
     branchId: '',
-    timeRange: '7d',
-  });
+    timeRange: readStoredTimeRange(),
+  }));
   const [highlightedBranchId, setHighlightedBranchId] = useState<string | null>(null);
   const [locateRequest, setLocateRequest] = useState<GlobeLocateRequest | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (refreshToastTimerRef.current !== null) {
+        window.clearTimeout(refreshToastTimerRef.current);
+      }
+      if (rangeTransitionTimerRef.current !== null) {
+        window.clearTimeout(rangeTransitionTimerRef.current);
+      }
+    };
+  }, []);
 
   const { ref: weekChartRef, inView: weekChartInView } = useInView('180px');
   const { ref: bottomRowRef, inView: bottomRowInView } = useInView('200px');
@@ -137,7 +366,7 @@ export const Dashboard: React.FC = () => {
   const showPayrollAdminSlots = isPayrollPluginOn && isAdmin;
 
   const adminFirstName = useMemo(
-    () => (user?.name ? user.name.trim().split(/\s+/)[0] : 'Manager'),
+    () => getGreetingFirstName(user?.name),
     [user?.name]
   );
 
@@ -149,13 +378,29 @@ export const Dashboard: React.FC = () => {
   );
 
   const handleChangeFilters = useCallback((patch: Partial<DashboardFilters>) => {
+    if (patch.timeRange) {
+      writeStoredTimeRange(patch.timeRange);
+      setIsRangeTransitioning(true);
+      if (rangeTransitionTimerRef.current !== null) {
+        window.clearTimeout(rangeTransitionTimerRef.current);
+      }
+      rangeTransitionTimerRef.current = window.setTimeout(() => {
+        setIsRangeTransitioning(false);
+        rangeTransitionTimerRef.current = null;
+      }, 220);
+    }
     setFilters((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  // ── 1. Clients & Branches (60s polling) ──────────────────────────────────
+  const handleClearSiteFilters = useCallback(() => {
+    setHighlightedBranchId(null);
+    setFilters((prev) => ({ ...prev, clientId: '', branchId: '' }));
+  }, []);
+
+  // ── 1. Clients & Branches (all pages, 60s polling) ───────────────────────
   const clientsQuery = useQuery({
     queryKey: ['dashboardClients'],
-    queryFn: () => api.getClients({ limit: 100 }),
+    queryFn: fetchAllClients,
     refetchInterval: isTabVisible ? 60_000 : false,
     refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
@@ -164,7 +409,7 @@ export const Dashboard: React.FC = () => {
 
   const branchesQuery = useQuery({
     queryKey: ['dashboardBranchesAll'],
-    queryFn: () => api.getBranches({ limit: 100, is_active: true }),
+    queryFn: fetchAllBranches,
     refetchInterval: isTabVisible ? 60_000 : false,
     refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
@@ -176,10 +421,37 @@ export const Dashboard: React.FC = () => {
     [clientsQuery.data]
   );
 
-  const allBranches: DashboardBranchOption[] = useMemo(
-    () => branchesQuery.data?.items ?? [],
-    [branchesQuery.data]
+  const clientById = useMemo(() => {
+    const map = new Map<string, DashboardClientOption>();
+    for (const c of allClients) {
+      map.set(c.id, c);
+    }
+    return map;
+  }, [allClients]);
+
+  const activeClients: DashboardClientOption[] = useMemo(
+    () => allClients.filter((c) => !c.status || c.status === 'active'),
+    [allClients]
   );
+
+  const allBranches: DashboardBranchOption[] = useMemo(() => {
+    const raw = branchesQuery.data?.items ?? [];
+    return raw.map((b) => {
+      const cId = b.client_id ?? b.client?.id ?? null;
+      const matchedClient = cId ? clientById.get(cId) : undefined;
+      if (!matchedClient) return b;
+      return {
+        ...b,
+        client_id: cId,
+        client: {
+          id: matchedClient.id,
+          name: b.client?.name || matchedClient.name,
+          code: b.client?.code ?? matchedClient.code ?? null,
+          status: matchedClient.status,
+        },
+      };
+    });
+  }, [branchesQuery.data, clientById]);
 
   const branchById = useMemo(() => {
     const map = new Map<string, DashboardBranchOption>();
@@ -216,19 +488,24 @@ export const Dashboard: React.FC = () => {
   );
 
   const activeClientBranches = useMemo(() => {
-    const activeClientIds =
-      allClients.length > 0
-        ? new Set(allClients.filter((c) => !c.status || c.status === 'active').map((c) => c.id))
-        : null;
-
+    if (allClients.length === 0) return allBranches;
+    const activeClientIds = new Set(activeClients.map((c) => c.id));
     return allBranches.filter((b) => {
       const cId = b.client_id ?? b.client?.id ?? null;
-      if (activeClientIds && cId && allClients.length < 100 && !activeClientIds.has(cId)) {
+      if (cId && clientById.has(cId) && !activeClientIds.has(cId)) {
         return false;
       }
       return true;
     });
-  }, [allBranches, allClients]);
+  }, [allBranches, allClients.length, activeClients, clientById]);
+
+  const firstBranchForWeather = useMemo(() => {
+    return (
+      activeClientBranches.find((b) => parseBranchCoordinates(b).valid) ??
+      activeClientBranches[0] ??
+      null
+    );
+  }, [activeClientBranches]);
 
   // ── 2. Today Stats Query (30s polling) ───────────────────────────────────
   const statsQuery = useQuery({
@@ -240,10 +517,10 @@ export const Dashboard: React.FC = () => {
     staleTime: 15_000,
   });
 
-  // ── 3. On-Duty Roster Query (30s polling) ────────────────────────────────
+  // ── 3. On-Duty Roster Query (30s polling, API branch_id when selected) ───
   const rosterQuery = useQuery({
-    queryKey: ['dashboardActiveRoster'],
-    queryFn: () => api.getActiveAttendance(),
+    queryKey: ['dashboardActiveRoster', filters.branchId || 'all'],
+    queryFn: () => api.getActiveAttendance(filters.branchId || undefined),
     refetchInterval: isTabVisible ? 30_000 : false,
     refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
@@ -260,6 +537,16 @@ export const Dashboard: React.FC = () => {
     staleTime: 5_000,
   });
 
+  const branchOpenAlertsQuery = useQuery({
+    queryKey: ['dashboardOpenAlertsBranch', filters.branchId],
+    queryFn: () => api.getAlerts({ status: 'open', branch_id: filters.branchId }),
+    enabled: Boolean(filters.branchId),
+    refetchInterval: isTabVisible && Boolean(filters.branchId) ? 10_000 : false,
+    refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
+    staleTime: 5_000,
+  });
+
   const ackAlertsQuery = useQuery({
     queryKey: ['dashboardAcknowledgedAlerts'],
     queryFn: () => api.getAlerts({ status: 'acknowledged' }),
@@ -267,6 +554,16 @@ export const Dashboard: React.FC = () => {
     refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
     staleTime: 5_000,
+  });
+
+  // All alerts (open + acknowledged + resolved) for history missed-patrol counts & comparisons
+  const allAlertsHistoryQuery = useQuery({
+    queryKey: ['dashboardAlertsHistory', filters.branchId || 'all'],
+    queryFn: () => api.getAlerts({ branch_id: filters.branchId || undefined }),
+    refetchInterval: isTabVisible ? 60_000 : false,
+    refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
   });
 
   // Optional SOS enrichment when SOS plugin is enabled (10s polling)
@@ -281,97 +578,78 @@ export const Dashboard: React.FC = () => {
     retry: false,
   });
 
-  // ── 5. Attendance Week Query (60s polling, Mon–Sun + 7d sparklines) ──────
-  const { attStartStr, attEndStr, weekDates, sparkDates, todayStr } = useMemo(() => {
-    const now = new Date();
-    const today = formatDateYmd(now);
+  // ── 5. Time Range Bounds & Attendance History Query (60s polling) ────────
+  const rangeBounds = useMemo(
+    () => getTimeRangeBounds(filters.timeRange, new Date()),
+    // rangeRefreshTick refreshes `end = now` when manual Refresh is clicked
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filters.timeRange, rangeRefreshTick]
+  );
 
-    // Current week Monday -> Sunday
-    const dayOfWeek = now.getDay(); // 0=Sun..6=Sat
-    const diffToMon = (dayOfWeek + 6) % 7;
-    const monday = new Date(now);
-    monday.setDate(now.getDate() - diffToMon);
-    monday.setHours(0, 0, 0, 0);
+  const todayStr = rangeBounds.endYmd;
+  const rangeLabel = rangeBounds.label;
 
-    const weekArr: Array<{ label: string; dateStr: string; isToday: boolean }> = [];
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(monday);
-      d.setDate(monday.getDate() + i);
-      const ds = formatDateYmd(d);
-      weekArr.push({
-        label: d.toLocaleDateString('en-GB', { weekday: 'short' }),
-        dateStr: ds,
-        isToday: ds === today,
-      });
-    }
-
-    // Rolling 7 days ending today for sparklines & vs yesterday
-    const sevenStart = new Date(now);
-    sevenStart.setDate(now.getDate() - 6);
-    sevenStart.setHours(0, 0, 0, 0);
-
-    const sparkArr: string[] = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(now.getDate() - i);
-      sparkArr.push(formatDateYmd(d));
-    }
-
-    const startDate = monday < sevenStart ? monday : sevenStart;
-    const endDate = weekArr[6].dateStr > today ? weekArr[6].dateStr : today;
-
-    return {
-      attStartStr: formatDateYmd(startDate),
-      attEndStr: endDate,
-      weekDates: weekArr,
-      sparkDates: sparkArr,
-      todayStr: today,
-    };
-  }, []);
-
-  const attendanceWeekQuery = useQuery({
-    queryKey: ['dashboardAttendanceWeek', attStartStr, attEndStr],
-    queryFn: () =>
-      api.getAttendance({
-        start_date: attStartStr,
-        end_date: attEndStr,
-        limit: 100,
-      }),
+  const attendanceRangeQuery = useQuery({
+    queryKey: [
+      'dashboardAttendanceRange',
+      filters.timeRange,
+      rangeBounds.prevApiStartYmd,
+      rangeBounds.apiEndYmd,
+      filters.branchId || 'all',
+    ],
+    queryFn: async () => {
+      const [currentRes, prevRes] = await Promise.all([
+        fetchAllAttendance({
+          start_date: rangeBounds.apiStartYmd,
+          end_date: rangeBounds.apiEndYmd,
+          branch_id: filters.branchId || undefined,
+        }),
+        fetchAllAttendance({
+          start_date: rangeBounds.prevApiStartYmd,
+          end_date: rangeBounds.prevApiEndYmd,
+          branch_id: filters.branchId || undefined,
+        }),
+      ]);
+      return {
+        currentItems: currentRes.items,
+        prevItems: prevRes.items,
+        truncated: currentRes.truncated || prevRes.truncated,
+      };
+    },
     refetchInterval: isTabVisible ? 60_000 : false,
     refetchIntervalInBackground: false,
-    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 
   // ── 6. Patrol Logs Query (60s polling, lazy when bottom row enters view) ─
-  const patrolStartDateStr = useMemo(() => {
-    const d = new Date();
-    if (filters.timeRange === '30d') d.setDate(d.getDate() - 29);
-    else if (filters.timeRange === '7d') d.setDate(d.getDate() - 6);
-    return formatDateYmd(d);
-  }, [filters.timeRange]);
-
   const patrolQuery = useQuery({
-    queryKey: ['dashboardPatrolLogs', patrolStartDateStr],
+    queryKey: [
+      'dashboardPatrolLogs',
+      filters.timeRange,
+      rangeBounds.apiStartYmd,
+      rangeBounds.apiEndYmd,
+      filters.branchId || 'all',
+    ],
     queryFn: () =>
-      api.getPatrolLogs({
-        start_date: patrolStartDateStr,
-        limit: 100,
+      fetchAllPatrolLogs({
+        start_date: rangeBounds.apiStartYmd,
+        end_date: rangeBounds.apiEndYmd,
+        branch_id: filters.branchId || undefined,
       }),
     enabled: bottomRowInView,
     refetchInterval: isTabVisible && bottomRowInView ? 60_000 : false,
     refetchIntervalInBackground: false,
-    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 
   // ── 7. Welfare Checks Query (45s polling, only when welfare-check plugin on)
   const welfareQuery = useQuery({
-    queryKey: ['dashboardWelfareToday', todayStr],
-    queryFn: () =>
-      apiFetch<{ items?: any[] }>(
-        `/welfare-check/records?start_date=${todayStr}&limit=100`
-      ),
+    queryKey: ['dashboardWelfareToday', todayStr, filters.branchId || 'all'],
+    queryFn: () => {
+      const q = new URLSearchParams({ start_date: todayStr, limit: '100' });
+      if (filters.branchId) q.set('branch_id', filters.branchId);
+      return apiFetch<{ items?: any[] }>(`/welfare-check/records?${q.toString()}`);
+    },
     enabled: isWelfarePluginOn,
     refetchInterval: isTabVisible && isWelfarePluginOn ? 45_000 : false,
     refetchIntervalInBackground: false,
@@ -381,17 +659,26 @@ export const Dashboard: React.FC = () => {
   });
 
   // ── 8. Client Requests Query (60s polling, lazy when bottom row enters view)
-  const targetClientsForRequests = useMemo(() => {
-    if (filters.clientId) {
-      return allClients.filter((c) => c.id === filters.clientId);
+  const effectiveClientIdForRequests = useMemo(() => {
+    if (filters.clientId) return filters.clientId;
+    if (filters.branchId) {
+      const br = branchById.get(filters.branchId);
+      return br?.client_id ?? br?.client?.id ?? '';
     }
-    return allClients.slice(0, 10);
-  }, [allClients, filters.clientId]);
+    return '';
+  }, [filters.clientId, filters.branchId, branchById]);
+
+  const targetClientsForRequests = useMemo(() => {
+    if (effectiveClientIdForRequests) {
+      return activeClients.filter((c) => c.id === effectiveClientIdForRequests);
+    }
+    return activeClients.slice(0, 25);
+  }, [activeClients, effectiveClientIdForRequests]);
 
   const clientRequestsQuery = useQuery({
     queryKey: [
       'dashboardClientRequests',
-      filters.clientId || 'all',
+      effectiveClientIdForRequests || 'all',
       targetClientsForRequests.map((c) => c.id).join(','),
     ],
     queryFn: async () => {
@@ -557,7 +844,9 @@ export const Dashboard: React.FC = () => {
   const activeEmployees = useMemo(
     () =>
       allActiveEmployeesRaw.filter((row: any) =>
-        matchesSiteFilter(row.shift?.branch?.id ?? row.shift?.branch_id ?? null)
+        matchesSiteFilter(
+          row.shift?.branch?.id ?? row.shift?.branch_id ?? row.branch_id ?? null
+        )
       ),
     [allActiveEmployeesRaw, matchesSiteFilter]
   );
@@ -600,13 +889,45 @@ export const Dashboard: React.FC = () => {
     branchClientMap,
   ]);
 
-  const openAlerts: DashboardAlertItem[] = useMemo(
-    () =>
-      allOpenAlertsUnfiltered.filter((a) =>
-        matchesSiteFilter(a.branch_id ?? a.branch?.id ?? null)
-      ),
-    [allOpenAlertsUnfiltered, matchesSiteFilter]
-  );
+  const openAlerts: DashboardAlertItem[] = useMemo(() => {
+    if (filters.branchId && Array.isArray(branchOpenAlertsQuery.data)) {
+      const sosMapByAlertId = new Map<string, any>();
+      const sosList = sosActiveQuery.data?.activeAlerts ?? [];
+      for (const s of sosList) {
+        if (s.alert_id) sosMapByAlertId.set(s.alert_id, s);
+      }
+      return branchOpenAlertsQuery.data.map((a: any): DashboardAlertItem => {
+        const bId = a.branch_id ?? a.branch?.id ?? null;
+        const matchedSos = sosMapByAlertId.get(a.id);
+        return {
+          id: a.id,
+          type: a.type || 'alert',
+          severity: a.severity || 'medium',
+          status: a.status || 'open',
+          message: a.message || '',
+          branch_id: bId,
+          created_at: a.created_at,
+          branch:
+            a.branch ??
+            (bId && branchById.get(bId) ? { id: bId, name: branchById.get(bId)!.name } : null),
+          sosId: matchedSos?.id,
+          guardName: matchedSos?.user_name ?? null,
+          clientName: bId ? branchClientMap.get(bId) ?? null : null,
+        };
+      });
+    }
+    return allOpenAlertsUnfiltered.filter((a) =>
+      matchesSiteFilter(a.branch_id ?? a.branch?.id ?? null)
+    );
+  }, [
+    filters.branchId,
+    branchOpenAlertsQuery.data,
+    sosActiveQuery.data?.activeAlerts,
+    branchById,
+    branchClientMap,
+    allOpenAlertsUnfiltered,
+    matchesSiteFilter,
+  ]);
 
   const allAckAlertsUnfiltered: DashboardAlertItem[] = useMemo(() => {
     const rawAck = Array.isArray(ackAlertsQuery.data) ? ackAlertsQuery.data : [];
@@ -637,127 +958,224 @@ export const Dashboard: React.FC = () => {
     [openAlerts]
   );
 
-  // Weekly Attendance Chart + Today Sparklines
+  // Attendance Chart (hourly for Today, daily for 7d/30d) + Period Stats & vs-previous-period deltas
   const attendanceMetrics = useMemo(() => {
-    const records: any[] = attendanceWeekQuery.data?.items ?? [];
-    const filteredRecords = records.filter((rec) =>
-      matchesSiteFilter(rec.shift?.branch?.id ?? rec.shift?.branch_id ?? null)
-    );
+    const rawCurrent: any[] = attendanceRangeQuery.data?.currentItems ?? [];
+    const rawPrev: any[] = attendanceRangeQuery.data?.prevItems ?? [];
 
-    // 1. Monday–Sunday stacked buckets
-    const weekBuckets = new Map<string, AttendanceWeekDay>(
-      weekDates.map((wd) => [
-        wd.dateStr,
-        {
-          label: wd.label,
-          dateStr: wd.dateStr,
+    const filteredCurrent = rawCurrent.filter((rec) => {
+      const ts = rec.check_in_at || rec.created_at;
+      return (
+        matchesSiteFilter(rec.shift?.branch?.id ?? rec.shift?.branch_id ?? null) &&
+        isWithinBounds(ts, rangeBounds.startMs, rangeBounds.endMs)
+      );
+    });
+
+    const filteredPrev = rawPrev.filter((rec) => {
+      const ts = rec.check_in_at || rec.created_at;
+      return (
+        matchesSiteFilter(rec.shift?.branch?.id ?? rec.shift?.branch_id ?? null) &&
+        isWithinBounds(ts, rangeBounds.prevStartMs, rangeBounds.prevEndMs)
+      );
+    });
+
+    let chartDays: AttendanceWeekDay[] = [];
+
+    if (filters.timeRange === 'today') {
+      const currentHour = new Date().getHours();
+      const hourlyBuckets: AttendanceWeekDay[] = Array.from({ length: 24 }, (_, h) => {
+        const hh = String(h).padStart(2, '0');
+        return {
+          key: `${todayStr}-h${hh}`,
+          label: `${hh}:00`,
+          axisLabel: h % 3 === 0 ? hh : '',
+          dateStr: todayStr,
+          tooltipTitle: `${hh}:00–${hh}:59 (${todayStr})`,
           onTimeCount: 0,
           lateCount: 0,
           absentCount: 0,
           total: 0,
-          isToday: wd.isToday,
-        },
-      ])
-    );
+          isToday: h === currentHour,
+        };
+      });
 
-    // 2. Rolling 7-day sparkline buckets
-    const sparkBuckets = new Map<
-      string,
-      { total: number; late: number; absent: number }
-    >(sparkDates.map((ds) => [ds, { total: 0, late: 0, absent: 0 }]));
-
-    for (const rec of filteredRecords) {
-      const ts = rec.check_in_at || rec.created_at;
-      if (!ts) continue;
-      const ds = String(ts).slice(0, 10);
-      const st = String(rec.status || '').toLowerCase();
-
-      const wb = weekBuckets.get(ds);
-      if (wb) {
-        wb.total += 1;
-        if (st === 'late') wb.lateCount += 1;
-        else if (st === 'absent') wb.absentCount += 1;
-        else wb.onTimeCount += 1;
+      for (const rec of filteredCurrent) {
+        const ts = rec.check_in_at || rec.created_at;
+        if (!ts) continue;
+        const dt = new Date(ts);
+        if (Number.isNaN(dt.getTime())) continue;
+        const bucket = hourlyBuckets[dt.getHours()];
+        if (!bucket) continue;
+        const st = String(rec.status || '').toLowerCase();
+        bucket.total += 1;
+        if (st === 'late') bucket.lateCount += 1;
+        else if (st === 'absent') bucket.absentCount += 1;
+        else bucket.onTimeCount += 1;
       }
 
-      const sb = sparkBuckets.get(ds);
-      if (sb) {
-        sb.total += 1;
-        if (st === 'late') sb.late += 1;
-        else if (st === 'absent') sb.absent += 1;
+      chartDays = hourlyBuckets;
+    } else {
+      const is30d = filters.timeRange === '30d';
+      const dayBuckets = new Map<string, AttendanceWeekDay>();
+
+      rangeBounds.localDates.forEach((ds, idx) => {
+        const [y, m, d] = ds.split('-').map(Number);
+        const localDateObj = new Date(y, m - 1, d);
+        const weekdayShort = localDateObj.toLocaleDateString('en-GB', { weekday: 'short' });
+        const dayMonthShort = localDateObj.toLocaleDateString('en-GB', {
+          day: 'numeric',
+          month: 'short',
+        });
+        const isLast = idx === rangeBounds.localDates.length - 1;
+        dayBuckets.set(ds, {
+          key: ds,
+          label: is30d ? dayMonthShort : weekdayShort,
+          axisLabel: is30d ? (idx % 5 === 0 || isLast ? dayMonthShort : '') : weekdayShort,
+          dateStr: ds,
+          tooltipTitle: `${weekdayShort} ${dayMonthShort}`,
+          onTimeCount: 0,
+          lateCount: 0,
+          absentCount: 0,
+          total: 0,
+          isToday: ds === todayStr,
+        });
+      });
+
+      for (const rec of filteredCurrent) {
+        const ts = rec.check_in_at || rec.created_at;
+        if (!ts) continue;
+        const dt = new Date(ts);
+        if (Number.isNaN(dt.getTime())) continue;
+        const localDs = formatLocalYmd(dt);
+        const bucket = dayBuckets.get(localDs);
+        if (!bucket) continue;
+        const st = String(rec.status || '').toLowerCase();
+        bucket.total += 1;
+        if (st === 'late') bucket.lateCount += 1;
+        else if (st === 'absent') bucket.absentCount += 1;
+        else bucket.onTimeCount += 1;
       }
+
+      chartDays = rangeBounds.localDates.map((ds) => dayBuckets.get(ds)!);
     }
 
-    const chartDays = weekDates.map((wd) => weekBuckets.get(wd.dateStr)!);
     const maxCount = Math.max(...chartDays.map((d) => d.total), 1);
     const totalCount = chartDays.reduce((sum, d) => sum + d.total, 0);
 
-    const sparkArr = sparkDates.map((ds) => sparkBuckets.get(ds)!);
-    const todayB = sparkArr[sparkArr.length - 1];
-    const yestB = sparkArr[sparkArr.length - 2];
-    const hasSparkTotals = sparkArr.some((s) => s.total > 0);
+    let periodLate = 0;
+    let periodAbsent = 0;
+    for (const rec of filteredCurrent) {
+      const st = String(rec.status || '').toLowerCase();
+      if (st === 'late') periodLate += 1;
+      else if (st === 'absent') periodAbsent += 1;
+    }
+
+    let prevLate = 0;
+    let prevAbsent = 0;
+    for (const rec of filteredPrev) {
+      const st = String(rec.status || '').toLowerCase();
+      if (st === 'late') prevLate += 1;
+      else if (st === 'absent') prevAbsent += 1;
+    }
+
+    const hasAttendanceData = Boolean(attendanceRangeQuery.data);
 
     return {
       chartDays,
       maxCount,
       totalCount,
-      attendanceSeries: sparkArr.map((s) => s.total),
-      lateSeries: sparkArr.map((s) => s.late),
-      absentSeries: sparkArr.map((s) => s.absent),
-      todayLateFiltered: todayB?.late ?? 0,
-      todayAbsentFiltered: todayB?.absent ?? 0,
-      onDutyDeltaText: hasSparkTotals
-        ? formatVsYesterday(todayB.total, yestB.total, 'shifts')
+      attendanceSeries: chartDays.map((d) => d.total),
+      lateSeries: chartDays.map((d) => d.lateCount),
+      absentSeries: chartDays.map((d) => d.absentCount),
+      periodLate,
+      periodAbsent,
+      lateDeltaText: hasAttendanceData
+        ? formatVsPreviousPeriod(periodLate, prevLate)
         : undefined,
-      lateDeltaText: hasSparkTotals
-        ? formatVsYesterday(todayB.late, yestB.late, 'late')
-        : undefined,
-      absentDeltaText: hasSparkTotals
-        ? formatVsYesterday(todayB.absent, yestB.absent, 'absent')
+      absentDeltaText: hasAttendanceData
+        ? formatVsPreviousPeriod(periodAbsent, prevAbsent)
         : undefined,
     };
-  }, [attendanceWeekQuery.data, weekDates, sparkDates, matchesSiteFilter]);
+  }, [attendanceRangeQuery.data, filters.timeRange, rangeBounds, todayStr, matchesSiteFilter]);
+
+  // Missed patrol alerts across the selected period & previous period (all statuses)
+  const missedPatrolMetrics = useMemo(() => {
+    const rawHistory: any[] = Array.isArray(allAlertsHistoryQuery.data)
+      ? allAlertsHistoryQuery.data
+      : allOpenAlertsUnfiltered;
+
+    const matchingMissed = rawHistory.filter(
+      (a: any) =>
+        String(a.type || '').toLowerCase() === 'missed_patrol' &&
+        matchesSiteFilter(a.branch_id ?? a.branch?.id ?? null)
+    );
+
+    const currentAlerts = matchingMissed.filter((a: any) =>
+      isWithinBounds(a.created_at, rangeBounds.startMs, rangeBounds.endMs)
+    );
+    const prevAlerts = matchingMissed.filter((a: any) =>
+      isWithinBounds(a.created_at, rangeBounds.prevStartMs, rangeBounds.prevEndMs)
+    );
+
+    const hasHistory =
+      Array.isArray(allAlertsHistoryQuery.data) || Array.isArray(alertsQuery.data);
+
+    return {
+      currentAlerts,
+      currentCount: currentAlerts.length,
+      deltaText: hasHistory
+        ? formatVsPreviousPeriod(currentAlerts.length, prevAlerts.length)
+        : undefined,
+    };
+  }, [
+    allAlertsHistoryQuery.data,
+    allOpenAlertsUnfiltered,
+    alertsQuery.data,
+    matchesSiteFilter,
+    rangeBounds,
+  ]);
 
   const isFilteredBySite = Boolean(filters.clientId || filters.branchId);
 
   const todayStatsValues = useMemo(() => {
-    if (!isFilteredBySite) {
-      return {
-        onDutyCount: statsQuery.data?.onDutyCount ?? activeEmployees.length,
-        lateCount: statsQuery.data?.lateCount ?? 0,
-        absentCount: statsQuery.data?.absentCount ?? 0,
-        missedPatrolsCount: statsQuery.data?.missedPatrolsCount ?? 0,
-        openAlertsCount: statsQuery.data?.openAlertsCount ?? openAlerts.length,
-        isFallback: false,
-      };
-    }
+    // Live metrics (ignore time range): On duty now + Open alerts
+    const unifiedOnDutyCount =
+      Array.isArray(rosterQuery.data)
+        ? activeEmployees.length
+        : statsQuery.data?.onDutyCount ?? activeEmployees.length;
 
-    const missedPatrols = openAlerts.filter(
-      (a) => a.type.toLowerCase() === 'missed_patrol'
-    ).length;
-    const isAttendanceTruncated =
-      (attendanceWeekQuery.data?.pagination?.total ?? 0) > 100;
+    const liveOpenAlertsCount = isFilteredBySite
+      ? openAlerts.length
+      : Array.isArray(alertsQuery.data)
+      ? openAlerts.length
+      : statsQuery.data?.openAlertsCount ?? openAlerts.length;
+
+    // History metrics (follow selected time range): Late, Absent, Missed patrols
+    const isAttendanceTruncated = Boolean(attendanceRangeQuery.data?.truncated);
 
     return {
-      onDutyCount: activeEmployees.length,
+      onDutyCount: unifiedOnDutyCount,
       lateCount: isAttendanceTruncated
         ? statsQuery.data?.lateCount ?? 0
-        : attendanceMetrics.todayLateFiltered,
+        : attendanceMetrics.periodLate,
       absentCount: isAttendanceTruncated
         ? statsQuery.data?.absentCount ?? 0
-        : attendanceMetrics.todayAbsentFiltered,
-      missedPatrolsCount: missedPatrols,
-      openAlertsCount: openAlerts.length,
+        : attendanceMetrics.periodAbsent,
+      missedPatrolsCount: missedPatrolMetrics.currentCount,
+      openAlertsCount: liveOpenAlertsCount,
       isFallback: isAttendanceTruncated,
     };
   }, [
     isFilteredBySite,
+    rosterQuery.data,
+    alertsQuery.data,
     statsQuery.data,
     activeEmployees.length,
-    openAlerts,
-    attendanceWeekQuery.data?.pagination?.total,
-    attendanceMetrics.todayLateFiltered,
-    attendanceMetrics.todayAbsentFiltered,
+    openAlerts.length,
+    attendanceRangeQuery.data?.truncated,
+    attendanceMetrics.periodLate,
+    attendanceMetrics.periodAbsent,
+    missedPatrolMetrics.currentCount,
   ]);
 
   // Welfare dot status by attendance_id
@@ -776,20 +1194,16 @@ export const Dashboard: React.FC = () => {
     return map;
   }, [welfareQuery.data]);
 
-  // Patrol Completion Stats (filtered by site & timeRange)
+  // Patrol Completion Stats (filtered by site & exact local timeRange)
   const patrolStats: PatrolCompletionStats = useMemo(() => {
-    const rawScans: any[] = patrolQuery.data?.scans ?? patrolQuery.data?.items ?? [];
+    const rawScans: any[] = patrolQuery.data?.scans ?? [];
     const filteredScans = rawScans.filter(
       (s) =>
         matchesSiteFilter(s.qr?.branch?.id ?? s.qr?.branch_id ?? null) &&
-        isWithinTimeRange(s.server_time || s.device_time, filters.timeRange)
+        isWithinBounds(s.server_time || s.device_time, rangeBounds.startMs, rangeBounds.endMs)
     );
 
-    const missedAlerts = openAlerts.filter(
-      (a) =>
-        a.type.toLowerCase() === 'missed_patrol' &&
-        isWithinTimeRange(a.created_at, filters.timeRange)
-    );
+    const missedAlerts = missedPatrolMetrics.currentAlerts;
 
     const branchMap = new Map<
       string,
@@ -866,17 +1280,21 @@ export const Dashboard: React.FC = () => {
       byBranch,
       latestMissed,
     };
-  }, [patrolQuery.data, openAlerts, matchesSiteFilter, filters.timeRange, branchById]);
+  }, [patrolQuery.data, missedPatrolMetrics.currentAlerts, matchesSiteFilter, rangeBounds, branchById]);
 
-  // Client Requests (filtered by site & timeRange)
+  // Client Requests (filtered by site & exact local timeRange)
   const filteredClientRequests = useMemo(() => {
     const list = clientRequestsQuery.data ?? [];
     return list.filter((req) => {
-      if (filters.clientId && req.client_id !== filters.clientId) return false;
-      if (filters.branchId && req.branch_id && req.branch_id !== filters.branchId) return false;
-      return isWithinTimeRange(req.created_at, filters.timeRange);
+      if (effectiveClientIdForRequests && req.client_id !== effectiveClientIdForRequests) {
+        return false;
+      }
+      if (filters.branchId && req.branch_id !== filters.branchId) {
+        return false;
+      }
+      return isWithinBounds(req.created_at, rangeBounds.startMs, rangeBounds.endMs);
     });
-  }, [clientRequestsQuery.data, filters.clientId, filters.branchId, filters.timeRange]);
+  }, [clientRequestsQuery.data, effectiveClientIdForRequests, filters.branchId, rangeBounds]);
 
   // Live Pay Summary
   const livePayData: LivePaySummaryData | null = useMemo(() => {
@@ -897,21 +1315,34 @@ export const Dashboard: React.FC = () => {
     };
   }, [livePayrollQuery.data]);
 
-  // Pay Queries Donut + Latest + Weeks to Approve
+  // Pay Queries Donut + Latest (filtered by selected time range) + Weeks to Approve (live only)
   const payQueriesSummary = useMemo(() => {
-    const summary = payTicketsSummaryQuery.data;
     const tickets: any[] = Array.isArray(payTicketsListQuery.data)
       ? payTicketsListQuery.data
       : [];
+
+    const filteredTickets = tickets.filter((t) =>
+      isWithinBounds(t.created_at, rangeBounds.startMs, rangeBounds.endMs)
+    );
+
     const byStatus: PayQueriesStatusCounts = {
-      OPEN: summary?.by_status?.OPEN ?? 0,
-      IN_REVIEW: summary?.by_status?.IN_REVIEW ?? 0,
-      ANSWERED: summary?.by_status?.ANSWERED ?? 0,
-      REOPENED: summary?.by_status?.REOPENED ?? 0,
-      RESOLVED: summary?.by_status?.RESOLVED ?? 0,
+      OPEN: 0,
+      IN_REVIEW: 0,
+      ANSWERED: 0,
+      REOPENED: 0,
+      RESOLVED: 0,
     };
 
-    const latestQueries: PayQuerySummaryItem[] = tickets
+    for (const t of filteredTickets) {
+      const st = String(t.status || '').toUpperCase();
+      if (st === 'OPEN') byStatus.OPEN += 1;
+      else if (st === 'IN_REVIEW') byStatus.IN_REVIEW += 1;
+      else if (st === 'ANSWERED') byStatus.ANSWERED += 1;
+      else if (st === 'REOPENED') byStatus.REOPENED += 1;
+      else if (st === 'RESOLVED') byStatus.RESOLVED += 1;
+    }
+
+    const latestQueries: PayQuerySummaryItem[] = filteredTickets
       .slice()
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
       .slice(0, 4);
@@ -927,59 +1358,107 @@ export const Dashboard: React.FC = () => {
       latestQueries,
       weeksToApproveCount: inReview > 0 ? inReview : openOrReview,
     };
-  }, [payTicketsSummaryQuery.data, payTicketsListQuery.data, payPeriodsQuery.data]);
+  }, [payTicketsListQuery.data, payPeriodsQuery.data, rangeBounds]);
 
-  // Last updated timestamp across active queries
+  // Last updated timestamp across queries that actually succeeded (never advances on failure)
   const lastUpdatedAt = Math.max(
-    statsQuery.dataUpdatedAt || 0,
-    rosterQuery.dataUpdatedAt || 0,
-    alertsQuery.dataUpdatedAt || 0,
-    attendanceWeekQuery.dataUpdatedAt || 0,
-    livePayrollQuery.dataUpdatedAt || 0
+    manualUpdatedAt,
+    statsQuery.status === 'success' ? statsQuery.dataUpdatedAt : 0,
+    rosterQuery.status === 'success' ? rosterQuery.dataUpdatedAt : 0,
+    alertsQuery.status === 'success' ? alertsQuery.dataUpdatedAt : 0,
+    attendanceRangeQuery.status === 'success' ? attendanceRangeQuery.dataUpdatedAt : 0,
+    branchesQuery.status === 'success' ? branchesQuery.dataUpdatedAt : 0,
+    livePayrollQuery.status === 'success' ? livePayrollQuery.dataUpdatedAt : 0
   );
 
   const isAnyFetching =
+    isManualRefreshing ||
     statsQuery.isFetching ||
     rosterQuery.isFetching ||
     alertsQuery.isFetching ||
-    attendanceWeekQuery.isFetching ||
+    attendanceRangeQuery.isFetching ||
     patrolQuery.isFetching ||
     livePayrollQuery.isFetching;
 
+  // Refetches EVERY Dashboard widget, globe data, and weather at once without altering filters or globe camera
   const handleManualRefresh = useCallback(async () => {
-    if (isManualRefreshingRef.current) return;
-    isManualRefreshingRef.current = true;
+    if (isManualRefreshing) return;
+    setIsManualRefreshing(true);
+    setRangeRefreshTick((t) => t + 1);
+    window.dispatchEvent(new Event(DASHBOARD_REFRESH_EVENT));
     try {
-      await Promise.all([
+      const tasks: Array<Promise<any>> = [
         statsQuery.refetch(),
         rosterQuery.refetch(),
         alertsQuery.refetch(),
         ackAlertsQuery.refetch(),
-        attendanceWeekQuery.refetch(),
+        allAlertsHistoryQuery.refetch(),
+        attendanceRangeQuery.refetch(),
         branchesQuery.refetch(),
         clientsQuery.refetch(),
-        bottomRowInView ? patrolQuery.refetch() : Promise.resolve(),
-        bottomRowInView ? clientRequestsQuery.refetch() : Promise.resolve(),
-        showPayrollAdminSlots ? livePayrollQuery.refetch() : Promise.resolve(),
-        showPayrollAdminSlots && bottomRowInView
-          ? Promise.all([
-              payTicketsSummaryQuery.refetch(),
-              payTicketsListQuery.refetch(),
-              payPeriodsQuery.refetch(),
-            ])
-          : Promise.resolve(),
-      ]);
+        queryClient.refetchQueries({ queryKey: ['dashboardWeather'], type: 'active' }),
+        queryClient.refetchQueries({ queryKey: ['dashboardWeatherPlace'], type: 'active' }),
+        queryClient.refetchQueries({ queryKey: ['dashboardWeatherApprox'], type: 'active' }),
+      ];
+
+      if (filters.branchId) tasks.push(branchOpenAlertsQuery.refetch());
+      if (isSosPluginOn) tasks.push(sosActiveQuery.refetch());
+      if (isWelfarePluginOn) tasks.push(welfareQuery.refetch());
+      if (bottomRowInView) {
+        tasks.push(patrolQuery.refetch());
+        tasks.push(clientRequestsQuery.refetch());
+      }
+      if (showPayrollAdminSlots) {
+        tasks.push(livePayrollQuery.refetch());
+        if (bottomRowInView) {
+          tasks.push(payTicketsSummaryQuery.refetch());
+          tasks.push(payTicketsListQuery.refetch());
+          tasks.push(payPeriodsQuery.refetch());
+        }
+      }
+
+      const results = await Promise.allSettled(tasks);
+      const anySucceeded = results.some((r) => {
+        if (r.status !== 'fulfilled') return false;
+        const val = r.value;
+        if (val && typeof val === 'object' && 'status' in val) {
+          return val.status === 'success';
+        }
+        return true;
+      });
+
+      if (anySucceeded) {
+        const nowMs = Date.now();
+        setManualUpdatedAt(nowMs);
+        setRefreshToast(`Updated ${formatHmsTime(nowMs)}`);
+        if (refreshToastTimerRef.current !== null) {
+          window.clearTimeout(refreshToastTimerRef.current);
+        }
+        refreshToastTimerRef.current = window.setTimeout(() => {
+          setRefreshToast(null);
+          refreshToastTimerRef.current = null;
+        }, 3500);
+      }
     } finally {
-      isManualRefreshingRef.current = false;
+      setIsManualRefreshing(false);
     }
   }, [
+    isManualRefreshing,
     statsQuery,
     rosterQuery,
     alertsQuery,
     ackAlertsQuery,
-    attendanceWeekQuery,
+    allAlertsHistoryQuery,
+    attendanceRangeQuery,
     branchesQuery,
     clientsQuery,
+    queryClient,
+    filters.branchId,
+    branchOpenAlertsQuery,
+    isSosPluginOn,
+    sosActiveQuery,
+    isWelfarePluginOn,
+    welfareQuery,
     bottomRowInView,
     patrolQuery,
     clientRequestsQuery,
@@ -1002,7 +1481,9 @@ export const Dashboard: React.FC = () => {
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['dashboardOpenAlerts'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboardOpenAlertsBranch'] }),
         queryClient.invalidateQueries({ queryKey: ['dashboardAcknowledgedAlerts'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboardAlertsHistory'] }),
         queryClient.invalidateQueries({ queryKey: ['dashboardStats'] }),
         queryClient.invalidateQueries({ queryKey: ['dashboardSosActive'] }),
       ]);
@@ -1033,13 +1514,15 @@ export const Dashboard: React.FC = () => {
         <WidgetErrorBoundary>
           <DashboardTopBar
             adminFirstName={adminFirstName}
-            firstBranch={allBranches[0] ?? null}
-            clients={allClients}
-            branches={allBranches}
+            firstBranch={firstBranchForWeather}
+            clients={activeClients}
+            branches={activeClientBranches}
             filters={filters}
             onChangeFilters={handleChangeFilters}
             lastUpdatedAt={lastUpdatedAt}
             isRefreshing={isAnyFetching}
+            isManualRefreshing={isManualRefreshing}
+            refreshToast={refreshToast}
             onRefresh={handleManualRefresh}
             onNavigate={handleNavigate}
           />
@@ -1049,9 +1532,19 @@ export const Dashboard: React.FC = () => {
         <WidgetErrorBoundary>
           <TodayStatsCard
             isLoading={statsQuery.isLoading && !statsQuery.data}
-            error={!statsQuery.data ? getErrMessage(statsQuery.error) : null}
-            onRetry={() => statsQuery.refetch()}
+            isHistoryLoading={
+              isRangeTransitioning ||
+              attendanceRangeQuery.isLoading ||
+              (attendanceRangeQuery.isFetching && !attendanceRangeQuery.data)
+            }
+            error={statsQuery.isError ? getErrMessage(statsQuery.error) : null}
+            onRetry={() => {
+              statsQuery.refetch();
+              attendanceRangeQuery.refetch();
+              allAlertsHistoryQuery.refetch();
+            }}
             filters={filters}
+            rangeLabel={rangeLabel}
             isUnfilterableFallback={todayStatsValues.isFallback}
             onDutyCount={todayStatsValues.onDutyCount}
             lateCount={todayStatsValues.lateCount}
@@ -1062,9 +1555,10 @@ export const Dashboard: React.FC = () => {
             attendanceDailySeries={attendanceMetrics.attendanceSeries}
             lateDailySeries={attendanceMetrics.lateSeries}
             absentDailySeries={attendanceMetrics.absentSeries}
-            onDutyDeltaText={attendanceMetrics.onDutyDeltaText}
+            onDutyDeltaText="Active right now"
             lateDeltaText={attendanceMetrics.lateDeltaText}
             absentDeltaText={attendanceMetrics.absentDeltaText}
+            missedPatrolsDeltaText={missedPatrolMetrics.deltaText}
             onNavigate={handleNavigate}
           />
         </WidgetErrorBoundary>
@@ -1073,18 +1567,25 @@ export const Dashboard: React.FC = () => {
         <WidgetErrorBoundary>
           <GlobeStage
             branches={activeClientBranches}
+            allLoadedBranches={allBranches}
             alerts={allOpenAlertsUnfiltered}
             acknowledgedAlerts={allAckAlertsUnfiltered}
             activeEmployees={allActiveEmployeesRaw}
+            filteredActiveEmployees={activeEmployees}
+            onDutyTotalCount={todayStatsValues.onDutyCount}
+            selectedClientName={
+              filters.clientId ? clientById.get(filters.clientId)?.name ?? null : null
+            }
             filters={filters}
             highlightedBranchId={highlightedBranchId}
             locateRequest={locateRequest}
             onClearHighlight={() => setHighlightedBranchId(null)}
+            onClearFilters={handleClearSiteFilters}
             onSelectBranch={handleSelectBranchFromGlobe}
             onAcknowledgeAlert={handleAcknowledgeAlert}
             onNavigate={handleNavigate}
             isLoading={branchesQuery.isLoading && allBranches.length === 0}
-            error={allBranches.length === 0 ? getErrMessage(branchesQuery.error) : null}
+            error={branchesQuery.isError ? getErrMessage(branchesQuery.error) : null}
             onRetry={() => branchesQuery.refetch()}
           />
         </WidgetErrorBoundary>
@@ -1094,12 +1595,11 @@ export const Dashboard: React.FC = () => {
           <WidgetErrorBoundary>
             <UrgentAlertsCard
               isLoading={alertsQuery.isLoading && !alertsQuery.data && !statsQuery.data}
-              error={
-                !alertsQuery.data && !statsQuery.data
-                  ? getErrMessage(alertsQuery.error)
-                  : null
-              }
-              onRetry={() => alertsQuery.refetch()}
+              error={alertsQuery.isError ? getErrMessage(alertsQuery.error) : null}
+              onRetry={() => {
+                alertsQuery.refetch();
+                if (filters.branchId) branchOpenAlertsQuery.refetch();
+              }}
               alerts={openAlerts}
               highlightedBranchId={highlightedBranchId}
               onLocateBranch={handleLocateBranch}
@@ -1112,7 +1612,7 @@ export const Dashboard: React.FC = () => {
             <WidgetErrorBoundary>
               <LivePayCard
                 isLoading={livePayrollQuery.isLoading && !livePayrollQuery.data}
-                error={!livePayrollQuery.data ? getErrMessage(livePayrollQuery.error) : null}
+                error={livePayrollQuery.isError ? getErrMessage(livePayrollQuery.error) : null}
                 onRetry={() => livePayrollQuery.refetch()}
                 data={livePayData}
                 onNavigate={handleNavigate}
@@ -1125,9 +1625,7 @@ export const Dashboard: React.FC = () => {
         <WidgetErrorBoundary>
           <RosterCard
             isLoading={rosterQuery.isLoading && !rosterQuery.data && !statsQuery.data}
-            error={
-              !rosterQuery.data && !statsQuery.data ? getErrMessage(rosterQuery.error) : null
-            }
+            error={rosterQuery.isError ? getErrMessage(rosterQuery.error) : null}
             onRetry={() => rosterQuery.refetch()}
             employees={activeEmployees}
             branchClientMap={branchClientMap}
@@ -1137,22 +1635,28 @@ export const Dashboard: React.FC = () => {
           />
         </WidgetErrorBoundary>
 
-        {/* Row 3 Column 3: Attendance This Week (Lazy Chart) */}
+        {/* Row 3 Column 3: Attendance Chart (Hourly for Today, Daily for 7d/30d) */}
         <div ref={weekChartRef} className="dash-week-wrap">
           {weekChartInView ? (
             <WidgetErrorBoundary fallback={<AttendanceWeekSkeleton />}>
               <Suspense fallback={<AttendanceWeekSkeleton />}>
                 <LazyAttendanceWeekCard
-                  isLoading={attendanceWeekQuery.isLoading && !attendanceWeekQuery.data}
+                  isLoading={
+                    isRangeTransitioning ||
+                    attendanceRangeQuery.isLoading ||
+                    (attendanceRangeQuery.isFetching && !attendanceRangeQuery.data)
+                  }
                   error={
-                    !attendanceWeekQuery.data
-                      ? getErrMessage(attendanceWeekQuery.error)
+                    attendanceRangeQuery.isError
+                      ? getErrMessage(attendanceRangeQuery.error)
                       : null
                   }
-                  onRetry={() => attendanceWeekQuery.refetch()}
+                  onRetry={() => attendanceRangeQuery.refetch()}
                   days={attendanceMetrics.chartDays}
                   maxCount={attendanceMetrics.maxCount}
                   totalCount={attendanceMetrics.totalCount}
+                  timeRange={filters.timeRange}
+                  rangeLabel={rangeLabel}
                   branchId={filters.branchId || undefined}
                   onNavigate={handleNavigate}
                 />
@@ -1173,10 +1677,15 @@ export const Dashboard: React.FC = () => {
               <WidgetErrorBoundary fallback={<BottomRingSkeleton />}>
                 <Suspense fallback={<BottomRingSkeleton />}>
                   <LazyPatrolCompletionCard
-                    isLoading={patrolQuery.isLoading && !patrolQuery.data}
-                    error={!patrolQuery.data ? getErrMessage(patrolQuery.error) : null}
+                    isLoading={
+                      isRangeTransitioning ||
+                      patrolQuery.isLoading ||
+                      (patrolQuery.isFetching && !patrolQuery.data)
+                    }
+                    error={patrolQuery.isError ? getErrMessage(patrolQuery.error) : null}
                     onRetry={() => patrolQuery.refetch()}
                     stats={patrolStats}
+                    rangeLabel={rangeLabel}
                     onNavigate={handleNavigate}
                   />
                 </Suspense>
@@ -1185,16 +1694,18 @@ export const Dashboard: React.FC = () => {
               <WidgetErrorBoundary>
                 <ClientRequestsCard
                   isLoading={
+                    isRangeTransitioning ||
                     (clientsQuery.isLoading && allClients.length === 0) ||
                     (clientRequestsQuery.isLoading && !clientRequestsQuery.data)
                   }
                   error={
-                    !clientRequestsQuery.data && !clientsQuery.isLoading
+                    clientRequestsQuery.isError
                       ? getErrMessage(clientRequestsQuery.error)
                       : null
                   }
                   onRetry={() => clientRequestsQuery.refetch()}
                   requests={filteredClientRequests}
+                  rangeLabel={rangeLabel}
                   onNavigate={handleNavigate}
                 />
               </WidgetErrorBoundary>
@@ -1204,12 +1715,12 @@ export const Dashboard: React.FC = () => {
                   <Suspense fallback={<BottomRingSkeleton />}>
                     <LazyPayQueriesCard
                       isLoading={
-                        (payTicketsSummaryQuery.isLoading && !payTicketsSummaryQuery.data) ||
+                        isRangeTransitioning ||
                         (payTicketsListQuery.isLoading && !payTicketsListQuery.data)
                       }
                       error={
-                        !payTicketsSummaryQuery.data
-                          ? getErrMessage(payTicketsSummaryQuery.error)
+                        payTicketsListQuery.isError
+                          ? getErrMessage(payTicketsListQuery.error)
                           : null
                       }
                       onRetry={() => {
@@ -1220,6 +1731,7 @@ export const Dashboard: React.FC = () => {
                       byStatus={payQueriesSummary.byStatus}
                       latestQueries={payQueriesSummary.latestQueries}
                       weeksToApproveCount={payQueriesSummary.weeksToApproveCount}
+                      rangeLabel={rangeLabel}
                       isFilteredBySite={isFilteredBySite}
                       onNavigate={handleNavigate}
                     />

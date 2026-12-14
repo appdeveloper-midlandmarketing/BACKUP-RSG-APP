@@ -36,5 +36,7 @@ export interface MobilePlugin {
   homeOrder?: number;
   profileQuickCard?: React.ComponentType<any>;
   rootOverlay?: React.ComponentType<any>;
+  /** Global overlay mounted at the app root regardless of authentication state (e.g., pre-auth security gates). */
+  appOverlay?: React.ComponentType<any>;
   onAttendanceEvent?: () => void;
 }
