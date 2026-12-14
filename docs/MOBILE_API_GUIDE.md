@@ -362,6 +362,7 @@ All endpoints below require `Authorization: Bearer <accessToken>` header unless 
   ]
 }
 ```
+- **Note on `shift.check_type`**: On shift creation/update (`POST /shifts`, `PUT/PATCH /shifts/:id`) and Excel shift imports (`POST /shifts/import`), `check_type` is optional and automatically defaults to `"gps"`. Existing shifts keep their stored `check_type`, and mobile check-in continues to receive and work with `shift.check_type` without breaking changes.
 
 ---
 

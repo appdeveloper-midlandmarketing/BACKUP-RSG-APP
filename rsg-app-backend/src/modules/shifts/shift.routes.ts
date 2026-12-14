@@ -53,6 +53,7 @@ const router = Router();
  *     tags:
  *       - Shifts
  *     summary: Download demo Excel (.xlsx) template for bulk shift import
+ *     description: Downloads a sample Excel workbook without a check-in type column (all imported shifts automatically default to check_type = gps).
  *     security:
  *       - bearerAuth: []
  *     responses:
@@ -90,6 +91,7 @@ router.get(
  *     tags:
  *       - Shifts
  *     summary: Bulk import shifts from an Excel (.xlsx) file
+ *     description: Imports shifts from an Excel workbook. Every imported shift automatically defaults to check_type = gps. If a legacy file still contains a check_type or check_in_type column, the column is ignored and the response includes the warning "Ignored columns: check_in_type".
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -192,6 +194,7 @@ router.get('/rota', authenticate, getEmployeeRotaHandler);
  *                 type: string
  *                 enum: [gps, qr, face, manual]
  *                 default: gps
+ *                 description: Optional. Automatically defaults to gps when omitted (the web portal no longer sends this field). Existing values remain accepted for backward compatibility with other clients.
  *               overtime_enabled:
  *                 type: boolean
  *                 default: false
@@ -429,6 +432,7 @@ router.get('/:id', authenticate, requireRole('manager'), getShiftHandler);
  *               check_type:
  *                 type: string
  *                 enum: [gps, qr, face, manual]
+ *                 description: Optional. Preserves the existing shift check_type when omitted (the web portal no longer sends this field). Legacy values remain accepted for backward compatibility.
  *               overtime_enabled:
  *                 type: boolean
  *               overtime_limit_hours:

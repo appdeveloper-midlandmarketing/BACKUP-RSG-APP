@@ -9,6 +9,20 @@ This document tracks all additions, enhancements, deprecations, and breaking cha
 
 ---
 
+## [1.9.1] - 2026-12-14
+
+### Shifts — Automatic GPS Check-In Type & Excel Import Cleanup
+
+#### Changed
+- **`POST /shifts`, `PUT /shifts/{id}`, `PATCH /shifts/{id}`**:
+  - `check_type` is now explicitly optional and automatically defaults to `"gps"` on shift creation when omitted (the admin web portal no longer exposes or sends `check_type`).
+  - Existing shifts retain their stored `check_type` untouched when updated without `check_type`, and legacy values (`gps`, `qr`, `face`, `manual`) continue to be accepted from other clients (such as the mobile app) for backward compatibility.
+  - Database schema and existing shift records are unchanged.
+- **`GET /shifts/template` & `POST /shifts/import`**:
+  - Removed `check_type` from the downloadable Excel template.
+  - Every imported shift automatically defaults to `check_type = "gps"`.
+  - Legacy Excel files that still contain a `check_type` or `check_in_type` column no longer fail validation; the column is ignored and the import response includes `warnings: ["Ignored columns: check_in_type"]`.
+
 ## [1.9.0] - 2026-12-10
 
 ### Payroll Plugin — Simplified 3-Stage Pay Week Flow, Atomic Approve-and-Lock & Automatic Billing Sync

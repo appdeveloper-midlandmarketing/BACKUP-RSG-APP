@@ -253,6 +253,7 @@
           "Shifts"
         ],
         "summary": "Download demo Excel (.xlsx) template for bulk shift import",
+        "description": "Downloads a sample Excel workbook without a check-in type column (all imported shifts automatically default to check_type = gps).",
         "security": [
           {
             "bearerAuth": []
@@ -302,6 +303,7 @@
           "Shifts"
         ],
         "summary": "Bulk import shifts from an Excel (.xlsx) file",
+        "description": "Imports shifts from an Excel workbook. Every imported shift automatically defaults to check_type = gps. If a legacy file includes a check_type or check_in_type column, the column is ignored and warnings includes \"Ignored columns: check_in_type\".",
         "security": [
           {
             "bearerAuth": []
@@ -470,7 +472,8 @@
                       "face",
                       "manual"
                     ],
-                    "default": "gps"
+                    "default": "gps",
+                    "description": "Optional. Automatically defaults to gps when omitted (the web portal does not send this field). Legacy values remain accepted for backward compatibility."
                   },
                   "overtime_enabled": {
                     "type": "boolean",
@@ -497,7 +500,6 @@
                 "name": "Day Guard Shift",
                 "start_time": "08:00",
                 "end_time": "16:00",
-                "check_type": "gps",
                 "overtime_enabled": false,
                 "overtime_limit_hours": 4,
                 "lunch_deduction_minutes": 30,
@@ -881,7 +883,8 @@
                       "qr",
                       "face",
                       "manual"
-                    ]
+                    ],
+                    "description": "Optional. Preserves the existing shift check_type when omitted (the web portal does not send this field). Legacy values remain accepted for backward compatibility."
                   },
                   "overtime_enabled": {
                     "type": "boolean"
@@ -898,7 +901,6 @@
                 "name": "Night Guard Shift",
                 "start_time": "22:00",
                 "end_time": "06:00",
-                "check_type": "sample_string",
                 "overtime_enabled": true,
                 "overtime_limit_hours": 1,
                 "lunch_deduction_minutes": 1

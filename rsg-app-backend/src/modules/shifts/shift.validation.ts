@@ -18,7 +18,7 @@ export const createShiftSchema = z
     end_time: z
       .string({ required_error: 'End time is required' })
       .regex(TIME_REGEX, 'End time must be in 24-hour HH:mm format (e.g., 16:00)'),
-    check_type: z.nativeEnum(CheckType).default(CheckType.gps),
+    check_type: z.nativeEnum(CheckType).optional().default(CheckType.gps),
     overtime_enabled: z.boolean().default(false),
     overtime_limit_hours: z.number().int().min(0).max(50).default(0),
     lunch_deduction_minutes: z.number().int().min(0).max(180).default(0),

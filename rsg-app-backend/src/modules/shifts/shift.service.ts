@@ -278,7 +278,7 @@ export class ShiftService {
         name: input.name,
         start_time: input.start_time,
         end_time: input.end_time,
-        check_type: input.check_type,
+        check_type: input.check_type ?? CheckType.gps,
         overtime_enabled: input.overtime_enabled,
         overtime_limit_hours: input.overtime_enabled ? input.overtime_limit_hours : 0,
         lunch_deduction_minutes: input.lunch_deduction_minutes,
@@ -728,7 +728,6 @@ export class ShiftService {
       'shift_name',
       'start_time',
       'end_time',
-      'check_type',
       'overtime_enabled',
       'overtime_limit_hours',
       'lunch_deduction_minutes',
@@ -740,7 +739,6 @@ export class ShiftService {
         shift_name: 'Morning Gate Shift',
         start_time: '06:00',
         end_time: '14:00',
-        check_type: 'gps',
         overtime_enabled: 'true',
         overtime_limit_hours: 4,
         lunch_deduction_minutes: 30,
@@ -750,7 +748,6 @@ export class ShiftService {
         shift_name: 'Overnight Perimeter Patrol',
         start_time: '22:00',
         end_time: '06:00',
-        check_type: 'qr',
         overtime_enabled: 'false',
         overtime_limit_hours: 0,
         lunch_deduction_minutes: 45,
@@ -781,10 +778,38 @@ export class ShiftService {
     }
 
     const worksheet = workbook.Sheets[firstSheetName];
+    const headerRows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1 });
+    const headerCells = Array.isArray(headerRows[0]) ? headerRows[0] : [];
+    const normalizedHeaders = headerCells.map((h) =>
+      String(h ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/[\s-]+/g, '_')
+    );
+
     const rawData = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet);
 
     if (rawData.length === 0) {
       throw new AppError('EMPTY_SHEET', 'No rows found in the Excel worksheet', 400);
+    }
+
+    const legacyCheckTypeHeaderAliases = new Set(['check_type', 'check_in_type']);
+    const hasLegacyCheckTypeColumn =
+      normalizedHeaders.some((h) => legacyCheckTypeHeaderAliases.has(h)) ||
+      rawData.some((row) =>
+        Object.keys(row).some((key) =>
+          legacyCheckTypeHeaderAliases.has(
+            key
+              .trim()
+              .toLowerCase()
+              .replace(/[\s-]+/g, '_')
+          )
+        )
+      );
+
+    const warnings: string[] = [];
+    if (hasLegacyCheckTypeColumn) {
+      warnings.push('Ignored columns: check_in_type');
     }
 
     // Cache existing branches for fast lookup
@@ -814,9 +839,6 @@ export class ShiftService {
       const shiftName = String(row.shift_name || row['Shift Name'] || '').trim();
       const startTime = String(row.start_time || row['Start Time'] || '').trim();
       const endTime = String(row.end_time || row['End Time'] || '').trim();
-      const checkTypeRaw = String(row.check_type || row['Check Type'] || 'gps')
-        .toLowerCase()
-        .trim();
       const overtimeRaw = String(row.overtime_enabled || row['Overtime Enabled'] || 'false')
         .toLowerCase()
         .trim();
@@ -842,14 +864,6 @@ export class ShiftService {
         rowErrors.push(`End time '${endTime}' is invalid (expected HH:mm format)`);
       }
 
-      // Validate Check Type
-      const validCheckTypes = ['gps', 'qr', 'face', 'manual'];
-      if (!validCheckTypes.includes(checkTypeRaw)) {
-        rowErrors.push(
-          `Invalid check_type '${checkTypeRaw}' (expected gps, qr, face, or manual)`
-        );
-      }
-
       // Validate Overtime
       const isOvertime = overtimeRaw === 'true' || overtimeRaw === 'yes' || overtimeRaw === '1';
       if (isOvertime && (overtimeLimit < 1 || overtimeLimit > 50)) {
@@ -873,7 +887,7 @@ export class ShiftService {
           name: shiftName,
           start_time: startTime,
           end_time: endTime,
-          check_type: checkTypeRaw as CheckType,
+          check_type: CheckType.gps,
           overtime_enabled: isOvertime,
           overtime_limit_hours: isOvertime ? overtimeLimit : 0,
           lunch_deduction_minutes: lunchDeduction,
@@ -897,6 +911,7 @@ export class ShiftService {
           totalRows: rawData.length,
           importedCount,
           failedCount: errors.length,
+          ...(warnings.length > 0 ? { warnings } : {}),
         },
         req,
       });
@@ -906,6 +921,7 @@ export class ShiftService {
       totalRows: rawData.length,
       importedCount,
       failedCount: errors.length,
+      warnings,
       errors,
     };
   }

@@ -79,7 +79,6 @@ export const Shifts: React.FC = () => {
   const [branchId, setBranchId] = useState('');
   const [startTime, setStartTime] = useState('08:00');
   const [endTime, setEndTime] = useState('16:00');
-  const [checkType, setCheckType] = useState('gps');
   const [overtimeEnabled, setOvertimeEnabled] = useState(true);
   const [overtimeLimit, setOvertimeLimit] = useState('4');
   const [lunchDeduction, setLunchDeduction] = useState('30');
@@ -355,7 +354,6 @@ export const Shifts: React.FC = () => {
       branch_id: branchId,
       start_time: startTime,
       end_time: endTime,
-      check_type: checkType,
       overtime_enabled: overtimeEnabled,
       overtime_limit_hours: overtimeEnabled ? Number(overtimeLimit) : 0,
       lunch_deduction_minutes: Number(lunchDeduction),
@@ -572,10 +570,9 @@ export const Shifts: React.FC = () => {
     },
     {
       key: 'rules',
-      header: 'Rules & Check Type',
+      header: 'Rules',
       render: (row) => (
         <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
-          <div>Method: <span style={{ textTransform: 'uppercase', color: 'var(--color-text)' }}>{row.check_type}</span></div>
           <div>Lunch: {row.lunch_deduction_minutes}m • OT: {row.overtime_enabled ? `${row.overtime_limit_hours}h max` : 'Disabled'}</div>
         </div>
       ),
@@ -1313,39 +1310,13 @@ export const Shifts: React.FC = () => {
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--color-text-muted)' }}>
-                Check-In Type
-              </label>
-              <select
-                value={checkType}
-                onChange={(e) => setCheckType(e.target.value)}
-                style={{
-                  width: '100%',
-                  height: '40px',
-                  backgroundColor: 'var(--color-bg-darker)',
-                  border: '1px solid var(--color-border)',
-                  borderRadius: 'var(--radius-md)',
-                  color: 'var(--color-text)',
-                  padding: '0 12px',
-                  fontSize: '14px',
-                }}
-              >
-                <option value="gps">GPS Geofence</option>
-                <option value="qr">QR Code Checkpoint</option>
-                <option value="manual">Manual Entry Only</option>
-              </select>
-            </div>
-
-            <Input
-              label="Lunch Deduction (min)"
-              type="number"
-              value={lunchDeduction}
-              onChange={(e) => setLunchDeduction(e.target.value)}
-              required
-            />
-          </div>
+          <Input
+            label="Lunch Deduction (min)"
+            type="number"
+            value={lunchDeduction}
+            onChange={(e) => setLunchDeduction(e.target.value)}
+            required
+          />
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <input
@@ -1713,6 +1684,29 @@ export const Shifts: React.FC = () => {
               <div style={{ fontWeight: 600, marginBottom: '6px', color: 'var(--color-success)' }}>
                 Import Completed: {importReport.importedCount} created / {importReport.failedCount} failed
               </div>
+              {importReport.warnings?.length > 0 && (
+                <div
+                  style={{
+                    marginTop: '8px',
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--color-warning-bg)',
+                    border: '1px solid var(--color-warning)',
+                    color: 'var(--color-warning)',
+                    fontSize: '12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
+                  }}
+                >
+                  {importReport.warnings.map((warning: string, idx: number) => (
+                    <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
+                      <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+                      <span>{warning}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
               {importReport.errors?.length > 0 && (
                 <div style={{ marginTop: '8px', color: 'var(--color-danger)' }}>
                   <strong>Errors report:</strong>
