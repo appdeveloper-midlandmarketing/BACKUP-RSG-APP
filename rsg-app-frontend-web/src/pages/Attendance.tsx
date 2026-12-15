@@ -13,6 +13,8 @@ import {
   HeartPulse,
   ChevronDown,
   ChevronUp,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { api, apiFetch } from '../api/client';
 import { Card } from '../components/common/Card';
@@ -214,6 +216,14 @@ export const Attendance: React.FC = () => {
   const forceCheckoutMutation = useMutation({
     mutationFn: (id: string) => api.forceCheckout(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['attendance'] }),
+  });
+
+  const unlockCheckinMutation = useMutation({
+    mutationFn: (id: string) => api.unlockCheckin(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['attendance'] });
+      queryClient.invalidateQueries({ queryKey: ['helpSupportRequests'] });
+    },
   });
 
   const deleteMutation = useMutation({
@@ -449,7 +459,16 @@ export const Attendance: React.FC = () => {
           absent: 'badge-danger',
           half_day: 'badge-warning',
         };
-        return <span className={`badge ${statusMap[row.status] || 'badge-neutral'}`}>{row.status}</span>;
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+            <span className={`badge ${statusMap[row.status] || 'badge-neutral'}`}>{row.status}</span>
+            {row.is_checkin_locked && (
+              <span className="badge badge-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '10px' }}>
+                <Lock size={10} /> Check-In Locked
+              </span>
+            )}
+          </div>
+        );
       },
     },
     {
@@ -511,6 +530,20 @@ export const Attendance: React.FC = () => {
             <span style={{ fontSize: '11px' }}>Welfare</span>
             {expandedAttendanceIds.includes(row.id) ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
           </Button>
+
+          {row.is_checkin_locked && (
+            <Button
+              size="sm"
+              variant="outline"
+              style={{ color: 'var(--color-success)', borderColor: 'rgba(16, 185, 129, 0.45)' }}
+              onClick={() => unlockCheckinMutation.mutate(row.id)}
+              isLoading={unlockCheckinMutation.isPending && unlockCheckinMutation.variables === row.id}
+              leftIcon={<Unlock size={13} />}
+              title="Unlock guard check-in for this shift"
+            >
+              Unlock Check-In
+            </Button>
+          )}
 
           {row.status === 'checked_in' && (
             <Button

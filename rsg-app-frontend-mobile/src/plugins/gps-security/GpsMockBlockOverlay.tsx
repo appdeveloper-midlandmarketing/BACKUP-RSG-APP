@@ -16,7 +16,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { theme } from '../../theme';
 import { gpsSecurityService } from './gpsSecurityService';
 
-const PERMISSION_POLL_MS = 5000;
+const FOREGROUND_POLL_MS = 3000;
 
 export const GpsMockBlockOverlay: React.FC = () => {
   const insets = useSafeAreaInsets();
@@ -27,8 +27,14 @@ export const GpsMockBlockOverlay: React.FC = () => {
   const appStateRef = useRef<AppStateStatus>(
     (AppState.currentState as AppStateStatus) || 'active'
   );
+  const isBlockedRef = useRef(false);
   const unsubWatchRef = useRef<(() => void) | null>(null);
   const isMountedRef = useRef(true);
+
+  const updateBlocked = useCallback((blocked: boolean) => {
+    isBlockedRef.current = blocked;
+    setIsBlocked(blocked);
+  }, []);
 
   const stopWatcher = useCallback(() => {
     if (unsubWatchRef.current) {
@@ -39,12 +45,12 @@ export const GpsMockBlockOverlay: React.FC = () => {
 
   const ensureWatcher = useCallback(async () => {
     if (unsubWatchRef.current) return;
-    const unsub = await gpsSecurityService.subscribeMockLocation((mocked) => {
+    const unsub = await gpsSecurityService.subscribeMockLocation((blocked) => {
       if (!isMountedRef.current) return;
-      if (mocked) {
-        setIsBlocked(true);
+      if (blocked) {
+        updateBlocked(true);
       }
-      // Do not auto-unblock from a single watcher tick (e.g. a stray network/cell fix);
+      // Do not auto-unblock from a single watcher tick;
       // unblocking happens on explicit re-check or AppState resume verification.
     });
     if (!isMountedRef.current) {
@@ -52,7 +58,7 @@ export const GpsMockBlockOverlay: React.FC = () => {
       return;
     }
     unsubWatchRef.current = unsub;
-  }, []);
+  }, [updateBlocked]);
 
   const runSecurityCheck = useCallback(
     async (isManualRetry = false) => {
@@ -61,18 +67,25 @@ export const GpsMockBlockOverlay: React.FC = () => {
         setRetryFeedback(null);
       }
 
-      const result = await gpsSecurityService.checkMockLocation();
+      const wasBlocked = isBlockedRef.current;
+      if (isManualRetry || wasBlocked) {
+        gpsSecurityService.resetBaseline();
+      }
+
+      const result = await gpsSecurityService.checkMockLocation({
+        ignoreTeleport: isManualRetry || wasBlocked,
+      });
       if (!isMountedRef.current) return;
 
       if (result.isMocked) {
-        setIsBlocked(true);
+        updateBlocked(true);
         if (isManualRetry) {
           setRetryFeedback(
             'Mock GPS / GPS emulator is still active. Please turn it off in settings and try again.'
           );
         }
       } else if (result.checked) {
-        setIsBlocked(false);
+        updateBlocked(false);
         setRetryFeedback(null);
       }
 
@@ -84,22 +97,31 @@ export const GpsMockBlockOverlay: React.FC = () => {
         await ensureWatcher();
       }
     },
-    [ensureWatcher]
+    [ensureWatcher, updateBlocked]
   );
 
   useEffect(() => {
     isMountedRef.current = true;
     runSecurityCheck(false);
 
-    // If permission wasn't granted at startup, poll lightly until granted so watcher can attach
-    const permTimer = setInterval(async () => {
-      if (unsubWatchRef.current) return;
-      if (appStateRef.current !== 'active') return;
-      const granted = await gpsSecurityService.hasLocationPermission();
-      if (granted && isMountedRef.current) {
-        runSecurityCheck(false);
+    // Fast foreground poll: attaches watcher once permission is granted and catches
+    // any mocked/teleported coordinate written to Android's location cache.
+    const pollTimer = setInterval(async () => {
+      if (appStateRef.current !== 'active' || !isMountedRef.current) return;
+      if (!unsubWatchRef.current) {
+        const granted = await gpsSecurityService.hasLocationPermission();
+        if (granted && isMountedRef.current) {
+          runSecurityCheck(false);
+        }
+        return;
       }
-    }, PERMISSION_POLL_MS);
+      if (!isBlockedRef.current) {
+        const fast = await gpsSecurityService.checkLastKnownMockLocation();
+        if (fast.isMocked && isMountedRef.current) {
+          updateBlocked(true);
+        }
+      }
+    }, FOREGROUND_POLL_MS);
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       const wasBackground = appStateRef.current.match(/inactive|background/);
@@ -115,11 +137,11 @@ export const GpsMockBlockOverlay: React.FC = () => {
 
     return () => {
       isMountedRef.current = false;
-      clearInterval(permTimer);
+      clearInterval(pollTimer);
       appStateSub.remove();
       stopWatcher();
     };
-  }, [runSecurityCheck, stopWatcher]);
+  }, [runSecurityCheck, stopWatcher, updateBlocked]);
 
   if (!isBlocked) {
     return null;

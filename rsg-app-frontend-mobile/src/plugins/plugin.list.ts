@@ -1,6 +1,7 @@
 import type { MobilePlugin } from './types';
 import { welfareCheckPlugin } from './welfare-check';
 import { sosPlugin } from './sos';
+import { sosPowerShortcutPlugin } from './sos-power-shortcut';
 import { incidentsPlugin } from './incidents';
 import { occurrenceBookPlugin } from './occurrence-book';
 import { leavePlugin } from './leave';
@@ -9,6 +10,7 @@ import { notificationsPlugin } from './notifications';
 import { permissionsPlugin } from './permissions';
 import { backgroundGeofencePlugin } from './background-geofence';
 import { gpsSecurityPlugin } from './gps-security';
+import { helpSupportPlugin } from './help-support';
 
 /**
  * ============================================================================
@@ -21,6 +23,7 @@ import { gpsSecurityPlugin } from './gps-security';
  */
 export const plugins: MobilePlugin[] = [
   sosPlugin,
+  sosPowerShortcutPlugin,
   welfareCheckPlugin,
   incidentsPlugin,
   occurrenceBookPlugin,
@@ -30,4 +33,5 @@ export const plugins: MobilePlugin[] = [
   permissionsPlugin,
   backgroundGeofencePlugin,
   gpsSecurityPlugin,
+  helpSupportPlugin,
 ];

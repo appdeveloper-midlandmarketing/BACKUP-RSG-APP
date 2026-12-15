@@ -826,6 +826,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         device_time: loc.device_time,
         method: 'gps',
         request_id: requestId,
+        tz_offset_minutes: -new Date().getTimezoneOffset(),
       });
 
       const activeBreakElapsed =
@@ -877,14 +878,25 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           { cancelable: true, onDismiss: triggerClockOutEvent }
         );
       } else {
-        const breakMins = (result as AttendanceRecord)?.break_minutes ?? 0;
+        const checkoutRecord: Partial<AttendanceRecord> =
+          'data' in result ? (result.data as Partial<AttendanceRecord>) : (result as AttendanceRecord);
+        const breakMins = checkoutRecord?.break_minutes ?? 0;
         const breakSummary = breakMins > 0 ? ` Break time recorded: ${breakMins}m.` : '';
-        Alert.alert(
-          'Shift Concluded',
-          `Successfully clocked out of ${targetShift?.name || 'shift'}.${breakSummary}`,
-          [{ text: 'OK', onPress: triggerClockOutEvent }],
-          { cancelable: true, onDismiss: triggerClockOutEvent }
-        );
+        if (checkoutRecord?.status === 'absent') {
+          Alert.alert(
+            'Marked Absent',
+            `You have checked out 3 times during ${targetShift?.name || 'this shift'}. Your shift has been marked as absent and you cannot check in again for this shift.${breakSummary}`,
+            [{ text: 'OK', onPress: triggerClockOutEvent }],
+            { cancelable: true, onDismiss: triggerClockOutEvent }
+          );
+        } else {
+          Alert.alert(
+            'Shift Concluded',
+            `Successfully clocked out of ${targetShift?.name || 'shift'}.${breakSummary}`,
+            [{ text: 'OK', onPress: triggerClockOutEvent }],
+            { cancelable: true, onDismiss: triggerClockOutEvent }
+          );
+        }
       }
 
       await loadShiftData();
@@ -2111,6 +2123,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           branchName={
             pendingLivenessCheckIn?.targetShift?.branch?.name || branch?.name
           }
+          latitude={pendingLivenessCheckIn?.loc?.lat}
+          longitude={pendingLivenessCheckIn?.loc?.lng}
+          accuracyMeters={pendingLivenessCheckIn?.loc?.accuracy_m}
           isSubmitting={isActionLoading}
           onCancel={handleLivenessCancel}
           onVerified={handleLivenessVerified}

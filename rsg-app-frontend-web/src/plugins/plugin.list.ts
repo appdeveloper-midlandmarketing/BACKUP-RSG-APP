@@ -6,6 +6,7 @@ import { occurrenceBookPlugin } from './occurrence-book';
 import { leavePlugin } from './leave';
 import { payrollPlugin } from './payroll';
 import { permissionsPlugin } from './permissions';
+import { helpSupportPlugin } from './help-support';
 
 /**
  * ============================================================================
@@ -24,4 +25,5 @@ export const plugins: WebPlugin[] = [
   leavePlugin,
   payrollPlugin,
   permissionsPlugin,
+  helpSupportPlugin,
 ];

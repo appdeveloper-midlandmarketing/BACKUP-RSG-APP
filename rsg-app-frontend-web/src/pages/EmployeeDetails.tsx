@@ -21,6 +21,8 @@ import {
   Plus,
   KeyRound,
   CheckCircle2,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { Card } from '../components/common/Card';
@@ -84,6 +86,15 @@ export const EmployeeDetails: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['employee', id] });
       queryClient.invalidateQueries({ queryKey: ['employees'] });
+    },
+  });
+
+  const unlockMutation = useMutation({
+    mutationFn: () => api.unlockEmployee(id!),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['employee', id] });
+      queryClient.invalidateQueries({ queryKey: ['employees'] });
+      queryClient.invalidateQueries({ queryKey: ['helpSupportRequests'] });
     },
   });
 
@@ -284,6 +295,11 @@ export const EmployeeDetails: React.FC = () => {
                 <span className={`badge ${employee.status === 'active' ? 'badge-success' : 'badge-danger'}`}>
                   {employee.status}
                 </span>
+                {employee.is_locked && (
+                  <span className="badge badge-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    <Lock size={12} /> Account Locked
+                  </span>
+                )}
                 {employee.managerial_access || employee.role === 'manager' ? (
                   <span className="badge badge-info" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                     <Shield size={12} /> Managerial Access
@@ -306,6 +322,17 @@ export const EmployeeDetails: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            {(employee.is_locked || (employee.failed_login_attempts ?? 0) > 0) && (
+              <Button
+                variant="outline"
+                style={{ color: 'var(--color-warning)', borderColor: 'rgba(245, 158, 11, 0.45)' }}
+                onClick={() => unlockMutation.mutate()}
+                leftIcon={<Unlock size={15} />}
+                isLoading={unlockMutation.isPending}
+              >
+                Unlock Account
+              </Button>
+            )}
             <Button variant="outline" onClick={openResetModal} leftIcon={<KeyRound size={15} />}>
               Reset Password
             </Button>

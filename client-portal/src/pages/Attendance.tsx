@@ -210,6 +210,20 @@ export const Attendance: React.FC = () => {
       },
     },
     {
+      key: 'checkin_checkout_count',
+      header: 'Check-Ins / Outs',
+      render: (item) => {
+        const inCount = item.check_in_count ?? (item.clock_in_time && item.status !== 'absent' ? 1 : 0);
+        const outCount = item.check_out_count ?? (item.clock_out_time ? 1 : 0);
+        return (
+          <div style={{ fontSize: '0.75rem', lineHeight: 1.4 }}>
+            <div style={{ fontWeight: 600, color: 'var(--color-text)' }}>In: {inCount}</div>
+            <div style={{ color: 'var(--color-text-muted)' }}>Out: {outCount}</div>
+          </div>
+        );
+      },
+    },
+    {
       key: 'total_hours',
       header: 'Delivered Hours',
       render: (item) => (

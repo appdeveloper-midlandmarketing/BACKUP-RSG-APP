@@ -8,6 +8,7 @@ import { leavePlugin } from './leave';
 import { timesheetsPlugin } from './timesheets';
 import { payrollPlugin } from './payroll';
 import { permissionsPlugin } from './permissions';
+import { helpSupportPlugin } from './help-support';
 
 /**
  * ============================================================================
@@ -28,4 +29,5 @@ export const plugins: BackendPlugin[] = [
   timesheetsPlugin,
   payrollPlugin,
   permissionsPlugin,
+  helpSupportPlugin,
 ];

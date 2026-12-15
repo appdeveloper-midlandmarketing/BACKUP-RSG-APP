@@ -505,6 +505,8 @@ describe('Client Portal - Approved Timesheet Hours Integration', () => {
       expect(Object.keys(item).sort()).toEqual([
         'branch_id',
         'branch_name',
+        'check_in_count',
+        'check_out_count',
         'clock_in_time',
         'clock_out_time',
         'guard_name',

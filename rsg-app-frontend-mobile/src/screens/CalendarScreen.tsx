@@ -61,6 +61,52 @@ const formatTimeShort = (iso?: string | null): string => {
   return parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 };
 
+const formatBreakDuration = (att: AttendanceRecord): string => {
+  let totalSeconds: number | null = null;
+  if (typeof att.daily_break_seconds === 'number') {
+    totalSeconds = att.daily_break_seconds;
+  } else if (typeof att.break_seconds === 'number') {
+    totalSeconds = att.break_seconds;
+  } else {
+    const mins =
+      att.daily_break_minutes ??
+      att.break_minutes ??
+      att.lunch_deducted_minutes ??
+      att.lunch_deduction;
+    if (typeof mins === 'number') {
+      totalSeconds = Math.round(mins * 60);
+    }
+  }
+
+  if (totalSeconds === null || totalSeconds < 0) return '--';
+  if (totalSeconds === 0) return '0m';
+
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+  if (minutes > 0) {
+    return seconds > 0 && minutes < 10 ? `${minutes}m ${seconds}s` : `${minutes}m`;
+  }
+  return `${seconds}s`;
+};
+
+const getAttendanceDateKey = (rec: AttendanceRecord): string | null => {
+  if (rec.date && /^\d{4}-\d{2}-\d{2}$/.test(String(rec.date).slice(0, 10)) && !rec.check_in_at) {
+    return String(rec.date).slice(0, 10);
+  }
+  const raw = rec.check_in_at || rec.device_time || rec.created_at || rec.date;
+  if (!raw) return null;
+  const str = String(raw);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const parsed = new Date(str);
+  if (!isNaN(parsed.getTime())) return toIsoDate(parsed);
+  return str.slice(0, 10);
+};
+
 const isRotaActiveOnDate = (item: RotaItem, dateStr: string, dayOfWeek: number): boolean => {
   const start = String(item.start_date || '').slice(0, 10);
   const end = item.end_date ? String(item.end_date).slice(0, 10) : null;
@@ -141,9 +187,8 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
   const attendanceByDate = useMemo(() => {
     const map: Record<string, AttendanceRecord[]> = {};
     for (const rec of attendanceList) {
-      const raw = rec.check_in_at || rec.device_time || rec.created_at || rec.date;
-      if (!raw) continue;
-      const dateKey = String(raw).slice(0, 10);
+      const dateKey = getAttendanceDateKey(rec);
+      if (!dateKey) continue;
       if (!map[dateKey]) map[dateKey] = [];
       map[dateKey].push(rec);
     }
@@ -191,6 +236,9 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
 
   const selectedDateObj = useMemo(() => new Date(`${selectedDate}T12:00:00`), [selectedDate]);
   const selectedDayOfWeek = selectedDateObj.getDay();
+  const isPastDay = selectedDate < todayStr;
+  const isFutureDay = selectedDate > todayStr;
+  const isTodaySelected = selectedDate === todayStr;
 
   const selectedShifts = useMemo(
     () => rotaItems.filter((item) => isRotaActiveOnDate(item, selectedDate, selectedDayOfWeek)),
@@ -523,8 +571,41 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
           </View>
         </Card>
           );
+          const selectedDayContextLabel = isTodaySelected
+            ? 'Today'
+            : isPastDay
+              ? 'Past Attendance'
+              : 'Assigned Shift';
+
+          const selectedDayFormatted = selectedDateObj.toLocaleDateString(undefined, {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          });
+
+          const showAttendanceCards = !isFutureDay && selectedAttendance.length > 0;
+          const showPastScheduledFallback =
+            isPastDay && selectedAttendance.length === 0 && selectedShifts.length > 0;
+          const showShiftCards = (isFutureDay || isTodaySelected) && selectedShifts.length > 0;
+
+          const hasAnyDayDetails =
+            selectedLeaves.length > 0 ||
+            showAttendanceCards ||
+            showPastScheduledFallback ||
+            showShiftCards ||
+            selectedOvertimeShifts.length > 0 ||
+            selectedIncomingPerms.length > 0 ||
+            selectedMyPerms.length > 0;
+
           const detailsPane = (
             <>
+        <View style={styles.selectedDayHeader}>
+          <Text style={styles.selectedDayDateText}>{selectedDayFormatted}</Text>
+          <View style={styles.selectedDayContextPill}>
+            <Text style={styles.selectedDayContextText}>{selectedDayContextLabel}</Text>
+          </View>
+        </View>
 
         {/* Leave Detail Cards for Selected Date */}
         {selectedLeaves.length > 0 &&
@@ -547,7 +628,8 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
             </Card>
           ))}
 
-        {selectedAttendance.length > 0 &&
+        {/* Attendance Details (Past Days & Today): Check In, Check Out, Break Time, Hours */}
+        {showAttendanceCards &&
           selectedAttendance.map((att) => (
             <Card key={att.id} style={styles.detailCard} highlightBorder>
               <View style={styles.detailTopRow}>
@@ -556,7 +638,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                     {att.shift?.name || 'Recorded Attendance'}
                   </Text>
                   <Text style={styles.detailSub}>
-                    {att.shift?.branch?.name || user?.branch?.name || 'Assigned Site'}
+                    {att.shift?.branch?.name || att.branch?.name || user?.branch?.name || 'Assigned Site'}
                   </Text>
                 </View>
                 <Badge
@@ -568,11 +650,19 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
               <View style={styles.attGrid}>
                 <View style={styles.attMetric}>
                   <Text style={styles.attMetricLabel}>Check In</Text>
-                  <Text style={styles.attMetricValue}>{formatTimeShort(att.check_in_at)}</Text>
+                  <Text style={styles.attMetricValue}>
+                    {formatTimeShort(att.check_in_at || att.check_in_time)}
+                  </Text>
                 </View>
                 <View style={styles.attMetric}>
                   <Text style={styles.attMetricLabel}>Check Out</Text>
-                  <Text style={styles.attMetricValue}>{formatTimeShort(att.check_out_at)}</Text>
+                  <Text style={styles.attMetricValue}>
+                    {formatTimeShort(att.check_out_at || att.check_out_time)}
+                  </Text>
+                </View>
+                <View style={styles.attMetric}>
+                  <Text style={styles.attMetricLabel}>Break Time</Text>
+                  <Text style={styles.attMetricValue}>{formatBreakDuration(att)}</Text>
                 </View>
                 <View style={styles.attMetric}>
                   <Text style={styles.attMetricLabel}>Hours</Text>
@@ -586,24 +676,66 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
             </Card>
           ))}
 
-        {selectedShifts.length === 0 &&
-        selectedAttendance.length === 0 &&
-        selectedLeaves.length === 0 &&
-        selectedOvertimeShifts.length === 0 &&
-        selectedIncomingPerms.length === 0 &&
-        selectedMyPerms.length === 0 ? (
+        {/* Past Day with Scheduled Shift but no Recorded Attendance */}
+        {showPastScheduledFallback &&
+          selectedShifts.map((item) => (
+            <Card key={`past-shift-${item.id}`} style={styles.detailCard}>
+              <View style={styles.detailTopRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.detailTitle}>{item.shift.name}</Text>
+                  <Text style={styles.detailSub}>
+                    {item.shift.branch?.name || 'Site Assignment'} • {item.shift.start_time} - {item.shift.end_time}
+                  </Text>
+                </View>
+                <Badge label="No Log" variant="neutral" />
+              </View>
+
+              <View style={styles.attGrid}>
+                <View style={styles.attMetric}>
+                  <Text style={styles.attMetricLabel}>Check In</Text>
+                  <Text style={styles.attMetricValue}>--:--</Text>
+                </View>
+                <View style={styles.attMetric}>
+                  <Text style={styles.attMetricLabel}>Check Out</Text>
+                  <Text style={styles.attMetricValue}>--:--</Text>
+                </View>
+                <View style={styles.attMetric}>
+                  <Text style={styles.attMetricLabel}>Break Time</Text>
+                  <Text style={styles.attMetricValue}>
+                    {item.shift.lunch_deduction_minutes
+                      ? `${item.shift.lunch_deduction_minutes}m`
+                      : '0m'}
+                  </Text>
+                </View>
+                <View style={styles.attMetric}>
+                  <Text style={styles.attMetricLabel}>Hours</Text>
+                  <Text style={styles.attMetricValue}>--</Text>
+                </View>
+              </View>
+            </Card>
+          ))}
+
+        {/* Empty State */}
+        {!hasAnyDayDetails ? (
           <Card style={styles.emptyCard}>
             <MaterialCommunityIcons
               name="calendar-blank-outline"
               size={34}
               color={theme.colors.textDim}
             />
-            <Text style={styles.emptyTitle}>No shifts or logs on this day</Text>
+            <Text style={styles.emptyTitle}>
+              {isFutureDay
+                ? 'No shifts assigned on this day'
+                : isPastDay
+                  ? 'No attendance recorded on this day'
+                  : 'No shifts or logs on this day'}
+            </Text>
             <Text style={styles.emptySubtitle}>
               Select another highlighted date or pull down to sync your latest rota.
             </Text>
           </Card>
         ) : (
+          showShiftCards &&
           selectedShifts.map((item) => (
             <Card key={item.id} style={styles.detailCard}>
               <View style={styles.detailTopRow}>
@@ -1079,6 +1211,28 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: theme.borderRadius.full,
+  },
+  selectedDayHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: theme.spacing.sm,
+  },
+  selectedDayDateText: {
+    fontSize: theme.typography.fontSizes.base,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  selectedDayContextPill: {
+    backgroundColor: theme.colors.inkMuted,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: theme.borderRadius.full,
+  },
+  selectedDayContextText: {
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: '700',
+    color: theme.colors.ink,
   },
   legendText: {
     fontSize: theme.typography.fontSizes.xs,

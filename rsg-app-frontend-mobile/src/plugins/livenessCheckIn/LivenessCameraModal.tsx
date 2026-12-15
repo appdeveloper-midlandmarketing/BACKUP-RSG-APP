@@ -32,6 +32,9 @@ export interface LivenessCameraModalProps {
   visible: boolean;
   shiftName?: string;
   branchName?: string;
+  latitude?: number;
+  longitude?: number;
+  accuracyMeters?: number;
   isSubmitting?: boolean;
   onCancel: () => void;
   onVerified: (photoUri: string) => void | Promise<void>;
@@ -48,6 +51,9 @@ export const LivenessCameraModal: React.FC<LivenessCameraModalProps> = ({
   visible,
   shiftName,
   branchName,
+  latitude,
+  longitude,
+  accuracyMeters,
   isSubmitting = false,
   onCancel,
   onVerified,
@@ -61,7 +67,16 @@ export const LivenessCameraModal: React.FC<LivenessCameraModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [detectorKey, setDetectorKey] = useState<number>(0);
 
-  const htmlSource = useMemo(() => buildLivenessDetectorHtml(), []);
+  const htmlSource = useMemo(
+    () =>
+      buildLivenessDetectorHtml({
+        latitude,
+        longitude,
+        accuracyMeters,
+        branchName,
+      }),
+    [latitude, longitude, accuracyMeters, branchName]
+  );
 
   const resetFlow = () => {
     setPhase('loading');

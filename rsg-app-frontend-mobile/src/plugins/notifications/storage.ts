@@ -1,5 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { pushService } from './pushService';
 import {
   DEFAULT_BASELINE_STATE,
   DEFAULT_NOTIFICATION_PREFERENCES,
@@ -7,6 +8,19 @@ import {
   NotificationItem,
   NotificationPreferences,
 } from './types';
+
+type SeenListener = (seenIds: string[] | 'all') => void;
+const seenListeners = new Set<SeenListener>();
+
+function emitSeen(seenIds: string[] | 'all'): void {
+  seenListeners.forEach((listener) => {
+    try {
+      listener(seenIds);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
 
 const HISTORY_KEY_PREFIX = 'rsg_notif_history_';
 const BASELINE_KEY_PREFIX = 'rsg_notif_baseline_';
@@ -98,12 +112,30 @@ export const notificationStorage = {
     return merged;
   },
 
+  subscribeNotificationsSeen: (listener: SeenListener): (() => void) => {
+    seenListeners.add(listener);
+    return () => {
+      seenListeners.delete(listener);
+    };
+  },
+
+  notifySeen: (seenIds: string[] | 'all'): void => {
+    if (seenIds !== 'all' && seenIds.length > 0) {
+      pushService.dismissNotificationsByIds(seenIds).catch(() => {});
+    }
+    emitSeen(seenIds);
+  },
+
   markAsRead: async (userId: string, notificationId: string): Promise<NotificationItem[]> => {
     const existing = await notificationStorage.getHistory(userId);
     const updated = existing.map((item) =>
       item.id === notificationId ? { ...item, read: true } : item
     );
     await notificationStorage.saveHistory(userId, updated);
+    const unreadCount = updated.filter((item) => !item.read).length;
+    pushService.dismissNotificationById(notificationId).catch(() => {});
+    pushService.syncBadgeCount(unreadCount).catch(() => {});
+    emitSeen([notificationId]);
     return updated;
   },
 
@@ -111,11 +143,20 @@ export const notificationStorage = {
     const existing = await notificationStorage.getHistory(userId);
     const updated = existing.map((item) => ({ ...item, read: true }));
     await notificationStorage.saveHistory(userId, updated);
+    const ids = existing.map((item) => item.id);
+    pushService.dismissNotificationsByIds(ids).catch(() => {});
+    pushService.syncBadgeCount(0).catch(() => {});
+    emitSeen('all');
     return updated;
   },
 
   clearHistory: async (userId: string): Promise<void> => {
+    const existing = await notificationStorage.getHistory(userId);
     await deleteItem(`${HISTORY_KEY_PREFIX}${userId}`);
+    const ids = existing.map((item) => item.id);
+    pushService.dismissNotificationsByIds(ids).catch(() => {});
+    pushService.syncBadgeCount(0).catch(() => {});
+    emitSeen('all');
   },
 
   getBaseline: async (userId: string): Promise<NotificationBaselineState> => {

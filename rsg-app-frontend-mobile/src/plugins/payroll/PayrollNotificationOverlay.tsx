@@ -16,17 +16,46 @@ import { isRateLimited } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { theme } from '../../theme';
 import { payrollMobileApi } from './api';
-import { emitPayrollDataChanged, navigateToPayrollScreen } from './navigationBridge';
+import {
+  emitPayrollDataChanged,
+  emitTicketSeen,
+  navigateToPayrollScreen,
+  subscribeTicketSeen,
+} from './navigationBridge';
 import { payrollStorage } from './storage';
 import { payrollSyncManager } from './syncManager';
 import type { PayrollReplyAlertItem } from './types';
 
 const POLL_MS = 35_000;
 
+async function dismissTicketOsNotifications(ticketId: string): Promise<void> {
+  if (Platform.OS === 'web' || !ticketId) return;
+  try {
+    const presented = await Notifications.getPresentedNotificationsAsync();
+    await Promise.all(
+      presented
+        .filter((item) => {
+          const data = item.request?.content?.data as Record<string, unknown> | undefined;
+          return (
+            data?.screen === 'PayQueryDetail' &&
+            String(data?.ticketId ?? '') === String(ticketId)
+          );
+        })
+        .map((item) =>
+          Notifications.dismissNotificationAsync(item.request.identifier).catch(() => {})
+        )
+    );
+  } catch {
+    // ignore dismiss errors
+  }
+}
+
 export const PayrollNotificationOverlay: React.FC = () => {
   const { user, isAuthenticated } = useAuth();
   const insets = useSafeAreaInsets();
   const [banner, setBanner] = useState<PayrollReplyAlertItem | null>(null);
+  const bannerRef = useRef<PayrollReplyAlertItem | null>(null);
+  bannerRef.current = banner;
   const slideAnim = useRef(new Animated.Value(-160)).current;
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isCheckingRef = useRef(false);
@@ -169,13 +198,23 @@ export const PayrollNotificationOverlay: React.FC = () => {
         ? Notifications.addNotificationResponseReceivedListener((response) => {
             const data: any = response?.notification?.request?.content?.data;
             if (data?.screen === 'PayQueryDetail' && data?.ticketId) {
-              navigateToPayrollScreen('PayQueryDetail', { ticketId: String(data.ticketId) });
+              const tid = String(data.ticketId);
+              emitTicketSeen(tid);
+              navigateToPayrollScreen('PayQueryDetail', { ticketId: tid });
             }
           })
         : null;
 
+    const unsubscribeSeen = subscribeTicketSeen((seenTicketId) => {
+      dismissTicketOsNotifications(seenTicketId).catch(() => {});
+      if (bannerRef.current && String(bannerRef.current.ticketId) === String(seenTicketId)) {
+        dismissBanner();
+      }
+    });
+
     return () => {
       unsubscribeSse();
+      unsubscribeSeen();
       clearInterval(timer);
       appSub.remove();
       tapSub?.remove();
@@ -187,6 +226,7 @@ export const PayrollNotificationOverlay: React.FC = () => {
 
   const handleOpenQuery = () => {
     const ticketId = banner.ticketId;
+    emitTicketSeen(ticketId);
     dismissBanner();
     const opened = navigateToPayrollScreen('PayQueryDetail', { ticketId });
     if (!opened) {

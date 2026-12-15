@@ -2,9 +2,36 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Region Security Guarding - Client Portal</title>
+    <title>RSG Portal</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script>
+      (function () {
+        var overrides = ['/logo.svg', '/logo.png'];
+        function check(i) {
+          if (i >= overrides.length) return;
+          var url = overrides[i];
+          var img = new Image();
+          img.onload = function () {
+            var links = document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]');
+            links.forEach(function (l) {
+              l.href = url;
+              if (l.getAttribute('rel') === 'icon') {
+                l.type = url.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
+              }
+            });
+          };
+          img.onerror = function () {
+            check(i + 1);
+          };
+          img.src = url;
+        }
+        check(0);
+      })();
+    </script>
     <!-- Leaflet CSS for Site Maps -->
     <link
       rel="stylesheet"

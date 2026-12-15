@@ -1,5 +1,12 @@
 import { LIVENESS_CHECKIN_PLUGIN } from './config';
 
+export interface LivenessPhotoStampMeta {
+  latitude?: number;
+  longitude?: number;
+  accuracyMeters?: number;
+  branchName?: string;
+}
+
 /**
  * Generates the self-contained HTML/JS page run inside WebView for real-time
  * face detection and eye-blink liveness verification using MediaPipe FaceLandmarker.
@@ -8,11 +15,20 @@ import { LIVENESS_CHECKIN_PLUGIN } from './config';
  *   1. A single human face is actively tracked in frame, AND
  *   2. Eyes are observed open -> closed (blink) -> reopened.
  */
-export function buildLivenessDetectorHtml(): string {
+export function buildLivenessDetectorHtml(
+  meta: LivenessPhotoStampMeta = {}
+): string {
   const openThresh = LIVENESS_CHECKIN_PLUGIN.eyeOpenThreshold;
   const closedThresh = LIVENESS_CHECKIN_PLUGIN.eyeClosedThreshold;
   const minOpenFrames = LIVENESS_CHECKIN_PLUGIN.minOpenFramesBeforeBlink;
   const quality = LIVENESS_CHECKIN_PLUGIN.captureQuality;
+  const serializedMeta = JSON.stringify({
+    latitude: typeof meta.latitude === 'number' ? meta.latitude : null,
+    longitude: typeof meta.longitude === 'number' ? meta.longitude : null,
+    accuracyMeters:
+      typeof meta.accuracyMeters === 'number' ? meta.accuracyMeters : null,
+    branchName: meta.branchName || null,
+  }).replace(/</g, '\\u003c');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -54,6 +70,7 @@ export function buildLivenessDetectorHtml(): string {
     const CLOSED_THRESHOLD = ${closedThresh};
     const MIN_OPEN_FRAMES = ${minOpenFrames};
     const JPEG_QUALITY = ${quality};
+    const STAMP_META = ${serializedMeta};
 
     let faceLandmarker = null;
     let stream = null;
@@ -91,6 +108,70 @@ export function buildLivenessDetectorHtml(): string {
       closedFrames = 0;
     }
 
+    function formatCaptureTimestamp(date) {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const day = String(date.getDate()).padStart(2, '0');
+      const month = months[date.getMonth()];
+      const year = date.getFullYear();
+      const hours = String(date.getHours()).padStart(2, '0');
+      const mins = String(date.getMinutes()).padStart(2, '0');
+      const secs = String(date.getSeconds()).padStart(2, '0');
+
+      const offsetMinutes = -date.getTimezoneOffset();
+      const sign = offsetMinutes >= 0 ? '+' : '-';
+      const absOffset = Math.abs(offsetMinutes);
+      const offH = String(Math.floor(absOffset / 60)).padStart(2, '0');
+      const offM = String(absOffset % 60).padStart(2, '0');
+
+      return day + ' ' + month + ' ' + year + ', ' + hours + ':' + mins + ':' + secs + ' (UTC' + sign + offH + ':' + offM + ')';
+    }
+
+    function drawCaptureStamp(context, vw, vh) {
+      const lines = [];
+      lines.push('Date/Time: ' + formatCaptureTimestamp(new Date()));
+
+      if (typeof STAMP_META.latitude === 'number' && typeof STAMP_META.longitude === 'number') {
+        const latStr = STAMP_META.latitude.toFixed(6);
+        const lngStr = STAMP_META.longitude.toFixed(6);
+        const accStr =
+          typeof STAMP_META.accuracyMeters === 'number'
+            ? ' (±' + Math.round(STAMP_META.accuracyMeters) + ' m)'
+            : '';
+        lines.push('GPS: ' + latStr + ', ' + lngStr + accStr);
+      } else {
+        lines.push('GPS: Unavailable');
+      }
+
+      if (STAMP_META.branchName) {
+        lines.push('Site: ' + STAMP_META.branchName);
+      }
+
+      const fontSize = Math.max(12, Math.round(vw * 0.025));
+      const padX = Math.max(12, Math.round(vw * 0.025));
+      const padY = Math.max(8, Math.round(vh * 0.018));
+      const lineHeight = Math.round(fontSize * 1.4);
+      const bannerHeight = padY * 2 + lines.length * lineHeight;
+      const bannerY = vh - bannerHeight;
+
+      context.save();
+      context.fillStyle = 'rgba(0, 0, 0, 0.68)';
+      context.fillRect(0, bannerY, vw, bannerHeight);
+
+      context.fillStyle = '#eb0505';
+      context.fillRect(0, bannerY, vw, Math.max(2, Math.round(vh * 0.005)));
+
+      context.font = '600 ' + fontSize + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      context.fillStyle = '#ffffff';
+      context.textBaseline = 'top';
+
+      const maxTextWidth = vw - padX * 2;
+      for (let i = 0; i < lines.length; i++) {
+        const textY = bannerY + padY + i * lineHeight;
+        context.fillText(lines[i], padX, textY, maxTextWidth);
+      }
+      context.restore();
+    }
+
     function captureFrame() {
       const vw = video.videoWidth || 640;
       const vh = video.videoHeight || 480;
@@ -101,6 +182,7 @@ export function buildLivenessDetectorHtml(): string {
       ctx.scale(-1, 1);
       ctx.drawImage(video, 0, 0, vw, vh);
       ctx.restore();
+      drawCaptureStamp(ctx, vw, vh);
       const dataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
       running = false;
       if (stream) {

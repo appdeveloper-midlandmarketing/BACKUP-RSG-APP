@@ -134,7 +134,7 @@ export class ClientPortalService {
 
     let approvedHours = 0;
     let pendingApprovalHours = 0;
-    const approvedItems: ClientAttendanceSummaryItem[] = [];
+    const rawApprovedItems: Array<ClientAttendanceSummaryItem & { user_key: string }> = [];
     const coveredAttendanceIds = new Set<string>();
     const coveredUserDates = new Set<string>();
 
@@ -202,8 +202,9 @@ export class ClientPortalService {
           ? `${workDate} ${effOut}`
           : null;
 
-        approvedItems.push({
+        rawApprovedItems.push({
           id: r.id,
+          user_key: String(r.user_id || r.guard_name),
           branch_id: branchId,
           branch_name: bInfo?.name || 'Branch',
           work_date: workDate,
@@ -324,8 +325,9 @@ export class ClientPortalService {
           }
         }
 
-        approvedItems.push({
+        rawApprovedItems.push({
           id: att.id,
+          user_key: String(att.user_id || att.user?.name || att.id),
           branch_id: branchId,
           branch_name: att.shift?.branch?.name || bInfo?.name || 'Branch',
           work_date: workDate,
@@ -401,6 +403,93 @@ export class ClientPortalService {
         }
       }
     }
+
+    // Group attendance items into a single daily log per guard per branch per work_date
+    const dailyGroupMap = new Map<string, Array<ClientAttendanceSummaryItem & { user_key: string }>>();
+    for (const item of rawApprovedItems) {
+      const groupKey = `${item.user_key}::${item.branch_id}::${item.work_date}`;
+      const existing = dailyGroupMap.get(groupKey);
+      if (existing) {
+        existing.push(item);
+      } else {
+        dailyGroupMap.set(groupKey, [item]);
+      }
+    }
+
+    const parseTimeMs = (val: string | null | undefined): number | null => {
+      if (!val) return null;
+      const t = new Date(val).getTime();
+      return Number.isNaN(t) ? null : t;
+    };
+
+    const approvedItems: ClientAttendanceSummaryItem[] = Array.from(dailyGroupMap.values()).map(
+      (records) => {
+        const latest = records[0];
+        const activeRecord = records.find(
+          (r) =>
+            r.status === 'checked_in' ||
+            (Boolean(r.clock_in_time) && !r.clock_out_time && r.status !== 'absent')
+        );
+
+        const validCheckIns = records
+          .map((r) => ({ str: r.clock_in_time, ms: parseTimeMs(r.clock_in_time) }))
+          .filter((x) => Boolean(x.str));
+        let earliestClockIn = latest.clock_in_time;
+        const timedIns = validCheckIns.filter((x): x is { str: string; ms: number } => x.ms !== null);
+        if (timedIns.length > 0) {
+          timedIns.sort((a, b) => a.ms - b.ms);
+          earliestClockIn = timedIns[0].str;
+        }
+
+        const validCheckOuts = records
+          .map((r) => ({ str: r.clock_out_time, ms: parseTimeMs(r.clock_out_time) }))
+          .filter((x): x is { str: string; ms: number | null } => Boolean(x.str));
+        let latestClockOut: string | null = null;
+        if (!activeRecord && validCheckOuts.length > 0) {
+          const timedOuts = validCheckOuts.filter(
+            (x): x is { str: string; ms: number } => x.ms !== null
+          );
+          if (timedOuts.length > 0) {
+            timedOuts.sort((a, b) => b.ms - a.ms);
+            latestClockOut = timedOuts[0].str;
+          } else {
+            latestClockOut = validCheckOuts[0].str;
+          }
+        }
+
+        const combinedHours = roundHours(
+          records.reduce((sum, r) => sum + Number(r.total_hours || 0), 0)
+        );
+
+        let aggregatedStatus = latest.status;
+        if (activeRecord) {
+          aggregatedStatus = 'checked_in';
+        } else if (records.some((r) => r.status === 'approved')) {
+          aggregatedStatus = 'approved';
+        } else if (records.some((r) => r.status === 'locked')) {
+          aggregatedStatus = 'locked';
+        } else if (records.some((r) => r.status === 'present')) {
+          aggregatedStatus = 'present';
+        } else if (records.some((r) => r.status === 'late')) {
+          aggregatedStatus = 'late';
+        }
+
+        return {
+          id: activeRecord?.id ?? latest.id,
+          branch_id: latest.branch_id,
+          branch_name: latest.branch_name,
+          work_date: latest.work_date,
+          guard_name: latest.guard_name,
+          shift_name: latest.shift_name,
+          clock_in_time: earliestClockIn,
+          clock_out_time: latestClockOut,
+          check_in_count: records.filter((r) => Boolean(r.clock_in_time) && r.status !== 'absent').length,
+          check_out_count: records.filter((r) => Boolean(r.clock_out_time)).length,
+          total_hours: combinedHours,
+          status: aggregatedStatus,
+        };
+      }
+    );
 
     const branchDailySummary = Array.from(branchDayMap.values()).sort((a, b) => {
       if (a.date !== b.date) return b.date.localeCompare(a.date);

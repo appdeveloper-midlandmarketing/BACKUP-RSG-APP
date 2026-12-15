@@ -435,7 +435,7 @@ describe('RSG Authentication & Authorization System', () => {
       await prisma.user.deleteMany({ where: { email: bruteEmail } });
     });
 
-    it('should trigger 5-minute cooldown after 3 wrong password attempts and block even valid password during cooldown', async () => {
+    it('should lock the account after 3 wrong password attempts and unlock on password reset', async () => {
       // Attempt 1 & 2 -> 401
       for (let i = 1; i <= 2; i++) {
         const res = await request(app)
@@ -445,70 +445,16 @@ describe('RSG Authentication & Authorization System', () => {
         expect(res.body.error.code).toBe('INVALID_CREDENTIALS');
       }
 
-      // Attempt 3 -> 429 cooldown
+      // 3rd wrong attempt -> permanent lock (423 ACCOUNT_LOCKED)
       const thirdRes = await request(app)
         .post('/auth/login')
         .send({ email: bruteEmail, password: 'WrongPassword!' });
-      expect(thirdRes.status).toBe(429);
-      expect(thirdRes.body.error.code).toBe('TOO_MANY_ATTEMPTS');
-      expect(thirdRes.body.error.message).toMatch(/5 minutes/i);
-
-      // Attempt during cooldown with VALID password -> still 429 and does not increment attempts
-      const duringCooldownRes = await request(app)
-        .post('/auth/login')
-        .send({ email: bruteEmail, password: brutePassword });
-      expect(duringCooldownRes.status).toBe(429);
-      expect(duringCooldownRes.body.error.code).toBe('TOO_MANY_ATTEMPTS');
-
-      const userAfterCooldownBlock = await prisma.user.findUnique({ where: { email: bruteEmail } });
-      expect(userAfterCooldownBlock?.failed_login_attempts).toBe(3);
-
-      // Simulate cooldown expiry -> valid login succeeds and resets counter
-      await prisma.user.update({
-        where: { email: bruteEmail },
-        data: { locked_until: new Date(Date.now() - 1000) },
-      });
-
-      const validAfterCooldown = await request(app)
-        .post('/auth/login')
-        .send({ email: bruteEmail, password: brutePassword });
-      expect(validAfterCooldown.status).toBe(200);
-
-      const userAfterSuccess = await prisma.user.findUnique({ where: { email: bruteEmail } });
-      expect(userAfterSuccess?.failed_login_attempts).toBe(0);
-      expect(userAfterSuccess?.locked_until).toBeNull();
-    });
-
-    it('should lock the account after 10 wrong password attempts and unlock on password reset', async () => {
-      for (let attempt = 1; attempt <= 9; attempt++) {
-        const res = await request(app)
-          .post('/auth/login')
-          .send({ email: bruteEmail, password: 'WrongPassword!' });
-
-        if (attempt % 3 === 0) {
-          expect(res.status).toBe(429);
-          expect(res.body.error.code).toBe('TOO_MANY_ATTEMPTS');
-          // Expire cooldown in DB to simulate waiting 5 minutes
-          await prisma.user.update({
-            where: { email: bruteEmail },
-            data: { locked_until: new Date(Date.now() - 1000) },
-          });
-        } else {
-          expect(res.status).toBe(401);
-          expect(res.body.error.code).toBe('INVALID_CREDENTIALS');
-        }
-      }
-
-      // 10th wrong attempt -> permanent lock (423 ACCOUNT_LOCKED)
-      const tenthRes = await request(app)
-        .post('/auth/login')
-        .send({ email: bruteEmail, password: 'WrongPassword!' });
-      expect(tenthRes.status).toBe(423);
-      expect(tenthRes.body.error.code).toBe('ACCOUNT_LOCKED');
+      expect(thirdRes.status).toBe(423);
+      expect(thirdRes.body.error.code).toBe('ACCOUNT_LOCKED');
 
       const lockedUser = await prisma.user.findUnique({ where: { email: bruteEmail } });
       expect(lockedUser?.is_locked).toBe(true);
-      expect(lockedUser?.failed_login_attempts).toBe(10);
+      expect(lockedUser?.failed_login_attempts).toBe(3);
 
       // Even valid password is now rejected with 423 ACCOUNT_LOCKED
       const validWhileLocked = await request(app)

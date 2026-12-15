@@ -131,6 +131,8 @@ export interface ClientAttendanceSummaryItem {
   shift_name: string;
   clock_in_time: string;
   clock_out_time: string | null;
+  check_in_count?: number;
+  check_out_count?: number;
   total_hours: number;
   status: string;
 }

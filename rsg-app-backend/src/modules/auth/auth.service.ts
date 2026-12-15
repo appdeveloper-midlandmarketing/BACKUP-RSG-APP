@@ -33,7 +33,7 @@ import {
 
 const COOLDOWN_ATTEMPTS = 3;
 const COOLDOWN_DURATION_MS = 5 * 60 * 1000; // 5 minutes
-const MAX_FAILED_ATTEMPTS = 10;
+const MAX_FAILED_ATTEMPTS = 3;
 
 export class AuthService {
   /**

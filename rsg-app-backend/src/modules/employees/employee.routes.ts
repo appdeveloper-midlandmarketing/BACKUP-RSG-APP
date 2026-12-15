@@ -8,6 +8,7 @@ import {
   updateEmployeeStatusHandler,
   updateManagerialAccessHandler,
   resetEmployeePasswordHandler,
+  unlockEmployeeHandler,
   uploadPhotoHandler,
   uploadDocumentsHandler,
   addDocumentsHandler,
@@ -761,6 +762,33 @@ router.patch('/:id/managerial-access', updateManagerialAccessHandler);
  *         description: Employee not found
  */
 router.post('/:id/reset-password', resetEmployeePasswordHandler);
+
+/**
+ * @openapi
+ * /employees/{id}/unlock:
+ *   post:
+ *     tags:
+ *       - Employees
+ *     summary: Unlock a locked employee account (Manager only)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Employee account unlocked successfully
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden - Manager role required
+ *       404:
+ *         description: Employee not found
+ */
+router.post('/:id/unlock', unlockEmployeeHandler);
 
 /**
  * @openapi

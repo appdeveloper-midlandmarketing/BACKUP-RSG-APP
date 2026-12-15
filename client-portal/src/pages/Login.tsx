@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Shield, Mail, Lock, ArrowRight, CheckCircle2, KeyRound } from 'lucide-react';
+import { Mail, Lock, ArrowRight, CheckCircle2, KeyRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { clientApi } from '../api/client';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
+import { Logo } from '../components/common/Logo';
 import { Modal } from '../components/common/Modal';
 import { ErrorBanner } from '../components/common/ErrorBanner';
 
@@ -152,19 +153,13 @@ export const Login: React.FC = () => {
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
           <div
             style={{
-              width: '56px',
-              height: '56px',
-              borderRadius: 'var(--radius-lg)',
-              backgroundColor: 'var(--color-primary)',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#ffffff',
-              boxShadow: '0 4px 12px rgba(235, 5, 5, 0.4)',
               marginBottom: '1rem',
             }}
           >
-            <Shield size={32} />
+            <Logo size={64} alt="RSG Portal" />
           </div>
           <h1
             style={{
@@ -283,7 +278,12 @@ export const Login: React.FC = () => {
       <Modal
         isOpen={isForgotModalOpen}
         onClose={() => setIsForgotModalOpen(false)}
-        title="Reset Client Password"
+        title={
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem' }}>
+            <Logo size={26} alt="RSG Portal" />
+            <span>Reset Client Password</span>
+          </span>
+        }
       >
         {forgotSuccess ? (
           <div style={{ textAlign: 'center', padding: '1rem 0' }}>
@@ -365,7 +365,12 @@ export const Login: React.FC = () => {
       <Modal
         isOpen={isResetModalOpen}
         onClose={() => setIsResetModalOpen(false)}
-        title="Set New Client Password"
+        title={
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem' }}>
+            <Logo size={26} alt="RSG Portal" />
+            <span>Set New Client Password</span>
+          </span>
+        }
       >
         {resetSuccess ? (
           <div style={{ textAlign: 'center', padding: '1rem 0' }}>

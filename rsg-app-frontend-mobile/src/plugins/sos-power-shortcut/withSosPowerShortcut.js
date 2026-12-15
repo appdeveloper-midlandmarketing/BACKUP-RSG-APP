@@ -37,6 +37,33 @@ function withSosPowerShortcut(config) {
       }
     }
 
+    const application = manifest.application?.[0];
+    if (application) {
+      if (!application.service) {
+        application.service = [];
+      }
+      const hasService = application.service.some(
+        (s) => s.$?.['android:name'] === '.SosPowerShortcutService'
+      );
+      if (!hasService) {
+        application.service.push({
+          $: {
+            'android:name': '.SosPowerShortcutService',
+            'android:exported': 'false',
+            'android:foregroundServiceType': 'specialUse',
+          },
+          property: [
+            {
+              $: {
+                'android:name': 'android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE',
+                'android:value': 'emergency_sos_power_shortcut',
+              },
+            },
+          ],
+        });
+      }
+    }
+
     return modConfig;
   });
 

@@ -13,6 +13,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { theme } from '../../theme';
 import { notificationMonitor } from './monitorService';
+import { navigateToNotificationTarget } from './navigationHelper';
 import { notificationStorage } from './storage';
 import { pushService } from './pushService';
 import type { NotificationCategory, NotificationItem } from './types';
@@ -54,6 +55,8 @@ export const NotificationOverlay: React.FC = () => {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const [bannerItem, setBannerItem] = useState<NotificationItem | null>(null);
+  const bannerItemRef = useRef<NotificationItem | null>(null);
+  bannerItemRef.current = bannerItem;
   const slideAnim = useRef(new Animated.Value(-140)).current;
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const appStateRef = useRef<AppStateStatus>(
@@ -113,6 +116,19 @@ export const NotificationOverlay: React.FC = () => {
       if (data.notificationId) {
         notificationStorage.markAsRead(userId, data.notificationId).catch(() => {});
       }
+      navigateToNotificationTarget({
+        targetScreen: data.targetScreen,
+        category: data.category,
+        entityId: data.entityId,
+      });
+    });
+
+    const unsubscribeSeen = notificationStorage.subscribeNotificationsSeen((seenIds) => {
+      const current = bannerItemRef.current;
+      if (!current) return;
+      if (seenIds === 'all' || seenIds.includes(current.id)) {
+        dismissBanner();
+      }
     });
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
@@ -128,6 +144,7 @@ export const NotificationOverlay: React.FC = () => {
     return () => {
       unsubscribeMonitor();
       unsubscribeTap();
+      unsubscribeSeen();
       appStateSub.remove();
       notificationMonitor.stop();
       if (hideTimerRef.current) {
@@ -143,10 +160,16 @@ export const NotificationOverlay: React.FC = () => {
   const meta = getCategoryMeta(bannerItem.category);
 
   const handlePressBanner = () => {
+    const target = bannerItem;
     if (user?.id) {
-      notificationStorage.markAsRead(user.id, bannerItem.id).catch(() => {});
+      notificationStorage.markAsRead(user.id, target.id).catch(() => {});
     }
     dismissBanner();
+    navigateToNotificationTarget({
+      targetScreen: target.targetScreen,
+      category: target.category,
+      entityId: target.entityId,
+    });
   };
 
   return (

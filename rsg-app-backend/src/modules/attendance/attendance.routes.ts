@@ -6,6 +6,7 @@ import {
   endBreakHandler,
   manualAttendanceHandler,
   forceCheckoutHandler,
+  unlockCheckinHandler,
   deleteAttendanceHandler,
   getActiveEmployeesHandler,
   getCurrentAttendanceHandler,
@@ -95,7 +96,7 @@ router.use(authenticate);
  *             schema:
  *               $ref: '#/components/schemas/ApiError'
  *       403:
- *         description: Outside geofence, unassigned shift, or early start restricted
+ *         description: Outside geofence, unassigned shift, early start restricted, or max check-outs reached (marked absent)
  *         content:
  *           application/json:
  *             schema:
@@ -162,7 +163,7 @@ router.post('/upload-checkin-photo', attendancePhotoUpload.single('photo'), uplo
  *     tags:
  *       - Attendance
  *     summary: Employee shift check-out
- *     description: Clocks out of active shift, calculates gross and net duration, deducts lunch, and credits overtime according to shift rules. Idempotent via request_id.
+ *     description: Clocks out of active shift, calculates gross and net duration, deducts lunch, and credits overtime according to shift rules. On the 3rd check-out within the same shift occurrence, marks the attendance status as absent and blocks further check-ins for that shift. Idempotent via request_id.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -574,6 +575,33 @@ router.post('/manual', requireRole('manager'), manualAttendanceHandler);
  *               $ref: '#/components/schemas/ApiError'
  */
 router.post('/:id/force-checkout', requireRole('manager'), forceCheckoutHandler);
+
+/**
+ * @openapi
+ * /attendance/{id}/unlock-checkin:
+ *   post:
+ *     tags:
+ *       - Attendance
+ *     summary: Unlock a guard's check-in after reaching max check-outs (Manager only)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Check-in unlocked successfully for this shift
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden - Manager role required
+ *       404:
+ *         description: Attendance record not found
+ */
+router.post('/:id/unlock-checkin', requireRole('manager'), unlockCheckinHandler);
 
 /**
  * @openapi

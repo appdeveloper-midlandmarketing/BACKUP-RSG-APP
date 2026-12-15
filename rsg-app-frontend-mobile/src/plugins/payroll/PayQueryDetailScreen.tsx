@@ -48,7 +48,11 @@ import {
 } from './api';
 import { payrollStorage } from './storage';
 import { isRetryablePayrollError, payrollSyncManager } from './syncManager';
-import { emitPayrollDataChanged, subscribePayrollDataChanged } from './navigationBridge';
+import {
+  emitPayrollDataChanged,
+  emitTicketSeen,
+  subscribePayrollDataChanged,
+} from './navigationBridge';
 import { PayrollListSkeleton } from './PayrollSkeleton';
 
 interface PayQueryDetailScreenProps {
@@ -155,10 +159,13 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
+    if (ticketId) {
+      emitTicketSeen(ticketId);
+    }
     return () => {
       mountedRef.current = false;
     };
-  }, []);
+  }, [ticketId]);
 
   const loadDetail = useCallback(
     async (isRefresh = false) => {
@@ -186,6 +193,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
         if (seenMarker) {
           await payrollStorage.markTicketReplySeen(userId, ticketId, seenMarker);
         }
+        emitTicketSeen(ticketId);
 
         if (!mountedRef.current) return;
         setTicket(res.ticket);

@@ -2,6 +2,7 @@ type NavigateFn = (screenName: string, params?: Record<string, any>) => void;
 
 let registeredNavigate: NavigateFn | null = null;
 const pendingListeners = new Set<() => void>();
+const ticketSeenListeners = new Set<(ticketId: string) => void>();
 
 export function registerPayrollNavigator(fn: NavigateFn): void {
   registeredNavigate = fn;
@@ -34,5 +35,23 @@ export function subscribePayrollDataChanged(cb: () => void): () => void {
   pendingListeners.add(cb);
   return () => {
     pendingListeners.delete(cb);
+  };
+}
+
+export function emitTicketSeen(ticketId: string): void {
+  if (!ticketId) return;
+  ticketSeenListeners.forEach((cb) => {
+    try {
+      cb(ticketId);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+export function subscribeTicketSeen(cb: (ticketId: string) => void): () => void {
+  ticketSeenListeners.add(cb);
+  return () => {
+    ticketSeenListeners.delete(cb);
   };
 }

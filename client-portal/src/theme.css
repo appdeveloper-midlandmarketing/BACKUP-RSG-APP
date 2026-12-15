@@ -54,6 +54,61 @@
   --radius-full: 9999px;
 
   --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+  /* Client Dashboard Glass Theme Tokens (Dark) */
+  --dash-page-bg:
+    radial-gradient(780px 580px at 50% 38%, rgba(235, 5, 5, 0.24), transparent 70%),
+    #333333;
+  --dash-card-bg: rgba(255, 255, 255, 0.07);
+  --dash-card-bg-fallback: #3d3d3d;
+  --dash-card-border: 1px solid rgba(255, 255, 255, 0.14);
+  --dash-card-border-hover: rgba(255, 255, 255, 0.24);
+  --dash-card-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --dash-card-blur: blur(14px);
+  --dash-card-radius: 20px;
+  --dash-card-padding: 16px;
+  --dash-inner-bg: rgba(255, 255, 255, 0.045);
+  --dash-inner-bg-hover: rgba(255, 255, 255, 0.085);
+  --dash-inner-border: rgba(255, 255, 255, 0.12);
+  --dash-control-bg: rgba(255, 255, 255, 0.08);
+  --dash-control-hover: rgba(255, 255, 255, 0.14);
+  --dash-text: #ffffff;
+  --dash-text-muted: rgba(255, 255, 255, 0.68);
+  --dash-red-accent: #ff5a5a;
+  --dash-red-accent-bg: rgba(255, 90, 90, 0.14);
+  --dash-track: rgba(255, 255, 255, 0.15);
+  --dash-pending-bar: rgba(245, 158, 11, 0.45);
+  --dash-pending-bar-border: rgba(245, 158, 11, 0.78);
+  --dash-tooltip-bg: #242424;
+  --dash-tooltip-border: rgba(255, 255, 255, 0.2);
+  --dash-skel-bg: rgba(255, 255, 255, 0.08);
+  --dash-skel-sheen: rgba(255, 255, 255, 0.14);
+  --dash-globe-ocean-top: #262930;
+  --dash-globe-ocean-bottom: #16181d;
+  --dash-globe-grid: rgba(255, 255, 255, 0.11);
+  --dash-globe-dots: rgba(255, 255, 255, 0.62);
+  --dash-globe-halo: rgba(235, 5, 5, 0.22);
+  --dash-globe-rim: rgba(255, 255, 255, 0.2);
+  --dash-globe-ocean-center: #1a1d22;
+  --dash-globe-ocean-edge: #0d1013;
+  --dash-globe-3d-dots: #ffffff;
+  --dash-globe-3d-dots-opacity: 0.7;
+  --dash-globe-net-lines: rgba(255, 255, 255, 0.16);
+  --dash-globe-3d-atmo: #eb0505;
+  --dash-globe-3d-atmo-opacity: 0.24;
+  --dash-globe-3d-grid: rgba(255, 255, 255, 0.08);
+  --dash-globe-3d-arc: rgba(255, 255, 255, 0.34);
+  --dash-banner-bg: rgba(20, 20, 22, 0.72);
+  --dash-banner-border: rgba(235, 5, 5, 0.45);
+  --dash-pin-idle: #111111;
+  --dash-pin-idle-ring: rgba(255, 255, 255, 0.85);
+  --dash-pin-duty: #22c55e;
+  --dash-pin-alert: #eb0505;
+  --dash-unread-dot: #eb0505;
+  --dash-avatar-bg: #eb0505;
+  --dash-modal-backdrop: rgba(0, 0, 0, 0.68);
 }
 
 [data-theme="light"] {
@@ -76,7 +131,7 @@
   --color-border-light: #ededf2;
   --color-border-focus: #eb0505;
 
-  --color-text: #1a1a1a;
+  --color-text: #1f1f1f;
   --color-text-muted: #555555;
   --color-text-dim: #777777;
   --color-text-on-primary: #ffffff;
@@ -93,6 +148,61 @@
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
   --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.08);
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+
+  /* Client Dashboard Glass Theme Tokens (Light — Neutral bg, frosted white glass) */
+  --dash-page-bg:
+    radial-gradient(640px 500px at 22% 28%, rgba(0, 0, 0, 0.055), transparent 70%),
+    radial-gradient(700px 560px at 78% 66%, rgba(0, 0, 0, 0.065), transparent 72%),
+    linear-gradient(160deg, #f7f7f9, #e9e9ee);
+  --dash-card-bg:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.45)),
+    rgba(235, 5, 5, 0.035);
+  --dash-card-bg-fallback: #ffffff;
+  --dash-card-border: 1px solid rgba(235, 5, 5, 0.22);
+  --dash-card-border-hover: rgba(235, 5, 5, 0.36);
+  --dash-card-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --dash-inner-bg: rgba(255, 255, 255, 0.58);
+  --dash-inner-bg-hover: rgba(255, 255, 255, 0.86);
+  --dash-inner-border: rgba(0, 0, 0, 0.09);
+  --dash-control-bg: rgba(255, 255, 255, 0.78);
+  --dash-control-hover: rgba(255, 255, 255, 0.96);
+  --dash-text: #1f1f1f;
+  --dash-text-muted: #555555;
+  --dash-red-accent: #cc0000;
+  --dash-red-accent-bg: rgba(204, 0, 0, 0.08);
+  --dash-track: rgba(0, 0, 0, 0.09);
+  --dash-pending-bar: rgba(217, 119, 6, 0.35);
+  --dash-pending-bar-border: rgba(217, 119, 6, 0.75);
+  --dash-tooltip-bg: #ffffff;
+  --dash-tooltip-border: rgba(0, 0, 0, 0.14);
+  --dash-skel-bg: rgba(0, 0, 0, 0.07);
+  --dash-skel-sheen: rgba(255, 255, 255, 0.72);
+  --dash-globe-ocean-top: #e8eaef;
+  --dash-globe-ocean-bottom: #cfd4de;
+  --dash-globe-grid: rgba(0, 0, 0, 0.12);
+  --dash-globe-dots: rgba(31, 31, 31, 0.45);
+  --dash-globe-halo: rgba(0, 0, 0, 0.08);
+  --dash-globe-rim: rgba(0, 0, 0, 0.15);
+  --dash-globe-ocean-center: #eef0f4;
+  --dash-globe-ocean-edge: #dfe2e8;
+  --dash-globe-3d-dots: #cc0000;
+  --dash-globe-3d-dots-opacity: 0.55;
+  --dash-globe-net-lines: rgba(204, 0, 0, 0.16);
+  --dash-globe-3d-atmo: #cc0000;
+  --dash-globe-3d-atmo-opacity: 0.16;
+  --dash-globe-3d-grid: rgba(0, 0, 0, 0.08);
+  --dash-globe-3d-arc: rgba(31, 31, 31, 0.28);
+  --dash-banner-bg: rgba(255, 255, 255, 0.82);
+  --dash-banner-border: rgba(235, 5, 5, 0.32);
+  --dash-pin-idle: #111111;
+  --dash-pin-idle-ring: #ffffff;
+  --dash-pin-duty: #22c55e;
+  --dash-pin-alert: #eb0505;
+  --dash-unread-dot: #eb0505;
+  --dash-avatar-bg: #eb0505;
+  --dash-modal-backdrop: rgba(15, 23, 42, 0.45);
 }
 
 * {
@@ -108,6 +218,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+  transition: background-color 220ms ease, color 200ms ease;
 }
 
 /* Badges */

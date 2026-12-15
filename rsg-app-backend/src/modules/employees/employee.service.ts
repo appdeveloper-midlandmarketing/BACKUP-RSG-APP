@@ -34,6 +34,9 @@ export const USER_SELECT_SAFE = {
   restrict_early_start: true,
   auto_checkout: true,
   managerial_access: true,
+  is_locked: true,
+  locked_until: true,
+  failed_login_attempts: true,
   created_at: true,
   updated_at: true,
   client: {
@@ -469,6 +472,53 @@ export class EmployeeService {
         email: user.email,
         status: user.status,
       },
+    };
+  }
+
+  /**
+   * Unlock a locked employee account (reset failed login attempts and lock flags).
+   */
+  async unlockEmployee(
+    id: string,
+    managerId?: string,
+    req?: Request
+  ) {
+    const existing = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, name: true, email: true, status: true, is_locked: true },
+    });
+
+    if (!existing) {
+      throw new AppError('EMPLOYEE_NOT_FOUND', `Employee with ID '${id}' not found`, 404);
+    }
+
+    const updated = await prisma.user.update({
+      where: { id },
+      data: {
+        is_locked: false,
+        locked_until: null,
+        failed_login_attempts: 0,
+      },
+      select: USER_SELECT_SAFE,
+    });
+
+    await recordAuditLog({
+      userId: managerId,
+      action: 'EMPLOYEE_UNLOCKED',
+      entity: 'users',
+      entityId: id,
+      details: {
+        employee_email: existing.email,
+        employee_name: existing.name,
+        was_locked: existing.is_locked,
+      },
+      req,
+    });
+
+    return {
+      success: true,
+      message: 'Employee account unlocked successfully',
+      employee: formatEmployee(updated),
     };
   }
 

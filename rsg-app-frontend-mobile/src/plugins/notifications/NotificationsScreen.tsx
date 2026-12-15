@@ -106,6 +106,12 @@ export const NotificationsScreen: React.FC<{ navigation: any }> = ({
       ]);
       setItems(history);
       setPrefs(storedPrefs);
+      // Once the user opens the Notifications screen, dismiss presented OS tray notifications & active banner
+      if (history.length > 0) {
+        notificationStorage.notifySeen(history.map((item) => item.id));
+      } else {
+        notificationStorage.notifySeen('all');
+      }
     } finally {
       setLoading(false);
     }
@@ -137,10 +143,17 @@ export const NotificationsScreen: React.FC<{ navigation: any }> = ({
     }
 
     try {
-      if (
+      if (item.targetScreen === 'OccurrenceBook') {
+        navigation.navigate('Main', {
+          screen: 'OccurrenceBook',
+          params: {
+            initialTab: 'handovers',
+            ...(item.entityId ? { handoverId: item.entityId } : {}),
+          },
+        });
+      } else if (
         item.targetScreen === 'Home' ||
-        item.targetScreen === 'Rota' ||
-        item.targetScreen === 'OccurrenceBook'
+        item.targetScreen === 'Rota'
       ) {
         navigation.navigate('Main', { screen: item.targetScreen });
       } else {

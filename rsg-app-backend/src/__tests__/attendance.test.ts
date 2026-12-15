@@ -608,6 +608,7 @@ describe('RSG Core Attendance Engine', () => {
   describe('9. Break Time Tracking & Calculation', () => {
     it('should start break, enforce idempotency, end break, and deduct break time on check-out', async () => {
       const checkInTime = new Date();
+      checkInTime.setUTCDate(checkInTime.getUTCDate() + 1);
       checkInTime.setUTCHours(8, 0, 0, 0);
 
       // 1. Check in
@@ -831,6 +832,152 @@ describe('RSG Core Attendance Engine', () => {
       expect(dayRow.attendance_ids).toHaveLength(rawDayRecords.length);
       expect(dayRow.status).toBe('present');
       expect(Number(dayRow.hours_worked)).toBe(expectedHours);
+    });
+  });
+
+  describe('11. Third Check-Out Marks Absent and Blocks Further Check-In', () => {
+    it('should allow 1st and 2nd checkouts as present, mark 3rd checkout as absent, block 4th check-in, and allow next day check-in', async () => {
+      const targetDay = new Date();
+      targetDay.setUTCDate(targetDay.getUTCDate() + 3);
+      const dayStr = targetDay.toISOString().slice(0, 10);
+
+      // 1st check-in & check-out -> present
+      const ci1 = await request(app)
+        .post('/attendance/check-in')
+        .set('Authorization', `Bearer ${standardGuardToken}`)
+        .send({
+          shift_id: dayShiftId,
+          lat: branchLat,
+          lng: branchLng,
+          accuracy_m: 10.0,
+          device_time: `${dayStr}T08:00:00.000Z`,
+          method: 'gps',
+          request_id: 'req-3co-ci-1',
+        });
+      expect(ci1.status).toBe(201);
+
+      const co1 = await request(app)
+        .post('/attendance/check-out')
+        .set('Authorization', `Bearer ${standardGuardToken}`)
+        .send({
+          shift_id: dayShiftId,
+          lat: branchLat,
+          lng: branchLng,
+          accuracy_m: 10.0,
+          device_time: `${dayStr}T09:00:00.000Z`,
+          method: 'gps',
+          request_id: 'req-3co-co-1',
+        });
+      expect(co1.status).toBe(200);
+      expect(co1.body.data.status).toBe('present');
+
+      // 2nd check-in & check-out -> present
+      const ci2 = await request(app)
+        .post('/attendance/check-in')
+        .set('Authorization', `Bearer ${standardGuardToken}`)
+        .send({
+          shift_id: dayShiftId,
+          lat: branchLat,
+          lng: branchLng,
+          accuracy_m: 10.0,
+          device_time: `${dayStr}T10:00:00.000Z`,
+          method: 'gps',
+          request_id: 'req-3co-ci-2',
+        });
+      expect(ci2.status).toBe(201);
+
+      const co2 = await request(app)
+        .post('/attendance/check-out')
+        .set('Authorization', `Bearer ${standardGuardToken}`)
+        .send({
+          shift_id: dayShiftId,
+          lat: branchLat,
+          lng: branchLng,
+          accuracy_m: 10.0,
+          device_time: `${dayStr}T11:00:00.000Z`,
+          method: 'gps',
+          request_id: 'req-3co-co-2',
+        });
+      expect(co2.status).toBe(200);
+      expect(co2.body.data.status).toBe('present');
+
+      // 3rd check-in & check-out -> absent
+      const ci3 = await request(app)
+        .post('/attendance/check-in')
+        .set('Authorization', `Bearer ${standardGuardToken}`)
+        .send({
+          shift_id: dayShiftId,
+          lat: branchLat,
+          lng: branchLng,
+          accuracy_m: 10.0,
+          device_time: `${dayStr}T12:00:00.000Z`,
+          method: 'gps',
+          request_id: 'req-3co-ci-3',
+        });
+      expect(ci3.status).toBe(201);
+
+      const co3 = await request(app)
+        .post('/attendance/check-out')
+        .set('Authorization', `Bearer ${standardGuardToken}`)
+        .send({
+          shift_id: dayShiftId,
+          lat: branchLat,
+          lng: branchLng,
+          accuracy_m: 10.0,
+          device_time: `${dayStr}T13:00:00.000Z`,
+          method: 'gps',
+          request_id: 'req-3co-co-3',
+        });
+      expect(co3.status).toBe(200);
+      expect(co3.body.data.status).toBe('absent');
+
+      // Grouped daily view should report absent with 3 check-outs
+      const groupedRes = await request(app)
+        .get(`/attendance?group_by_day=true&user_id=${standardGuardId}`)
+        .set('Authorization', `Bearer ${managerToken}`);
+      expect(groupedRes.status).toBe(200);
+      const dayRow = groupedRes.body.data.items.find(
+        (item: any) => item.check_in_at && new Date(item.check_in_at).toISOString().slice(0, 10) === dayStr
+      );
+      expect(dayRow).toBeDefined();
+      expect(dayRow.check_out_count).toBe(3);
+      expect(dayRow.status).toBe('absent');
+
+      // 4th check-in on the same shift occurrence -> blocked (403 MAX_CHECKOUTS_REACHED)
+      const ci4 = await request(app)
+        .post('/attendance/check-in')
+        .set('Authorization', `Bearer ${standardGuardToken}`)
+        .send({
+          shift_id: dayShiftId,
+          lat: branchLat,
+          lng: branchLng,
+          accuracy_m: 10.0,
+          device_time: `${dayStr}T14:00:00.000Z`,
+          method: 'gps',
+          request_id: 'req-3co-ci-4',
+        });
+      expect(ci4.status).toBe(403);
+      expect(ci4.body.error.code).toBe('MAX_CHECKOUTS_REACHED');
+
+      // Next day's shift occurrence -> check-in allowed again
+      const nextDay = new Date(targetDay);
+      nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      const nextDayStr = nextDay.toISOString().slice(0, 10);
+
+      const ciNextDay = await request(app)
+        .post('/attendance/check-in')
+        .set('Authorization', `Bearer ${standardGuardToken}`)
+        .send({
+          shift_id: dayShiftId,
+          lat: branchLat,
+          lng: branchLng,
+          accuracy_m: 10.0,
+          device_time: `${nextDayStr}T08:00:00.000Z`,
+          method: 'gps',
+          request_id: 'req-3co-ci-nextday',
+        });
+      expect(ciNextDay.status).toBe(201);
+      expect(ciNextDay.body.data.status).toBe('checked_in');
     });
   });
 });

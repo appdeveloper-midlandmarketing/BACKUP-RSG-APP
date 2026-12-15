@@ -414,6 +414,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ password }),
     }),
+  unlockEmployee: (id: string) =>
+    apiFetch<any>(`/employees/${id}/unlock`, {
+      method: 'POST',
+    }),
   setManagerialAccess: (id: string, managerial_access: boolean) =>
     apiFetch<any>(`/employees/${id}/managerial-access`, {
       method: 'PATCH',
@@ -571,6 +575,8 @@ export const api = {
     }),
   forceCheckout: (id: string) =>
     apiFetch<any>(`/attendance/${id}/force-checkout`, { method: 'POST' }),
+  unlockCheckin: (id: string) =>
+    apiFetch<any>(`/attendance/${id}/unlock-checkin`, { method: 'POST' }),
   deleteAttendance: (id: string) =>
     apiFetch<any>(`/attendance/${id}`, { method: 'DELETE' }),
 

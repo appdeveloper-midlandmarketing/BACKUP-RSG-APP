@@ -39,9 +39,14 @@ import { CreateHandoverModal } from './CreateHandoverModal';
 import { HandoverDetailModal } from './HandoverDetailModal';
 import { PendingUploadsModal } from './PendingUploadsModal';
 
-export const OccurrenceBookScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
+export const OccurrenceBookScreen: React.FC<{
+  navigation: any;
+  route?: { params?: { initialTab?: 'entries' | 'handovers'; handoverId?: string } };
+}> = ({ navigation, route }) => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'entries' | 'handovers'>('entries');
+  const [activeTab, setActiveTab] = useState<'entries' | 'handovers'>(
+    route?.params?.initialTab === 'handovers' ? 'handovers' : 'entries'
+  );
 
   // Active Branch & Rota shift info
   const [activeBranchId, setActiveBranchId] = useState<string>('');
@@ -96,6 +101,24 @@ export const OccurrenceBookScreen: React.FC<{ navigation: any }> = ({ navigation
       occurrenceSyncManager.stop();
     };
   }, []);
+
+  // Switch tab when navigated to via notification (e.g. handover alert)
+  const handledHandoverParamRef = React.useRef<string | null>(null);
+  useEffect(() => {
+    const targetTab = route?.params?.initialTab;
+    if (targetTab === 'handovers' || targetTab === 'entries') {
+      setActiveTab(targetTab);
+    }
+    const targetHandoverId = route?.params?.handoverId;
+    if (targetHandoverId && handledHandoverParamRef.current !== targetHandoverId) {
+      setActiveTab('handovers');
+      const match = handovers.find((h) => String(h.id) === String(targetHandoverId));
+      if (match) {
+        handledHandoverParamRef.current = targetHandoverId;
+        setDetailHandover(match);
+      }
+    }
+  }, [route?.params?.initialTab, route?.params?.handoverId, handovers]);
 
   // Load initial branch and shift context
   const loadContext = useCallback(async () => {

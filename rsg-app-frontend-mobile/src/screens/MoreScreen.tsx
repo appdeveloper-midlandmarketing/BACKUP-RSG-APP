@@ -21,7 +21,7 @@ import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { theme } from '../theme';
 import { resolvePhotoUri, API_URL } from '../config';
 import { authStorage } from '../services/storage';
-import { getPluginProfileCards } from '../plugins';
+import { getPluginButtons, getPluginProfileCards } from '../plugins';
 
 export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { isUnfolded, horizontalPadding, maxContentWidth } = useResponsiveLayout();
@@ -387,28 +387,49 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
               />
             </View>
 
-            <View style={styles.rowDivider} />
+            {/* Plugin shortcut buttons (e.g. 3x Power SOS Shortcut, Help & Support) */}
+            {getPluginButtons()
+              .filter(
+                (btn) =>
+                  btn.id === 'sos-power-shortcut-btn' || btn.id === 'help-support-btn'
+              )
+              .map((btn) => (
+                <React.Fragment key={btn.id}>
+                  <View style={styles.rowDivider} />
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      if (btn.onPress) {
+                        btn.onPress(navigation);
+                      } else if (btn.screenName) {
+                        navigation.navigate(btn.screenName);
+                      }
+                    }}
+                    style={styles.listRow}
+                  >
+                    <View style={styles.rowIconContainer}>
+                      <MaterialCommunityIcons
+                        name={(btn.iconName as any) || 'power-standby'}
+                        size={20}
+                        color={theme.colors.ink}
+                      />
+                    </View>
+                    <View style={styles.rowTextCol}>
+                      <Text style={styles.rowTitle}>{btn.title}</Text>
+                      {btn.subtitle ? (
+                        <Text style={styles.rowSubtitle}>{btn.subtitle}</Text>
+                      ) : null}
+                    </View>
+                    <MaterialCommunityIcons
+                      name="chevron-right"
+                      size={22}
+                      color={theme.colors.borderLight}
+                    />
+                  </TouchableOpacity>
+                </React.Fragment>
+              ))}
 
-            {/* Help Center */}
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => {
-                Alert.alert(
-                  'RSG Help Center',
-                  '24/7 Control Room Dispatch: +44 800 000 774\nEmail: control@regionsecurityguarding.co.uk'
-                );
-              }}
-              style={styles.listRow}
-            >
-              <View style={styles.rowIconContainer}>
-                <MaterialCommunityIcons name="help-circle-outline" size={20} color={theme.colors.ink} />
-              </View>
-              <View style={styles.rowTextCol}>
-                <Text style={styles.rowTitle}>Help Center</Text>
-                <Text style={styles.rowSubtitle}>Emergency contacts & guard guides</Text>
-              </View>
-              <MaterialCommunityIcons name="chevron-right" size={22} color={theme.colors.borderLight} />
-            </TouchableOpacity>
+            <View style={styles.rowDivider} />
           </View>
         </View>
 

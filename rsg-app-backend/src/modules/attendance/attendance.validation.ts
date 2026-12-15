@@ -49,6 +49,7 @@ export const checkOutSchema = z.object({
     .string({ required_error: 'request_id is required for idempotency' })
     .trim()
     .min(1, 'request_id cannot be empty'),
+  tz_offset_minutes: z.number().int().min(-720).max(840).optional(),
 });
 
 export type CheckOutInput = z.infer<typeof checkOutSchema>;
@@ -64,6 +65,7 @@ export const startBreakSchema = z.object({
     .string({ required_error: 'request_id is required for idempotency' })
     .trim()
     .min(1, 'request_id cannot be empty'),
+  tz_offset_minutes: z.number().int().min(-720).max(840).optional(),
 });
 
 export type StartBreakInput = z.infer<typeof startBreakSchema>;
@@ -79,6 +81,7 @@ export const endBreakSchema = z.object({
     .string({ required_error: 'request_id is required for idempotency' })
     .trim()
     .min(1, 'request_id cannot be empty'),
+  tz_offset_minutes: z.number().int().min(-720).max(840).optional(),
 });
 
 export type EndBreakInput = z.infer<typeof endBreakSchema>;

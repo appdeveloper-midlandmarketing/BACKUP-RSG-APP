@@ -21,6 +21,7 @@ import { useAuth } from '../context/AuthContext';
 import { theme, loginColors } from '../theme';
 import { authStorage, DEFAULT_SERVER_URL } from '../services/storage';
 import { API_URL } from '../config';
+import { getPluginScreens } from '../plugins';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -90,8 +91,13 @@ export const LoginScreen: React.FC = () => {
   const [showContact, setShowContact] = useState(false);
   const [hasBiometricSession, setHasBiometricSession] = useState(false);
   const [showServerModal, setShowServerModal] = useState(false);
+  const [showHelpModal, setShowHelpModal] = useState(false);
   const [customServerInput, setCustomServerInput] = useState('');
   const [testStatus, setTestStatus] = useState<{ loading: boolean; ok?: boolean; message?: string } | null>(null);
+
+  const HelpSupportComponent = getPluginScreens().find(
+    (s) => s.name === 'HelpSupport'
+  )?.component;
 
   useFocusEffect(
     useCallback(() => {
@@ -304,6 +310,23 @@ export const LoginScreen: React.FC = () => {
                 </View>
               </View>
 
+              {/* Header Help & Support Button */}
+              {HelpSupportComponent && (
+                <TouchableOpacity
+                  style={[styles.headerHelpBtn, { top: insets.top + 10 }]}
+                  onPress={() => setShowHelpModal(true)}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  accessibilityLabel="Help and Support"
+                >
+                  <MaterialCommunityIcons
+                    name="lifebuoy"
+                    size={17}
+                    color="rgba(255, 255, 255, 0.92)"
+                  />
+                  <Text style={styles.headerHelpBtnText}>Help &amp; Support</Text>
+                </TouchableOpacity>
+              )}
+
               {/* Header Settings Button (Configure Server URL) */}
               <TouchableOpacity
                 style={[styles.headerSettingsBtn, { top: insets.top + 10 }]}
@@ -367,6 +390,22 @@ export const LoginScreen: React.FC = () => {
                           </Text>
                         </TouchableOpacity>
                       )}
+                      {HelpSupportComponent &&
+                        errorMessage.toLowerCase().includes('locked') && (
+                          <TouchableOpacity
+                            onPress={() => setShowHelpModal(true)}
+                            style={styles.changeServerLink}
+                          >
+                            <MaterialCommunityIcons
+                              name="lifebuoy"
+                              size={14}
+                              color={theme.colors.primary}
+                            />
+                            <Text style={styles.changeServerLinkText}>
+                              Request Account Unlock (Help &amp; Support)
+                            </Text>
+                          </TouchableOpacity>
+                        )}
                     </View>
                   </View>
                 )}
@@ -515,6 +554,21 @@ export const LoginScreen: React.FC = () => {
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
+
+      {/* ─── Help & Support Modal (Pre-Auth Login Unlock) ─── */}
+      {HelpSupportComponent && (
+        <Modal
+          visible={showHelpModal}
+          animationType="slide"
+          onRequestClose={() => setShowHelpModal(false)}
+        >
+          <HelpSupportComponent
+            mode="pre_auth"
+            initialEmail={email}
+            onClose={() => setShowHelpModal(false)}
+          />
+        </Modal>
+      )}
 
       {/* ─── Server Configuration Modal ─── */}
       <Modal
@@ -956,6 +1010,23 @@ const styles = StyleSheet.create({
     padding: 6,
     borderRadius: theme.borderRadius.full,
     backgroundColor: 'rgba(255, 255, 255, 0.15)',
+  },
+  headerHelpBtn: {
+    position: 'absolute',
+    left: theme.spacing.lg,
+    zIndex: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  headerHelpBtnText: {
+    color: 'rgba(255, 255, 255, 0.95)',
+    fontSize: 12,
+    fontWeight: '700',
   },
   changeServerLink: {
     flexDirection: 'row',

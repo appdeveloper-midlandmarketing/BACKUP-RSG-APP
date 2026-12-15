@@ -164,6 +164,26 @@ export const resetEmployeePasswordHandler = async (
   }
 };
 
+/**
+ * Unlock a locked employee account.
+ */
+export const unlockEmployeeHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<Response | void> => {
+  try {
+    const result = await employeeService.unlockEmployee(
+      req.params.id,
+      req.user!.id,
+      req
+    );
+    return sendSuccess(res, result, 200);
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const uploadPhotoHandler = async (
   req: Request,
   res: Response,

@@ -8,9 +8,9 @@ import {
   ShieldAlert,
   FileText,
   MessageSquareText,
-  Shield,
   X,
 } from 'lucide-react';
+import { Logo } from '../common/Logo';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -45,49 +45,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
-          
-          <div
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
+          <Logo size={36} alt="RSG Portal" />
+          <span
             style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--color-primary)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#ffffff',
-              boxShadow: '0 2px 4px rgba(235, 5, 5, 0.4)',
-              flexShrink: 0,
+              fontWeight: 800,
+              fontSize: '1rem',
+              letterSpacing: '0.04em',
+              color: 'var(--color-text)',
+              lineHeight: 1,
+              whiteSpace: 'nowrap',
             }}
           >
-            <Shield size={20} />
-          </div>
-          
-          <div>
-            <div
-              style={{
-                fontWeight: 800,
-                fontSize: '0.9375rem',
-                letterSpacing: '0.02em',
-                color: 'var(--color-text)',
-                lineHeight: 1.1,
-              }}
-            >
-              RSG
-            </div>
-            <div
-              style={{
-                fontSize: '0.6875rem',
-                color: 'var(--color-text-muted)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.08em',
-                fontWeight: 600,
-              }}
-            >
-              Client Portal
-            </div>
-          </div>
+            RSG PORTAL
+          </span>
         </div>
 
         {/* Close (X) button: hidden on >=1024px by .client-sidebar-close-btn */}

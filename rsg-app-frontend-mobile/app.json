@@ -3,7 +3,7 @@
     "name": "RSG Guard Terminal",
     "slug": "rsg-guard-terminal",
     "scheme": "rsgguard",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "sdkVersion": "58.0.0",
     "runtimeVersion": {
       "policy": "appVersion"
@@ -29,7 +29,7 @@
     },
     "android": {
       "package": "com.rsg.guardterminal",
-      "versionCode": 3,
+      "versionCode": 4,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundColor": "#FFFFFF"

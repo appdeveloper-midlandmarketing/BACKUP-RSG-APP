@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Request } from 'express';
 import { Prisma, Role } from '@prisma/client';
 import { prisma } from '../../config/prisma';
@@ -178,6 +179,61 @@ export const getWallClockInfo = (
   }
 };
 
+export const MAX_SHIFT_CHECKOUTS_BEFORE_ABSENT = 3;
+
+let checkinUnlockTableReady = false;
+async function ensureCheckinUnlockTable(): Promise<void> {
+  if (checkinUnlockTableReady) return;
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS attendance_checkin_unlocks (
+      id VARCHAR(36) PRIMARY KEY,
+      user_id VARCHAR(36) NOT NULL,
+      shift_id VARCHAR(36) NOT NULL,
+      shift_date VARCHAR(10) NOT NULL,
+      unlocked_by VARCHAR(36) NULL,
+      unlocked_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      INDEX idx_acu_user_shift_date (user_id, shift_id, shift_date, unlocked_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+  checkinUnlockTableReady = true;
+}
+
+/**
+ * Resolve the local shift occurrence date string (YYYY-MM-DD) for a timestamp.
+ * For overnight shifts (end_time < start_time), timestamps in the early morning
+ * before end_time belong to the previous day's shift occurrence.
+ */
+export const getShiftOccurrenceDateStr = (
+  date: Date,
+  shift:
+    | {
+        start_time: string;
+        end_time: string;
+        branch?: { timezone?: string | null } | null;
+      }
+    | null
+    | undefined,
+  tzOffsetMinutes?: number
+): string => {
+  const tz = shift?.branch?.timezone || undefined;
+  const wallClock = getWallClockInfo(date, tzOffsetMinutes, tz);
+  if (!shift) {
+    return wallClock.dateStr;
+  }
+
+  const isOvernight = shift.end_time < shift.start_time;
+  if (isOvernight) {
+    const endMinutes = timeToMinutes(shift.end_time);
+    if (wallClock.minutesFromMidnight < endMinutes) {
+      const midnight = new Date(`${wallClock.dateStr}T00:00:00.000Z`);
+      midnight.setUTCDate(midnight.getUTCDate() - 1);
+      return midnight.toISOString().split('T')[0];
+    }
+  }
+
+  return wallClock.dateStr;
+};
+
 /**
  * Calculate scheduled duration of a shift in minutes, supporting overnight shifts.
  */
@@ -192,6 +248,91 @@ export const getShiftScheduledMinutes = (startTime: string, endTime: string): nu
 };
 
 export class AttendanceService {
+  /**
+   * Count completed check-outs (and check if already marked absent via checkout)
+   * for a given user, shift, and shift occurrence date.
+   */
+  private async getShiftOccurrenceCheckoutStats(
+    db: Prisma.TransactionClient | typeof prisma,
+    params: {
+      userId: string;
+      shiftId: string | null;
+      shift:
+        | {
+            start_time: string;
+            end_time: string;
+            branch?: { timezone?: string | null } | null;
+          }
+        | null
+        | undefined;
+      shiftDateStr: string;
+      tzOffsetMinutes?: number;
+      excludeAttendanceId?: string;
+    }
+  ): Promise<{ completedCheckouts: number; hasAbsentCheckout: boolean }> {
+    const { userId, shiftId, shift, shiftDateStr, tzOffsetMinutes, excludeAttendanceId } = params;
+    if (!shiftId) {
+      return { completedCheckouts: 0, hasAbsentCheckout: false };
+    }
+
+    const baseMidnight = new Date(`${shiftDateStr}T00:00:00.000Z`);
+    const windowStart = new Date(baseMidnight);
+    windowStart.setUTCDate(windowStart.getUTCDate() - 1);
+    const windowEnd = new Date(baseMidnight);
+    windowEnd.setUTCDate(windowEnd.getUTCDate() + 2);
+    windowEnd.setUTCHours(23, 59, 59, 999);
+
+    const candidates = await db.attendance.findMany({
+      where: {
+        user_id: userId,
+        shift_id: shiftId,
+        check_out_at: { not: null },
+        ...(excludeAttendanceId ? { id: { not: excludeAttendanceId } } : {}),
+        OR: [
+          { check_in_at: { gte: windowStart, lte: windowEnd } },
+          { device_time: { gte: windowStart, lte: windowEnd } },
+        ],
+      },
+      select: {
+        id: true,
+        status: true,
+        check_in_at: true,
+        check_out_at: true,
+        device_time: true,
+        created_at: true,
+      },
+    });
+
+    await ensureCheckinUnlockTable();
+    const unlockRows = await db.$queryRawUnsafe<Array<{ unlocked_at: Date }>>(
+      `SELECT unlocked_at FROM attendance_checkin_unlocks
+       WHERE user_id = ? AND shift_id = ? AND shift_date = ?
+       ORDER BY unlocked_at DESC LIMIT 1`,
+      userId,
+      shiftId,
+      shiftDateStr
+    );
+    const latestUnlockedAt = unlockRows[0]?.unlocked_at
+      ? new Date(unlockRows[0].unlocked_at)
+      : null;
+
+    const matching = candidates.filter((rec) => {
+      const ref = rec.check_in_at ?? rec.device_time ?? rec.created_at;
+      if (getShiftOccurrenceDateStr(ref, shift, tzOffsetMinutes) !== shiftDateStr) {
+        return false;
+      }
+      if (latestUnlockedAt && rec.check_out_at && new Date(rec.check_out_at) <= latestUnlockedAt) {
+        return false;
+      }
+      return true;
+    });
+
+    return {
+      completedCheckouts: matching.length,
+      hasAbsentCheckout: matching.some((rec) => rec.status === 'absent'),
+    };
+  }
+
   /**
    * Process employee check-in.
    * Enforces idempotency, geofence, early start restriction, single active shift,
@@ -306,6 +447,30 @@ export class AttendanceService {
       throw new AppError(
         'SHIFT_NOT_ASSIGNED',
         `You are not assigned to shift '${shift.name}' for today`,
+        403
+      );
+    }
+
+    // 5b. Block check-in if employee has already reached 3 check-outs (marked absent) in this shift occurrence
+    const shiftDateStr = getShiftOccurrenceDateStr(
+      deviceDate,
+      shift,
+      input.tz_offset_minutes
+    );
+    const checkoutStats = await this.getShiftOccurrenceCheckoutStats(prisma, {
+      userId,
+      shiftId: shift.id,
+      shift,
+      shiftDateStr,
+      tzOffsetMinutes: input.tz_offset_minutes,
+    });
+    if (
+      checkoutStats.completedCheckouts >= MAX_SHIFT_CHECKOUTS_BEFORE_ABSENT ||
+      checkoutStats.hasAbsentCheckout
+    ) {
+      throw new AppError(
+        'MAX_CHECKOUTS_REACHED',
+        `You have already checked out ${MAX_SHIFT_CHECKOUTS_BEFORE_ABSENT} times during this shift and been marked absent. You cannot check in again for this shift.`,
         403
       );
     }
@@ -496,9 +661,14 @@ export class AttendanceService {
     );
 
     const breakDate = getAttendanceDateKey(activeRecord);
+    const shiftDateStr = getShiftOccurrenceDateStr(
+      activeRecord.check_in_at,
+      shift,
+      input.tz_offset_minutes
+    );
 
     // 5. Finalize any active break and calculate payroll metrics
-    const { updated, dailyTotals } = await prisma.$transaction(async (tx) => {
+    const { updated, dailyTotals, checkoutCount } = await prisma.$transaction(async (tx) => {
       let totalBreakSeconds = activeRecord!.break_seconds || 0;
       if (activeRecord!.is_on_break) {
         const openBreak = await tx.attendanceBreak.findFirst({
@@ -557,6 +727,18 @@ export class AttendanceService {
         }
       }
 
+      const statsBeforeCheckout = await this.getShiftOccurrenceCheckoutStats(tx, {
+        userId,
+        shiftId: activeRecord!.shift_id,
+        shift,
+        shiftDateStr,
+        tzOffsetMinutes: input.tz_offset_minutes,
+        excludeAttendanceId: activeRecord!.id,
+      });
+      const checkoutCount = statsBeforeCheckout.completedCheckouts + 1;
+      const isMarkedAbsent = checkoutCount >= MAX_SHIFT_CHECKOUTS_BEFORE_ABSENT;
+      const nextStatus = isMarkedAbsent ? 'absent' : 'present';
+
       const updatedRecord = await tx.attendance.update({
         where: { id: activeRecord!.id },
         data: {
@@ -564,7 +746,7 @@ export class AttendanceService {
           check_out_at: roundedCheckOut,
           out_lat: new Prisma.Decimal(input.lat),
           out_lng: new Prisma.Decimal(input.lng),
-          status: 'present',
+          status: nextStatus,
           hours_worked: new Prisma.Decimal(hoursWorked),
           overtime_hours: new Prisma.Decimal(overtimeHours),
           lunch_deduction: appliedLunchDeduction,
@@ -572,6 +754,9 @@ export class AttendanceService {
           break_minutes: breakMinutes,
           is_on_break: false,
           break_started_at: null,
+          ...(isMarkedAbsent && !activeRecord!.notes
+            ? { notes: `Marked absent after ${checkoutCount} check-outs in shift` }
+            : {}),
         },
         include: {
           shift: { include: { branch: true } },
@@ -580,7 +765,7 @@ export class AttendanceService {
       });
 
       const dailyTotals = await syncDailyBreakForUserDate(tx, userId, breakDate);
-      return { updated: updatedRecord, dailyTotals };
+      return { updated: updatedRecord, dailyTotals, checkoutCount };
     });
 
     await recordAuditLog({
@@ -590,6 +775,8 @@ export class AttendanceService {
       entityId: updated.id,
       details: {
         shift_id: shift?.id,
+        status: updated.status,
+        checkout_count: checkoutCount,
         hours_worked: Number(updated.hours_worked ?? 0),
         overtime_hours: Number(updated.overtime_hours ?? 0),
         lunch_deduction: updated.lunch_deduction,
@@ -1377,6 +1564,8 @@ export class AttendanceService {
         let aggregatedStatus = latest.status;
         if (activeRecord) {
           aggregatedStatus = 'checked_in';
+        } else if (records.some((r) => r.status === 'absent')) {
+          aggregatedStatus = 'absent';
         } else if (records.some((r) => r.status === 'present')) {
           aggregatedStatus = 'present';
         } else if (records.some((r) => r.status === 'late')) {
@@ -1406,6 +1595,20 @@ export class AttendanceService {
           check_in_photo_url: photoRecord.check_in_photo_url,
           liveness_verified: photoRecord.liveness_verified,
           status: aggregatedStatus,
+          is_checkin_locked: false,
+          _shift_date_str: latest.shift
+            ? getShiftOccurrenceDateStr(
+                latest.check_in_at ?? latest.device_time ?? latest.created_at,
+                {
+                  start_time: latest.shift.start_time,
+                  end_time: latest.shift.end_time,
+                },
+                undefined
+              )
+            : getAttendanceDateKey(latest),
+          _checkout_records: records
+            .filter((r) => r.check_out_at != null)
+            .map((r) => ({ check_out_at: r.check_out_at!, status: r.status })),
           allowed_break_minutes:
             latest.shift && latest.shift.lunch_deduction_minutes > 0
               ? latest.shift.lunch_deduction_minutes
@@ -1416,8 +1619,47 @@ export class AttendanceService {
       const total = groupedItems.length;
       const pagedItems = groupedItems.slice(skip, skip + limit);
 
+      await ensureCheckinUnlockTable();
+      const pagedUserIds = Array.from(new Set(pagedItems.map((p) => p.user_id)));
+      const unlockMap = new Map<string, Date>();
+      if (pagedUserIds.length > 0) {
+        const placeholders = pagedUserIds.map(() => '?').join(', ');
+        const unlockRows = await prisma.$queryRawUnsafe<
+          Array<{ user_id: string; shift_id: string; shift_date: string; unlocked_at: Date }>
+        >(
+          `SELECT user_id, shift_id, shift_date, MAX(unlocked_at) AS unlocked_at
+           FROM attendance_checkin_unlocks
+           WHERE user_id IN (${placeholders})
+           GROUP BY user_id, shift_id, shift_date`,
+          ...pagedUserIds
+        );
+        for (const row of unlockRows) {
+          unlockMap.set(
+            `${row.user_id}:${row.shift_id}:${row.shift_date}`,
+            new Date(row.unlocked_at)
+          );
+        }
+      }
+
+      const finalPagedItems = pagedItems.map(({ _shift_date_str, _checkout_records, ...item }) => {
+        const unlockedAt = item.shift_id
+          ? unlockMap.get(`${item.user_id}:${item.shift_id}:${_shift_date_str}`)
+          : undefined;
+        const postUnlockCheckouts = _checkout_records.filter(
+          (r) => !unlockedAt || new Date(r.check_out_at) > unlockedAt
+        );
+        const isLocked =
+          !item.active_attendance_id &&
+          (postUnlockCheckouts.length >= MAX_SHIFT_CHECKOUTS_BEFORE_ABSENT ||
+            postUnlockCheckouts.some((r) => r.status === 'absent'));
+        return {
+          ...item,
+          is_checkin_locked: isLocked,
+        };
+      });
+
       return {
-        items: pagedItems,
+        items: finalPagedItems,
         pagination: {
           total,
           page,
@@ -1484,6 +1726,7 @@ export class AttendanceService {
       const daily = dailyBreakMap.get(`${item.user_id}:${breakDate}`);
       return {
         ...item,
+        is_checkin_locked: item.status === 'absent' && item.check_out_at != null,
         daily_break_seconds: daily?.break_seconds ?? item.break_seconds ?? 0,
         daily_break_minutes: daily?.break_minutes ?? item.break_minutes ?? 0,
         allowed_break_minutes:
@@ -1501,6 +1744,112 @@ export class AttendanceService {
         limit,
         totalPages: Math.ceil(total / limit) || 1,
       },
+    };
+  }
+
+  /**
+   * Unlock a guard's check-in after hitting the 3-checkout absent lock for a shift occurrence.
+   */
+  async unlockCheckin(attendanceId: string, managerId: string, req?: Request) {
+    const record = await prisma.attendance.findUnique({
+      where: { id: attendanceId },
+      include: {
+        shift: {
+          include: { branch: true },
+        },
+      },
+    });
+
+    if (!record) {
+      throw new AppError('ATTENDANCE_NOT_FOUND', 'Attendance record not found', 404);
+    }
+
+    if (!record.shift_id || !record.shift) {
+      throw new AppError(
+        'SHIFT_NOT_FOUND',
+        'Attendance record is not associated with a shift',
+        400
+      );
+    }
+
+    const refDate = record.check_in_at ?? record.device_time ?? record.created_at;
+    const shiftDateStr = getShiftOccurrenceDateStr(refDate, record.shift, undefined);
+
+    const baseMidnight = new Date(`${shiftDateStr}T00:00:00.000Z`);
+    const windowStart = new Date(baseMidnight);
+    windowStart.setUTCDate(windowStart.getUTCDate() - 1);
+    const windowEnd = new Date(baseMidnight);
+    windowEnd.setUTCDate(windowEnd.getUTCDate() + 2);
+    windowEnd.setUTCHours(23, 59, 59, 999);
+
+    const occurrenceRecords = await prisma.attendance.findMany({
+      where: {
+        user_id: record.user_id,
+        shift_id: record.shift_id,
+        status: 'absent',
+        check_out_at: { not: null },
+        OR: [
+          { check_in_at: { gte: windowStart, lte: windowEnd } },
+          { device_time: { gte: windowStart, lte: windowEnd } },
+        ],
+      },
+      select: {
+        id: true,
+        check_in_at: true,
+        device_time: true,
+        created_at: true,
+      },
+    });
+
+    const matchingIds = occurrenceRecords
+      .filter((rec) => {
+        const ref = rec.check_in_at ?? rec.device_time ?? rec.created_at;
+        return getShiftOccurrenceDateStr(ref, record.shift, undefined) === shiftDateStr;
+      })
+      .map((rec) => rec.id);
+
+    await ensureCheckinUnlockTable();
+    const unlockedAt = new Date();
+
+    await prisma.$transaction(async (tx) => {
+      if (matchingIds.length > 0) {
+        await tx.attendance.updateMany({
+          where: { id: { in: matchingIds } },
+          data: { status: 'present' },
+        });
+      }
+
+      await tx.$executeRawUnsafe(
+        `INSERT INTO attendance_checkin_unlocks (id, user_id, shift_id, shift_date, unlocked_by, unlocked_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        crypto.randomUUID(),
+        record.user_id,
+        record.shift_id,
+        shiftDateStr,
+        managerId,
+        unlockedAt
+      );
+    });
+
+    await recordAuditLog({
+      userId: managerId,
+      action: 'ATTENDANCE_CHECKIN_UNLOCKED',
+      entity: 'attendance',
+      entityId: attendanceId,
+      details: {
+        employee_id: record.user_id,
+        shift_id: record.shift_id,
+        shift_date: shiftDateStr,
+        unlocked_record_ids: matchingIds,
+      },
+      req,
+    });
+
+    return {
+      success: true,
+      message: 'Check-in unlocked successfully for this shift.',
+      unlocked_at: unlockedAt.toISOString(),
+      shift_date: shiftDateStr,
     };
   }
 }

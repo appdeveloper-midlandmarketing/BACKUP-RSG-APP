@@ -1,46 +1,22 @@
-import React, { useState, useEffect } from 'react';
-import { Sun, Moon, LogOut, Clock, Building, Menu } from 'lucide-react';
+import React from 'react';
+import { Sun, Moon, LogOut, Building, Menu } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { Button } from '../common/Button';
+import { NotificationBell } from '../../features/notifications/NotificationBell';
+import '../../features/notifications/notifications.css';
 
 interface TopBarProps {
   onToggleSidebar?: () => void;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({
-  onToggleSidebar,
-}) => {
+export const TopBar: React.FC<TopBarProps> = ({ onToggleSidebar }) => {
   const { user, client, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const [time, setTime] = useState<Date>(new Date());
 
   const currentUser = user || client;
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTime(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const formatDate = (d: Date) => {
-    return d.toLocaleDateString('en-GB', {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
-  };
-
-  const formatTime = (d: Date) => {
-    return d.toLocaleTimeString('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    });
-  };
+  const isDark = theme === 'dark';
+  const themeLabel = isDark ? 'Switch to light mode' : 'Switch to dark mode';
 
   return (
     <header
@@ -51,6 +27,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
+        gap: '12px',
         padding: '0 1.5rem',
         position: 'sticky',
         top: 0,
@@ -60,7 +37,15 @@ export const TopBar: React.FC<TopBarProps> = ({
       }}
     >
       {/* Left: Hamburger (Visible only on <1024px via .client-hamburger-btn) & Client Identity */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '12px',
+          flex: 1,
+          minWidth: 0,
+        }}
+      >
         {onToggleSidebar && (
           <button
             type="button"
@@ -75,6 +60,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               borderRadius: 'var(--radius-sm)',
               alignItems: 'center',
               justifyContent: 'center',
+              flexShrink: 0,
             }}
             aria-label="Open navigation menu"
           >
@@ -82,7 +68,15 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            minWidth: 0,
+            flex: 1,
+          }}
+        >
           {currentUser?.contact_photo ? (
             <img
               src={currentUser.contact_photo}
@@ -113,12 +107,17 @@ export const TopBar: React.FC<TopBarProps> = ({
                 flexShrink: 0,
               }}
             >
-              {currentUser?.name ? currentUser.name.substring(0, 2).toUpperCase() : <Building size={18} />}
+              {currentUser?.name ? (
+                currentUser.name.substring(0, 2).toUpperCase()
+              ) : (
+                <Building size={18} />
+              )}
             </div>
           )}
 
           <div style={{ minWidth: 0, overflow: 'hidden' }}>
             <div
+              title={currentUser?.name || 'Client Portal'}
               style={{
                 fontWeight: 700,
                 fontSize: '0.9375rem',
@@ -132,6 +131,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               {currentUser?.name || 'Client Portal'}
             </div>
             <div
+              title={`Welcome, ${currentUser?.contact_name || 'Authorized Client'}`}
               style={{
                 fontSize: '0.75rem',
                 color: 'var(--color-text-muted)',
@@ -147,67 +147,44 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Right: Live Clock, Theme Switch, Sign Out */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
-        {/* Live Clock (Hidden on tablet/mobile via .hide-on-mobile) */}
-        <div
-          className="hide-on-mobile"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-            padding: '0.375rem 0.75rem',
-            backgroundColor: 'var(--color-bg-darker)',
-            border: '1px solid var(--color-border)',
-            borderRadius: 'var(--radius-md)',
-            fontSize: '0.8125rem',
-            color: 'var(--color-text)',
-            fontVariantNumeric: 'tabular-nums',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <Clock size={15} color="var(--color-primary)" />
-          <span>{formatDate(time)}</span>
-          <span style={{ color: 'var(--color-text-muted)' }}>|</span>
-          <span style={{ fontWeight: 600 }}>{formatTime(time)}</span>
-        </div>
+      {/* Right: Notification Bell, Theme Switch, Sign Out — equal 12px gaps & 40px height */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '12px',
+          flexShrink: 0,
+        }}
+      >
+        <NotificationBell />
 
-        {/* Light / Dark Mode Toggle */}
         <button
+          type="button"
           onClick={toggleTheme}
-          style={{
-            width: '36px',
-            height: '36px',
-            borderRadius: 'var(--radius-md)',
-            backgroundColor: 'var(--color-bg-darker)',
-            border: '1px solid var(--color-border)',
-            color: 'var(--color-text)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-            flexShrink: 0,
-          }}
-          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          aria-label="Toggle color theme"
+          className="cp-topbar-glass-btn"
+          aria-label={themeLabel}
+          title={themeLabel}
         >
-          {theme === 'dark' ? (
-            <Sun size={18} color="#f59e0b" />
-          ) : (
-            <Moon size={18} color="var(--color-text)" />
-          )}
+          <span className="cp-theme-icon-stage" aria-hidden="true">
+            <span className={`cp-theme-icon cp-theme-icon-sun${isDark ? ' is-active' : ''}`}>
+              <Sun size={18} />
+            </span>
+            <span className={`cp-theme-icon cp-theme-icon-moon${!isDark ? ' is-active' : ''}`}>
+              <Moon size={18} />
+            </span>
+          </span>
         </button>
 
-        {/* Sign Out Button */}
         <Button
           variant="outline"
           size="sm"
           onClick={logout}
           icon={<LogOut size={15} />}
           style={{
+            height: '40px',
             border: '1px solid var(--color-border)',
             flexShrink: 0,
+            whiteSpace: 'nowrap',
           }}
         >
           <span className="hide-on-mobile">Sign Out</span>

@@ -160,6 +160,68 @@ export const pushService = {
   },
 
   /**
+   * Dismisses any presented OS notification(s) matching the given notificationId(s)
+   * from the system notification tray (WhatsApp-style auto-close after seen/read).
+   */
+  dismissNotificationsByIds: async (notificationIds: string[]): Promise<void> => {
+    if (Platform.OS === 'web' || notificationIds.length === 0) {
+      return;
+    }
+    try {
+      const targetIds = new Set(notificationIds);
+      const presented = await Notifications.getPresentedNotificationsAsync();
+      await Promise.all(
+        presented
+          .filter((item) => {
+            const data = item.request?.content?.data as Record<string, unknown> | undefined;
+            return typeof data?.notificationId === 'string' && targetIds.has(data.notificationId);
+          })
+          .map((item) =>
+            Notifications.dismissNotificationAsync(item.request.identifier).catch(() => {})
+          )
+      );
+    } catch {
+      // ignore dismiss errors
+    }
+  },
+
+  /**
+   * Dismisses a single presented OS notification by its app notificationId.
+   */
+  dismissNotificationById: async (notificationId: string): Promise<void> => {
+    if (!notificationId) return;
+    await pushService.dismissNotificationsByIds([notificationId]);
+  },
+
+  /**
+   * Dismisses all presented OS notifications from the system notification tray.
+   */
+  dismissAllNotifications: async (): Promise<void> => {
+    if (Platform.OS === 'web') {
+      return;
+    }
+    try {
+      await Notifications.dismissAllNotificationsAsync();
+    } catch {
+      // ignore dismiss errors
+    }
+  },
+
+  /**
+   * Updates the app icon badge count to reflect remaining unread notifications.
+   */
+  syncBadgeCount: async (unreadCount: number): Promise<void> => {
+    if (Platform.OS === 'web') {
+      return;
+    }
+    try {
+      await Notifications.setBadgeCountAsync(Math.max(0, unreadCount));
+    } catch {
+      // ignore badge errors
+    }
+  },
+
+  /**
    * Subscribes to OS notification tap events so tapping a notification
    * navigates to the relevant screen.
    */
@@ -168,6 +230,7 @@ export const pushService = {
       notificationId?: string;
       category?: NotificationCategory;
       targetScreen?: string;
+      entityId?: string;
     }) => void
   ): (() => void) => {
     if (Platform.OS === 'web') {
@@ -188,6 +251,10 @@ export const pushService = {
               targetScreen:
                 typeof data.targetScreen === 'string'
                   ? data.targetScreen
+                  : undefined,
+              entityId:
+                typeof data.entityId === 'string' && data.entityId.length > 0
+                  ? data.entityId
                   : undefined,
             });
           }
