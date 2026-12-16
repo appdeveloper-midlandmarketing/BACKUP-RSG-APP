@@ -36,12 +36,13 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     if (initialBranchId) {
       setBranchId(initialBranchId);
-    } else if (branches.length > 0 && !branchId) {
-      setBranchId(branches[0].id);
+    } else if (branches.length > 0) {
+      setBranchId((prev) => prev || branches[0].id);
     }
-  }, [branches, initialBranchId, branchId]);
+  }, [isOpen, branches, initialBranchId]);
 
   useEffect(() => {
     if (entryTypes.length > 0 && !type) {

@@ -9,6 +9,7 @@ import { timesheetsPlugin } from './timesheets';
 import { payrollPlugin } from './payroll';
 import { permissionsPlugin } from './permissions';
 import { helpSupportPlugin } from './help-support';
+import { pushNotificationsPlugin } from './push-notifications';
 
 /**
  * ============================================================================
@@ -30,4 +31,5 @@ export const plugins: BackendPlugin[] = [
   payrollPlugin,
   permissionsPlugin,
   helpSupportPlugin,
+  pushNotificationsPlugin,
 ];

@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Clock,
-  QrCode,
   RefreshCw,
   Users,
 } from 'lucide-react';
@@ -129,9 +128,6 @@ export interface StatsCardProps {
   hoursDelivered: number;
   hoursDeltaText: string;
   hoursSparkline?: number[];
-  patrolCompletionPct: number;
-  patrolDeltaText: string;
-  patrolSparkline?: number[];
   openExceptionsCount: number;
   hasCriticalException: boolean;
   onNavigate: (path: string) => void;
@@ -149,9 +145,6 @@ export const StatsCard: React.FC<StatsCardProps> = React.memo(
     hoursDelivered,
     hoursDeltaText,
     hoursSparkline,
-    patrolCompletionPct,
-    patrolDeltaText,
-    patrolSparkline,
     openExceptionsCount,
     hasCriticalException,
     onNavigate,
@@ -190,19 +183,6 @@ export const StatsCard: React.FC<StatsCardProps> = React.memo(
           tagLabel: rangeLabel,
         },
         {
-          key: 'patrolCompletion',
-          label: 'Patrol completion',
-          value: patrolCompletionPct,
-          suffix: '%',
-          icon: <QrCode size={15} />,
-          accentColor: 'var(--color-success)',
-          accentBg: 'var(--color-success-bg)',
-          vsChip: patrolDeltaText,
-          sparkline: patrolSparkline,
-          path: `/patrols${branchQuery}`,
-          tagLabel: rangeLabel,
-        },
-        {
           key: 'openExceptions',
           label: 'Open exceptions',
           value: openExceptionsCount,
@@ -226,9 +206,6 @@ export const StatsCard: React.FC<StatsCardProps> = React.memo(
         hoursDelivered,
         hoursDeltaText,
         hoursSparkline,
-        patrolCompletionPct,
-        patrolDeltaText,
-        patrolSparkline,
         openExceptionsCount,
         hasCriticalException,
         rangeLabel,
@@ -272,7 +249,7 @@ export const StatsCard: React.FC<StatsCardProps> = React.memo(
           </div>
         ) : isLoading ? (
           <div className="cp-stats-col" aria-label="Loading site overview stats">
-            {[0, 1, 2, 3].map((i) => (
+            {[0, 1, 2].map((i) => (
               <div key={i} className="cp-stat-row is-skel">
                 <div className="cp-stat-row-left">
                   <div className="cp-skel" style={{ width: '30px', height: '30px', borderRadius: '9px' }} />

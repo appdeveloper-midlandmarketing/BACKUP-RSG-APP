@@ -42,7 +42,6 @@ export interface ClientDashboardData {
   pending_approval_hours_today?: number;
   hours_delivered_this_month: number;
   pending_approval_hours_this_month?: number;
-  patrol_completion_pct: number;
   open_exceptions_count: number;
   open_exceptions?: ClientOpenExceptionItem[];
   incidents_this_month_count?: number;
@@ -94,16 +93,6 @@ export interface ClientAttendanceResponse {
   total_records: number;
   branch_daily_summary?: ClientBranchDailyHours[];
   branch_totals?: ClientBranchHoursTotal[];
-}
-
-export interface ClientPatrolLogItem {
-  id: string;
-  branch_id: string;
-  branch_name: string;
-  checkpoint_name: string;
-  guard_name: string;
-  scan_time: string;
-  verification_status: 'verified' | 'unverified';
 }
 
 export interface ClientIncidentPhoto {

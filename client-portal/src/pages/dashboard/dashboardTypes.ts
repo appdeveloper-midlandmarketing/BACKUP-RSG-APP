@@ -176,7 +176,8 @@ export function isTimestampWithinMs(
 }
 
 /**
- * Strictly excludes SOS and welfare alerts from client-facing exception feeds.
+ * Strictly excludes SOS, welfare, and patrol/checkpoint alerts from
+ * client-facing exception feeds so only late and absent operational exceptions appear.
  */
 export function isSafeClientException(ex: Pick<ClientOpenExceptionItem, 'type' | 'message'>): boolean {
   const t = (ex.type || '').toLowerCase();
@@ -184,6 +185,22 @@ export function isSafeClientException(ex: Pick<ClientOpenExceptionItem, 'type' |
   if (t === 'sos' || t.includes('sos_') || t.includes('_sos')) return false;
   if (t.includes('welfare')) return false;
   if (msg.includes('sos ') && msg.includes('panic')) return false;
+  if (
+    t.includes('patrol') ||
+    t.includes('checkpoint') ||
+    t.includes('qr') ||
+    t.includes('scan')
+  ) {
+    return false;
+  }
+  if (
+    msg.includes('patrol') ||
+    msg.includes('checkpoint') ||
+    /\bqr\b/.test(msg) ||
+    msg.includes('has not been scanned')
+  ) {
+    return false;
+  }
   return true;
 }
 

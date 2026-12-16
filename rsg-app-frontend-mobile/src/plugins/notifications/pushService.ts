@@ -1,9 +1,13 @@
 import { Platform, Vibration } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
+import { apiClient } from '../../api/client';
+import { generateRequestId } from '../../utils/uuid';
 import type { NotificationCategory, NotificationItem, NotificationPreferences } from './types';
 
 let handlerConfigured = false;
 let channelsConfigured = false;
+let lastRegisteredToken: string | null = null;
 
 export const pushService = {
   /**
@@ -222,6 +226,104 @@ export const pushService = {
   },
 
   /**
+   * Obtains the device's Expo Push Token and registers it with the backend
+   * so the user receives remote push notifications even when the app is closed.
+   */
+  registerRemotePushToken: async (): Promise<string | null> => {
+    if (Platform.OS === 'web') {
+      return null;
+    }
+
+    try {
+      const granted = await pushService.initialize();
+      if (!granted) {
+        return null;
+      }
+
+      const projectId =
+        Constants.expoConfig?.extra?.eas?.projectId ??
+        (Constants as any).easConfig?.projectId;
+
+      const tokenRes = await Notifications.getExpoPushTokenAsync(
+        projectId ? { projectId } : undefined
+      );
+      const token = tokenRes?.data;
+      if (!token) {
+        return null;
+      }
+
+      lastRegisteredToken = token;
+      await apiClient.post('/push-notifications/register', {
+        token,
+        platform: Platform.OS === 'ios' ? 'ios' : 'android',
+        request_id: generateRequestId(),
+      });
+
+      return token;
+    } catch {
+      // Graceful fallback (e.g., simulator or local APK without google-services.json yet)
+      return null;
+    }
+  },
+
+  /**
+   * Unregisters the current device's push token from the backend on logout.
+   */
+  unregisterRemotePushToken: async (): Promise<void> => {
+    if (Platform.OS === 'web' || !lastRegisteredToken) {
+      return;
+    }
+    const tokenToRemove = lastRegisteredToken;
+    lastRegisteredToken = null;
+    try {
+      await apiClient.post('/push-notifications/unregister', {
+        token: tokenToRemove,
+        request_id: generateRequestId(),
+      });
+    } catch {
+      // Ignore unregister failures on logout
+    }
+  },
+
+  /**
+   * Returns the notification tap payload if the app was cold-launched by tapping a notification.
+   */
+  getInitialNotificationTap: async (): Promise<{
+    notificationId?: string;
+    category?: NotificationCategory;
+    targetScreen?: string;
+    entityId?: string;
+  } | null> => {
+    if (Platform.OS === 'web') {
+      return null;
+    }
+    try {
+      const response = await Notifications.getLastNotificationResponseAsync();
+      const data = response?.notification?.request?.content?.data as any;
+      if (!data) return null;
+      return {
+        notificationId:
+          typeof data.notificationId === 'string' ? data.notificationId : undefined,
+        category: data.category,
+        targetScreen:
+          typeof data.targetScreen === 'string'
+            ? data.targetScreen
+            : typeof data.screen === 'string'
+              ? data.screen
+              : undefined,
+        entityId:
+          typeof data.entityId === 'string' && data.entityId.length > 0
+            ? data.entityId
+            : typeof data.ticketId === 'string' && data.ticketId.length > 0
+              ? data.ticketId
+              : undefined,
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  /**
    * Subscribes to OS notification tap events so tapping a notification
    * navigates to the relevant screen.
    */
@@ -251,11 +353,15 @@ export const pushService = {
               targetScreen:
                 typeof data.targetScreen === 'string'
                   ? data.targetScreen
-                  : undefined,
+                  : typeof data.screen === 'string'
+                    ? data.screen
+                    : undefined,
               entityId:
                 typeof data.entityId === 'string' && data.entityId.length > 0
                   ? data.entityId
-                  : undefined,
+                  : typeof data.ticketId === 'string' && data.ticketId.length > 0
+                    ? data.ticketId
+                    : undefined,
             });
           }
         }

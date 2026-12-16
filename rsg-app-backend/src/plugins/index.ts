@@ -1,6 +1,10 @@
 import { Application } from 'express';
 import { plugins } from './plugin.list';
-import { AttendanceLifecycleEvent, BackendPlugin } from './types';
+import {
+  AttendanceLifecycleEvent,
+  BackendPlugin,
+  PushNotificationEvent,
+} from './types';
 
 export { plugins } from './plugin.list';
 export * from './types';
@@ -44,6 +48,26 @@ export const notifyAttendanceCompleted = async (
       } catch (err) {
         // eslint-disable-next-line no-console
         console.error(`❌ [Plugin: ${plugin.name}] onAttendanceCompleted error:`, err);
+      }
+    }
+  }
+};
+
+/**
+ * Dispatches remote push notification events to enabled plugins (e.g. push-notifications).
+ * Plugin errors are isolated so core operations are never blocked.
+ */
+export const notifyPushEvent = async (
+  event: PushNotificationEvent
+): Promise<void> => {
+  const activePlugins = getEnabledPlugins();
+  for (const plugin of activePlugins) {
+    if (plugin.onPushEvent) {
+      try {
+        await plugin.onPushEvent(event);
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.error(`❌ [Plugin: ${plugin.name}] onPushEvent error:`, err);
       }
     }
   }

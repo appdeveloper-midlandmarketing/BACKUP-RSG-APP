@@ -3,6 +3,7 @@ import { Request } from 'express';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
+import { notifyPushEvent } from '../index';
 import { ensurePeriodForDate, formatPeriodRow } from './payroll.periods';
 import { emitPayrollEvent } from './payroll.events';
 import { payrollPhaseCService } from './payroll.phase-c.service';
@@ -2073,6 +2074,18 @@ export class PayrollPhaseDService {
       // Safe fallback
     }
 
+    await notifyPushEvent({
+      userIds: [ticket.user_id],
+      category: 'payroll',
+      title: `Reply on Pay Query ${ticket.ticket_number}`,
+      body: 'Admin replied to your pay query. Tap to view the message.',
+      data: {
+        screen: 'PayQueryDetail',
+        ticketId: ticket.id,
+        category: 'payroll',
+      },
+    });
+
     await recordAuditLog({
       userId: actor.id,
       action: 'PAYROLL_TICKET_ADMIN_REPLIED',
@@ -2232,6 +2245,18 @@ export class PayrollPhaseDService {
     } catch {
       // Safe fallback
     }
+
+    await notifyPushEvent({
+      userIds: [ticket.user_id],
+      category: 'payroll',
+      title: `Pay Query ${ticket.ticket_number} Resolved`,
+      body: finalNote || 'Your pay query has been resolved. Tap to view.',
+      data: {
+        screen: 'PayQueryDetail',
+        ticketId: ticket.id,
+        category: 'payroll',
+      },
+    });
 
     await recordAuditLog({
       userId: actor.id,

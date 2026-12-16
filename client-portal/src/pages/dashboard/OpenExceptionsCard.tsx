@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Clock,
-  QrCode,
   RefreshCw,
   ShieldCheck,
   UserX,
@@ -22,7 +21,6 @@ interface OpenExceptionsCardProps {
 
 function getExceptionIcon(type?: string): React.ReactNode {
   const t = (type || '').toLowerCase();
-  if (t.includes('patrol')) return <QrCode size={15} />;
   if (t.includes('late')) return <Clock size={15} />;
   if (t.includes('absent') || t.includes('no_show') || t.includes('auto_checkout')) {
     return <UserX size={15} />;
@@ -71,8 +69,8 @@ export const OpenExceptionsCard: React.FC<OpenExceptionsCardProps> = React.memo(
                 <span>Live only</span>
               </span>
             </div>
-            <p className="cp-section-sub" title="Late, absent & missed patrol alerts">
-              Late, absent &amp; missed patrols
+            <p className="cp-section-sub" title="Late & absent alerts">
+              Late &amp; absent
             </p>
           </div>
 

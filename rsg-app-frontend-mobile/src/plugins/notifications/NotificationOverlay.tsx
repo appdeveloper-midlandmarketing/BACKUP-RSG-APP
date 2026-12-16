@@ -99,10 +99,25 @@ export const NotificationOverlay: React.FC = () => {
     const userId = user?.id;
     if (!userId) {
       notificationMonitor.stop();
+      pushService.unregisterRemotePushToken().catch(() => {});
       return;
     }
 
     notificationMonitor.start(userId);
+    pushService.registerRemotePushToken().catch(() => {});
+
+    // Handle cold-start tap when app was opened from a closed-state notification
+    pushService.getInitialNotificationTap().then((data) => {
+      if (!data) return;
+      if (data.notificationId) {
+        notificationStorage.markAsRead(userId, data.notificationId).catch(() => {});
+      }
+      navigateToNotificationTarget({
+        targetScreen: data.targetScreen,
+        category: data.category,
+        entityId: data.entityId,
+      });
+    }).catch(() => {});
 
     const unsubscribeMonitor = notificationMonitor.subscribe(
       (_history, newlyAdded) => {

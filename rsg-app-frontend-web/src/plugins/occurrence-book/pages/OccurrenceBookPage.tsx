@@ -81,9 +81,29 @@ export const OccurrenceBookPage: React.FC = () => {
   useEffect(() => {
     const loadBranches = async () => {
       try {
-        const res = await api.getBranches({ limit: 100 });
-        const list = Array.isArray(res) ? res : res.branches || res.data || [];
-        setBranches(list);
+        const res = await api.getBranches({ page: 1, limit: 100 });
+        const firstItems = Array.isArray(res)
+          ? res
+          : res?.items || res?.branches || res?.data || [];
+        const totalPages = Math.min(10, Math.max(1, Number(res?.pagination?.totalPages ?? 1)));
+        if (totalPages > 1) {
+          const rest = await Promise.all(
+            Array.from({ length: totalPages - 1 }, (_, i) =>
+              api
+                .getBranches({ page: i + 2, limit: 100 })
+                .then((r) => (Array.isArray(r) ? r : r?.items || r?.branches || r?.data || []))
+            )
+          );
+          const seen = new Set<string>();
+          const merged = [firstItems, ...rest].flat().filter((b: any) => {
+            if (!b?.id || seen.has(b.id)) return false;
+            seen.add(b.id);
+            return true;
+          });
+          setBranches(merged);
+        } else {
+          setBranches(firstItems);
+        }
       } catch (err: any) {
         setActionError('Failed to load branches');
       }
@@ -330,14 +350,24 @@ export const OccurrenceBookPage: React.FC = () => {
               }}
             />
             {selectedDate ? (
-              <Button variant="outline" size="sm" onClick={() => setSelectedDate('')}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSelectedDate('');
+                  setPage(1);
+                }}
+              >
                 All Dates
               </Button>
             ) : (
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setSelectedDate(new Date().toISOString().substring(0, 10))}
+                onClick={() => {
+                  setSelectedDate(new Date().toISOString().substring(0, 10));
+                  setPage(1);
+                }}
               >
                 Today
               </Button>
@@ -472,7 +502,10 @@ export const OccurrenceBookPage: React.FC = () => {
                 type="text"
                 placeholder="Search narrative description or ref #..."
                 value={searchKeyword}
-                onChange={(e) => setSearchKeyword(e.target.value)}
+                onChange={(e) => {
+                  setSearchKeyword(e.target.value);
+                  setPage(1);
+                }}
                 style={{
                   width: '100%',
                   padding: '8px 12px 8px 34px',
@@ -491,7 +524,10 @@ export const OccurrenceBookPage: React.FC = () => {
               <label style={{ fontSize: '13px', color: 'var(--color-text-muted)' }}>Type:</label>
               <select
                 value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value)}
+                onChange={(e) => {
+                  setTypeFilter(e.target.value);
+                  setPage(1);
+                }}
                 style={{
                   padding: '7px 12px',
                   backgroundColor: 'var(--color-input-bg)',

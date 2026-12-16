@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "RSG Guard Terminal",
+    "name": "RSG GAURD",
     "slug": "rsg-guard-terminal",
     "scheme": "rsgguard",
     "version": "1.0.3",
@@ -30,6 +30,7 @@
     "android": {
       "package": "com.rsg.guardterminal",
       "versionCode": 4,
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundColor": "#FFFFFF"
@@ -98,6 +99,7 @@
         }
       ],
       "expo-status-bar",
+      "expo-notifications",
       [
         "expo-splash-screen",
         {

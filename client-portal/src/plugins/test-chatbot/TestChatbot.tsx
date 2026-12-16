@@ -16,7 +16,7 @@ type Conversation = { id: string; title: string };
 type Capabilities = { items: Conversation[] };
 type Entry = { text: string; fromUser?: boolean; result?: Result };
 const endpoint = '/test-chatbot/client';
-const pagePaths = new Set(["/dashboard","/attendance","/patrols","/branches","/reports","/incidents","/requests"]);
+const pagePaths = new Set(["/dashboard","/attendance","/branches","/reports","/incidents","/requests"]);
 
 function BusinessChart({ data, title }: { data: ChartData; title: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -221,7 +221,7 @@ export function TestChatbot() {
           </div>
         </div>
         <div className="test-chatbot-suggestions">
-          {['Today’s attendance', 'Patrol scans this week', 'Show approved incidents'].map(command =>
+          {['Today’s attendance', 'Guards on duty now', 'Show approved incidents'].map(command =>
             <button type="button" key={command} disabled={busy} onClick={() => void send({ kind: 'message', text: command })}>
               {command}
             </button>)}

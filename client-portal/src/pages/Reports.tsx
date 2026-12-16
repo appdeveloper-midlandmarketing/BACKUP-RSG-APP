@@ -177,7 +177,7 @@ export const Reports: React.FC = () => {
             Select Billing & Reporting Period
           </h3>
           <p style={{ margin: '0 0 1.25rem 0', fontSize: '0.875rem', color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
-            Each report includes total guard hours delivered, patrol completion rates, on-site attendance breakdowns, and verified security logs for all assigned premises.
+            Each report includes total guard hours delivered, on-site attendance breakdowns, and verified security logs for all assigned premises.
           </p>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/errorHandler';
+import { notifyPushEvent } from '../index';
 import type {
   LeaveType,
   LeaveBalance,
@@ -866,6 +867,19 @@ export class LeaveService {
       manager.id,
       approveAuditNote
     );
+
+    await notifyPushEvent({
+      userIds: [req.user_id],
+      category: 'leave',
+      title: 'Leave Request Approved',
+      body: `Your leave request (${startStr}) has been approved.`,
+      data: {
+        notificationId: `leave_${requestId}_approved`,
+        category: 'leave',
+        targetScreen: 'Leave',
+        entityId: requestId,
+      },
+    });
 
     return this.getLeaveRequestById(manager, requestId);
   }

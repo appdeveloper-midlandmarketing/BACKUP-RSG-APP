@@ -88,7 +88,7 @@ const RecentIncidentsCard: React.FC<RecentIncidentsCardProps> = React.memo(
     return (
       <section
         className="cp-card cp-bottom-card cp-enter"
-        style={{ '--stagger': 9 } as React.CSSProperties}
+        style={{ '--stagger': 8 } as React.CSSProperties}
         aria-label="Recent Approved Incidents"
       >
         <div className="cp-panel-header">

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/errorHandler';
+import { notifyPushEvent } from '../index';
 import {
   OccurrenceEntry,
   OccurrenceVersion,
@@ -518,6 +519,22 @@ export class OccurrenceBookService {
       deadlineAt,
       input.request_id || null
     );
+
+    await notifyPushEvent({
+      ...(input.incoming_guard_id
+        ? { userIds: [input.incoming_guard_id] }
+        : { branchId: branch.id }),
+      excludeUserId: user.id,
+      category: 'handover',
+      title: 'Shift Handover Available',
+      body: `${user.name || 'Shift staff'} submitted handover ${handoverNumber} at ${branch.name}. Tap to review and acknowledge.`,
+      data: {
+        notificationId: `handover_${handoverId}`,
+        category: 'handover',
+        targetScreen: 'OccurrenceBook',
+        entityId: handoverId,
+      },
+    });
 
     return this.getHandoverById(user, handoverId);
   }

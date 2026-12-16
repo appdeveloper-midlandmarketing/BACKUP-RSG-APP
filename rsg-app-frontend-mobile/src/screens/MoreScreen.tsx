@@ -9,12 +9,12 @@ import {
   TouchableOpacity,
   Alert,
   Modal,
-  ActivityIndicator,
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import { useAuth } from '../context/AuthContext';
 import { useOffline } from '../context/OfflineContext';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -35,11 +35,7 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     biometricStatus,
   } = useAuth();
 
-  const {
-    isSyncing,
-    queueItems,
-    syncNow,
-  } = useOffline();
+  const { queueItems } = useOffline();
 
   const [profileModalVisible, setProfileModalVisible] = useState<boolean>(false);
   const [serverBaseUrl, setServerBaseUrl] = useState<string | null>(() =>
@@ -433,37 +429,6 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           </View>
         </View>
 
-        {/* ─── 5. Offline Storage Sync (Server endpoint option removed) ─── */}
-        <View style={styles.sectionBlock}>
-          <Text style={styles.sectionHeaderLabel}>Offline Storage & Sync</Text>
-          <View style={styles.cardGroup}>
-            <View style={styles.listRow}>
-              <View style={styles.rowIconContainer}>
-                <MaterialCommunityIcons name="database-sync" size={20} color={theme.colors.ink} />
-              </View>
-              <View style={styles.rowTextCol}>
-                <Text style={styles.rowTitle}>SQLite Offline Storage</Text>
-                <Text style={styles.rowSubtitle}>
-                  {queueItems.length > 0
-                    ? `${queueItems.length} transactions recorded locally`
-                    : 'All scan records synchronized'}
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={syncNow}
-                disabled={isSyncing}
-                style={[styles.syncButton, isSyncing && styles.syncButtonDisabled]}
-              >
-                {isSyncing ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
-                ) : (
-                  <Text style={styles.syncButtonText}>Sync Now</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-
         {/* ─── 6. Sign Out Button ──────────────────────────────────── */}
         <TouchableOpacity
           activeOpacity={0.8}
@@ -475,7 +440,15 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         </TouchableOpacity>
 
         <Text style={styles.versionFooter}>
-          Region Security Guarding • Terminal v1.0.0 (Build 2026)
+          {`Region Security Guarding • Terminal v${
+            Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '1.0.0'
+          } (Build ${
+            (Platform.OS === 'ios'
+              ? Constants.expoConfig?.ios?.buildNumber
+              : Constants.expoConfig?.android?.versionCode) ??
+            Constants.nativeBuildVersion ??
+            '1'
+          })`}
         </Text>
       </ScrollView>
 
@@ -1087,20 +1060,6 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 11,
     fontWeight: '800',
-  },
-  syncButton: {
-    backgroundColor: '#111111',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  syncButtonDisabled: {
-    opacity: 0.6,
-  },
-  syncButtonText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '700',
   },
 
   /* ─── Sign Out Button ─── */

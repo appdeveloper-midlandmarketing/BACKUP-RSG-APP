@@ -63,7 +63,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (storedToken && storedUser) {
         setToken(storedToken);
         setUser(storedUser);
-        offlineQueue.startPeriodicSync(30000);
+        offlineQueue.startPeriodicSync();
         // Refresh user profile in background so newly updated fields (e.g. break_minutes) are synced
         api
           .getCurrentUser()
@@ -134,7 +134,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const auth = await api.login(credentials);
     setToken(auth.accessToken);
     setUser(auth.user);
-    offlineQueue.startPeriodicSync(30000);
+    offlineQueue.startPeriodicSync();
 
     // Keep the biometric vault in sync for the same user, or clear it if another user signs in.
     const bioEnabled = await authStorage.isBiometricsEnabled();
@@ -202,7 +202,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setToken(accessToken);
     setUser(sessionUser);
-    offlineQueue.startPeriodicSync(30000);
+    offlineQueue.startPeriodicSync();
 
     // Refresh user profile in background
     api
@@ -228,7 +228,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
           setToken(authRes.accessToken);
           setUser(authRes.user);
-          offlineQueue.startPeriodicSync(30000);
+          offlineQueue.startPeriodicSync();
           return true;
         } catch (apiErr: any) {
           if (apiErr?.status === 401 || apiErr?.status === 403 || apiErr?.status === 400) {
@@ -246,7 +246,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await authStorage.setUser(enrolled.user);
         setToken(enrolled.token);
         setUser(enrolled.user);
-        offlineQueue.startPeriodicSync(30000);
+        offlineQueue.startPeriodicSync();
         return true;
       }
       return false;

@@ -11,7 +11,6 @@ import type {
   ClientApprovedIncidentItem,
   ClientBranchItem,
   ClientOpenExceptionItem,
-  ClientPatrolLogItem,
 } from '../types';
 import { Modal } from '../components/common/Modal';
 import { CLIENT_DASHBOARD_REFRESH_EVENT } from '../features/notifications/NotificationBell';
@@ -37,15 +36,9 @@ import {
   type TimeRangeFilter,
 } from './dashboard/dashboardTypes';
 import type { AttendanceDayBar } from './dashboard/AttendanceCard';
-import type {
-  MissedCheckpointItem,
-  PatrolBranchBreakdown,
-  PatrolCompletionStats,
-} from './dashboard/PatrolCompletionCard';
 import './dashboard/dashboard.css';
 
 const LazyAttendanceCard = lazy(() => import('./dashboard/AttendanceCard'));
-const LazyPatrolCompletionCard = lazy(() => import('./dashboard/PatrolCompletionCard'));
 const LazyRecentIncidentsCard = lazy(() => import('./dashboard/RecentIncidentsCard'));
 
 const TIME_RANGE_STORAGE_KEY = 'rsg_client_dashboard_time_range';
@@ -197,37 +190,7 @@ const DashboardInner: React.FC = () => {
     staleTime: 30_000,
   });
 
-  // ── 3. Patrol Logs Range Query (Current + Previous period, 60s) ──────────
-  const patrolRangeQuery = useQuery({
-    queryKey: [
-      'clientDashboardPatrolRange',
-      filters.timeRange,
-      rangeBounds.prevApiStartYmd,
-      rangeBounds.apiEndYmd,
-      filters.branchId || 'all',
-    ],
-    queryFn: async () => {
-      const [currentRes, prevRes] = await Promise.all([
-        clientApi.getPatrols({
-          start_date: rangeBounds.apiStartYmd,
-          end_date: rangeBounds.apiEndYmd,
-          branch_id: filters.branchId || undefined,
-        }),
-        clientApi.getPatrols({
-          start_date: rangeBounds.prevApiStartYmd,
-          end_date: rangeBounds.prevApiEndYmd,
-          branch_id: filters.branchId || undefined,
-        }),
-      ]);
-      return { currentRes, prevRes };
-    },
-    refetchInterval: isTabVisible ? 60_000 : false,
-    refetchIntervalInBackground: false,
-    placeholderData: keepPreviousData,
-    staleTime: 30_000,
-  });
-
-  // ── 4. Client Requests (45s polling, shared key with NotificationBell) ────
+  // ── 3. Client Requests (45s polling, shared key with NotificationBell) ────
   const requestsQuery = useQuery({
     queryKey: ['clientDashboardRequests'],
     queryFn: () => clientApi.getRequests(),
@@ -237,7 +200,7 @@ const DashboardInner: React.FC = () => {
     staleTime: 15_000,
   });
 
-  // ── 5. Approved Incidents (60s polling, lazy when bottom row enters view) ─
+  // ── 4. Approved Incidents (60s polling, lazy when bottom row enters view) ─
   const incidentsQuery = useQuery({
     queryKey: [
       'clientDashboardIncidents',
@@ -260,17 +223,16 @@ const DashboardInner: React.FC = () => {
   });
 
   useEffect(() => {
-    if (!attendanceRangeQuery.isFetching && !patrolRangeQuery.isFetching) {
+    if (!attendanceRangeQuery.isFetching) {
       setIsRangeTransitioning(false);
     }
-  }, [attendanceRangeQuery.isFetching, patrolRangeQuery.isFetching]);
+  }, [attendanceRangeQuery.isFetching]);
 
   // Track lastUpdatedAt ONLY when real data arrives
   const latestDataUpdatedAt = Math.max(
     dashboardQuery.dataUpdatedAt,
     branchesQuery.dataUpdatedAt,
     attendanceRangeQuery.dataUpdatedAt,
-    patrolRangeQuery.dataUpdatedAt,
     requestsQuery.dataUpdatedAt,
     incidentsQuery.dataUpdatedAt
   );
@@ -285,7 +247,6 @@ const DashboardInner: React.FC = () => {
     dashboardQuery.isFetching ||
     branchesQuery.isFetching ||
     attendanceRangeQuery.isFetching ||
-    patrolRangeQuery.isFetching ||
     requestsQuery.isFetching ||
     incidentsQuery.isFetching;
 
@@ -301,7 +262,6 @@ const DashboardInner: React.FC = () => {
         dashboardQuery.refetch(),
         branchesQuery.refetch(),
         attendanceRangeQuery.refetch(),
-        patrolRangeQuery.refetch(),
         requestsQuery.refetch(),
         incidentsQuery.refetch(),
         queryClient.invalidateQueries({ queryKey: ['clientWeather'] }),
@@ -334,7 +294,6 @@ const DashboardInner: React.FC = () => {
     dashboardQuery,
     branchesQuery,
     attendanceRangeQuery,
-    patrolRangeQuery,
     requestsQuery,
     incidentsQuery,
     queryClient,
@@ -358,7 +317,7 @@ const DashboardInner: React.FC = () => {
     [handleChangeFilters]
   );
 
-  // Strictly filter out SOS and welfare alerts from open exceptions
+  // Strictly filter out SOS, welfare, and patrol alerts from open exceptions
   const allSafeExceptions = useMemo<ClientOpenExceptionItem[]>(() => {
     const raw = dashboardQuery.data?.open_exceptions || [];
     return raw.filter(isSafeClientException);
@@ -661,114 +620,6 @@ const DashboardInner: React.FC = () => {
     rangeBounds,
   ]);
 
-  // ── Derived Patrol Completion Stats ───────────────────────────────────────
-  const patrolMetrics = useMemo<{
-    stats: PatrolCompletionStats;
-    deltaText: string;
-    sparkline: number[];
-  }>(() => {
-    const curItems: ClientPatrolLogItem[] = patrolRangeQuery.data?.currentRes?.items || [];
-    const prevItems: ClientPatrolLogItem[] = patrolRangeQuery.data?.prevRes?.items || [];
-
-    const inRangeCur = curItems.filter((p) => {
-      if (filters.branchId && p.branch_id !== filters.branchId) return false;
-      return isTimestampWithinMs(p.scan_time, rangeBounds.startMs, rangeBounds.endMs);
-    });
-
-    const inRangePrev = prevItems.filter((p) => {
-      if (filters.branchId && p.branch_id !== filters.branchId) return false;
-      return isTimestampWithinMs(p.scan_time, rangeBounds.prevStartMs, rangeBounds.prevEndMs);
-    });
-
-    const completed = inRangeCur.filter((p) => p.verification_status === 'verified').length;
-    const unverified = inRangeCur.filter((p) => p.verification_status !== 'verified');
-    const total = inRangeCur.length;
-    const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
-
-    const prevCompleted = inRangePrev.filter((p) => p.verification_status === 'verified').length;
-    const prevRate =
-      inRangePrev.length > 0 ? Math.round((prevCompleted / inRangePrev.length) * 100) : null;
-
-    const deltaText =
-      prevRate === null
-        ? total > 0
-          ? `${completed} of ${total} verified`
-          : 'No scans in previous period'
-        : `${rate - prevRate >= 0 ? '+' : ''}${rate - prevRate}% vs previous period`;
-
-    // Per-branch breakdown
-    const branchAgg = new Map<string, { name: string; ok: number; bad: number }>();
-    for (const p of inRangeCur) {
-      const cur = branchAgg.get(p.branch_id) || { name: p.branch_name, ok: 0, bad: 0 };
-      if (p.verification_status === 'verified') cur.ok += 1;
-      else cur.bad += 1;
-      branchAgg.set(p.branch_id, cur);
-    }
-
-    const byBranch: PatrolBranchBreakdown[] = Array.from(branchAgg.entries()).map(
-      ([branchId, v]) => {
-        const tot = v.ok + v.bad;
-        return {
-          branchId,
-          branchName: v.name,
-          completed: v.ok,
-          missed: v.bad,
-          rate: tot > 0 ? Math.round((v.ok / tot) * 100) : 0,
-        };
-      }
-    );
-
-    // Combine unverified patrol scans + live patrol exceptions for missed checkpoints list
-    const patrolExceptionItems: MissedCheckpointItem[] = filteredExceptions
-      .filter((ex) => (ex.type || '').toLowerCase().includes('patrol'))
-      .map((ex) => ({
-        id: `ex-${ex.id}`,
-        label: ex.message || 'Missed patrol checkpoint',
-        branchName: ex.branch_name || 'Assigned Site',
-        createdAt: ex.created_at,
-      }));
-
-    const unverifiedItems: MissedCheckpointItem[] = unverified.map((p) => ({
-      id: p.id,
-      label: `${p.checkpoint_name} (Unverified)`,
-      branchName: p.branch_name,
-      createdAt: p.scan_time,
-    }));
-
-    const latestMissed = [...patrolExceptionItems, ...unverifiedItems].sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
-
-    // Daily verified % sparkline
-    const byDate = new Map<string, { ok: number; total: number }>();
-    for (const p of inRangeCur) {
-      const ymd = formatLocalYmd(new Date(p.scan_time));
-      const cur = byDate.get(ymd) || { ok: 0, total: 0 };
-      cur.total += 1;
-      if (p.verification_status === 'verified') cur.ok += 1;
-      byDate.set(ymd, cur);
-    }
-    const sparkline = rangeBounds.localDates.map((d) => {
-      const entry = byDate.get(d);
-      if (!entry || entry.total === 0) return 0;
-      return Math.round((entry.ok / entry.total) * 100);
-    });
-
-    return {
-      stats: {
-        completed,
-        missed: unverified.length,
-        total,
-        rate,
-        hasData: total > 0,
-        byBranch,
-        latestMissed,
-      },
-      deltaText,
-      sparkline,
-    };
-  }, [patrolRangeQuery.data, filters.branchId, rangeBounds, filteredExceptions]);
-
   // ── Derived Client Requests & Approved Incidents (Range + Branch Filtered) ─
   const filteredRequests = useMemo(() => {
     const raw = Array.isArray(requestsQuery.data) ? requestsQuery.data : [];
@@ -844,7 +695,6 @@ const DashboardInner: React.FC = () => {
             onRetry={() => {
               dashboardQuery.refetch();
               attendanceRangeQuery.refetch();
-              patrolRangeQuery.refetch();
             }}
             rangeLabel={rangeBounds.label}
             branchId={filters.branchId}
@@ -853,9 +703,6 @@ const DashboardInner: React.FC = () => {
             hoursDelivered={hoursAndAttendance.approvedTotal}
             hoursDeltaText={hoursAndAttendance.hoursDeltaText}
             hoursSparkline={hoursAndAttendance.hoursSparkline}
-            patrolCompletionPct={patrolMetrics.stats.rate}
-            patrolDeltaText={patrolMetrics.deltaText}
-            patrolSparkline={patrolMetrics.sparkline}
             openExceptionsCount={filteredExceptions.length}
             hasCriticalException={hasCriticalException}
             onNavigate={navigate}
@@ -944,7 +791,7 @@ const DashboardInner: React.FC = () => {
           </WidgetErrorBoundary>
         </div>
 
-        {/* Row 4: Attendance | Patrol Completion | Recent Incidents (Lazy Loaded) */}
+        {/* Row 4: Attendance | Recent Incidents (Lazy Loaded) */}
         <div ref={bottomRowRef} className="cp-bottom-row">
           {bottomRowInView ? (
             <>
@@ -974,25 +821,6 @@ const DashboardInner: React.FC = () => {
 
               <WidgetErrorBoundary fallback={<BottomCardSkeleton />}>
                 <Suspense fallback={<BottomCardSkeleton />}>
-                  <LazyPatrolCompletionCard
-                    isLoading={
-                      isRangeTransitioning ||
-                      (patrolRangeQuery.isLoading && !patrolRangeQuery.data)
-                    }
-                    error={
-                      patrolRangeQuery.isError ? getErrMessage(patrolRangeQuery.error) : null
-                    }
-                    onRetry={() => patrolRangeQuery.refetch()}
-                    stats={patrolMetrics.stats}
-                    rangeLabel={rangeBounds.label}
-                    branchId={filters.branchId || undefined}
-                    onNavigate={navigate}
-                  />
-                </Suspense>
-              </WidgetErrorBoundary>
-
-              <WidgetErrorBoundary fallback={<BottomCardSkeleton />}>
-                <Suspense fallback={<BottomCardSkeleton />}>
                   <LazyRecentIncidentsCard
                     isLoading={
                       isRangeTransitioning ||
@@ -1012,7 +840,6 @@ const DashboardInner: React.FC = () => {
             </>
           ) : (
             <>
-              <BottomCardSkeleton />
               <BottomCardSkeleton />
               <BottomCardSkeleton />
             </>

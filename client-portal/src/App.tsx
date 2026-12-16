@@ -9,7 +9,6 @@ import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { Branches } from './pages/Branches';
 import { Attendance } from './pages/Attendance';
-import { Patrols } from './pages/Patrols';
 import { Incidents } from './pages/Incidents';
 import { Reports } from './pages/Reports';
 import { Requests } from './pages/Requests';
@@ -117,7 +116,8 @@ export const App: React.FC = () => {
               <Route path="dashboard" element={<Dashboard />} />
               <Route path="branches" element={<Branches />} />
               <Route path="attendance" element={<Attendance />} />
-              <Route path="patrols" element={<Patrols />} />
+              <Route path="patrols" element={<Navigate to="/dashboard" replace />} />
+              <Route path="patrols/*" element={<Navigate to="/dashboard" replace />} />
               <Route path="incidents" element={<Incidents />} />
               <Route path="reports" element={<Reports />} />
               <Route path="requests" element={<Requests />} />

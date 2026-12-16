@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
+import { notifyPushEvent } from '../../plugins';
 import {
   CreateShiftInput,
   UpdateShiftInput,
@@ -687,6 +688,19 @@ export class ShiftService {
             end_date: input.end_date || null,
             excluded_dates: empExcludedDates,
           },
+        },
+      });
+
+      await notifyPushEvent({
+        userIds: [employee.id],
+        category: 'shift',
+        title: `New Shift Assignment: ${shift.name}`,
+        body: `You have been assigned to '${shift.name}' (${shift.start_time} - ${shift.end_time}) ${dateRangeStr} at ${shift.branch.name}.`,
+        data: {
+          notificationId: `shift_${assignment.id}`,
+          category: 'shift',
+          targetScreen: 'Shifts',
+          entityId: assignment.id,
         },
       });
 

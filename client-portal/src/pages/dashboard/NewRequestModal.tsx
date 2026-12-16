@@ -221,7 +221,7 @@ export const NewRequestModal: React.FC<NewRequestModalProps> = ({
           label="Request Title"
           value={formTitle}
           onChange={(e) => setFormTitle(e.target.value)}
-          placeholder="e.g. Additional weekend patrol requested"
+          placeholder="e.g. Additional weekend guard coverage requested"
           required
         />
 

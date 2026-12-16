@@ -3,7 +3,6 @@ import {
   ClientDashboardData,
   ClientBranchItem,
   ClientAttendanceResponse,
-  ClientPatrolLogItem,
   ClientApprovedIncidentItem,
   ClientRequestItem,
   ClientAccessLogItem,
@@ -325,17 +324,6 @@ export const clientApi = {
     if (params?.branch_id) q.append('branch_id', params.branch_id);
     const qs = q.toString() ? `?${q.toString()}` : '';
     return apiFetch<ClientAttendanceResponse>(`/client/attendance${qs}`);
-  },
-
-  getPatrols: async (params?: { start_date?: string; end_date?: string; branch_id?: string }) => {
-    const q = new URLSearchParams();
-    if (params?.start_date) q.append('start_date', params.start_date);
-    if (params?.end_date) q.append('end_date', params.end_date);
-    if (params?.branch_id) q.append('branch_id', params.branch_id);
-    const qs = q.toString() ? `?${q.toString()}` : '';
-    return apiFetch<{ items: ClientPatrolLogItem[]; disclaimer: string; total: number }>(
-      `/client/patrol${qs}`
-    );
   },
 
   getIncidents: async (params?: {

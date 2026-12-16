@@ -146,20 +146,6 @@ export const PayrollNotificationOverlay: React.FC = () => {
         emitPayrollDataChanged();
         const latest = freshAlerts[0];
         showBanner(latest);
-
-        if (Platform.OS !== 'web') {
-          Notifications.scheduleNotificationAsync({
-            content: {
-              title: latest.title,
-              body: latest.body,
-              data: {
-                screen: 'PayQueryDetail',
-                ticketId: latest.ticketId,
-              },
-            },
-            trigger: null,
-          }).catch(() => {});
-        }
       }
     } catch {
       // Ignore background polling errors silently

@@ -2,6 +2,8 @@ import { offlineDb } from './database';
 import { apiFetch, ApiError } from './api';
 import { OfflineQueueItem } from '../types/offline';
 
+const DEFAULT_SYNC_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
+
 export type SyncListener = (pendingCount: number, isSyncing: boolean) => void;
 
 class OfflineQueueService {
@@ -29,7 +31,7 @@ class OfflineQueueService {
   /**
    * Start periodic background sync worker.
    */
-  startPeriodicSync(intervalMs: number = 30000): void {
+  startPeriodicSync(intervalMs: number = DEFAULT_SYNC_INTERVAL_MS): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(() => {
       this.syncPending();

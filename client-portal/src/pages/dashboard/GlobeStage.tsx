@@ -10,7 +10,6 @@ import {
   Globe2,
   List,
   MapPin,
-  QrCode,
   RefreshCw,
   RotateCcw,
   Users,
@@ -18,7 +17,7 @@ import {
 } from 'lucide-react';
 import type { ClientBranchItem, ClientOpenExceptionItem } from '../../types';
 import { usePageVisible } from './clockStore';
-import { formatMapCoverageCount, getInitials } from './dashboardTypes';
+import { formatMapCoverageCount, getInitials, isSafeClientException } from './dashboardTypes';
 import {
   computeGeoCenter,
   formatBranchStatusWords,
@@ -182,16 +181,18 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
       };
     }, []);
 
-    // Merge real + dev-simulated exceptions, sorted by severity then newest
+    // Merge real + dev-simulated exceptions, filtering out unsafe/patrol items, sorted by severity then newest
     const allOpenExceptions = useMemo(() => {
       const merged = import.meta.env.DEV ? [...simulatedExceptions, ...exceptions] : exceptions;
-      return merged.slice().sort((a, b) => {
-        const rankDiff = getSeverityRank(b) - getSeverityRank(a);
-        if (rankDiff !== 0) return rankDiff;
-        const tb = new Date(b.created_at).getTime() || 0;
-        const ta = new Date(a.created_at).getTime() || 0;
-        return tb - ta;
-      });
+      return merged
+        .filter(isSafeClientException)
+        .sort((a, b) => {
+          const rankDiff = getSeverityRank(b) - getSeverityRank(a);
+          if (rankDiff !== 0) return rankDiff;
+          const tb = new Date(b.created_at).getTime() || 0;
+          const ta = new Date(a.created_at).getTime() || 0;
+          return tb - ta;
+        });
     }, [exceptions, simulatedExceptions]);
 
     const exceptionsByBranch = useMemo(() => {
@@ -529,10 +530,10 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
         id: `sim-ex-${Date.now()}`,
         branch_id: targetBranch.id,
         branch_name: targetBranch.name,
-        type: 'missed_patrol',
+        type: 'late_arrival',
         severity: 'high',
         status: 'open',
-        message: 'Simulated missed checkpoint patrol (dev test)',
+        message: 'Simulated late guard check-in (dev test)',
         created_at: new Date().toISOString(),
       };
       setSimulatedExceptions((prev) => [simEx, ...prev]);
@@ -1264,18 +1265,6 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
                   >
                     <CalendarCheck size={12} />
                     <span>View attendance</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="cp-banner-open-btn is-accent"
-                    onClick={() =>
-                      onNavigate?.(
-                        `/patrols?branch_id=${encodeURIComponent(activeFloatPin.branch.id)}`
-                      )
-                    }
-                  >
-                    <QrCode size={12} />
-                    <span>View patrols</span>
                   </button>
                 </div>
               </div>

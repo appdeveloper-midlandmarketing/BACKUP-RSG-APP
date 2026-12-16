@@ -262,10 +262,8 @@ class NotificationMonitorService {
         newlyAdded
       );
 
-      for (const item of newlyAdded) {
-        await pushService.sendLocalPush(item, prefs);
-      }
-
+      // OS notifications for welfare, handover, shift, and leave events are delivered
+      // via remote push (FCM/Expo Push). Polling only updates in-app history & banner.
       if (newlyAdded.length > 0) {
         this.emit(updatedHistory, newlyAdded);
       }

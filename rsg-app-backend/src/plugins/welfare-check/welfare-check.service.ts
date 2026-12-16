@@ -3,6 +3,7 @@ import { Request } from 'express';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
+import { notifyPushEvent } from '../index';
 import { initWelfareCheckDb } from './welfare-check.db';
 import {
   ListChecksQuery,
@@ -710,6 +711,21 @@ export class WelfareCheckService {
               title: 'Welfare Safety Check',
               message: `Safety check required for '${session.shift_name}'. Please confirm 'I AM SAFE' within 10 minutes.`,
               type: 'welfare_check_due',
+            },
+          });
+
+          await notifyPushEvent({
+            userIds: [session.user_id],
+            category: 'welfare',
+            title: 'Welfare Safety Check Alert',
+            body: `Please confirm your safety for ${session.shift_name || 'your active shift'}${session.branch_name ? ` at ${session.branch_name}` : ''}.`,
+            channelId: 'rsg-welfare-urgent',
+            priority: 'high',
+            data: {
+              notificationId: `welfare_${newCheckId}`,
+              category: 'welfare',
+              targetScreen: 'Home',
+              entityId: newCheckId,
             },
           });
 

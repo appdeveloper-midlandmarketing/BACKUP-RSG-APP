@@ -1,6 +1,6 @@
 # Region Security Guarding - Client Portal Web Application
 
-A dedicated, secure client-facing portal built with **React 18**, **Vite**, and **TypeScript** for client organizations to monitor security operations, guard deployments, patrol compliance, and download executive reports.
+A dedicated, secure client-facing portal built with **React 18**, **Vite**, and **TypeScript** for client organizations to monitor security operations, guard deployments, and download executive reports.
 
 ## Port & Network Architecture
 - **Port:** `http://localhost:5174`
@@ -61,35 +61,31 @@ npm run preview
    - Secure Sign Out button.
 
 3. **Dashboard**
-   - KPI cards: Guards on duty now (with live indicator), Hours delivered today, Hours delivered this month, Patrol completion rate %, and Open exceptions.
+   - KPI cards: Guards on duty now (with live indicator), Hours delivered today, Hours delivered this month, and Open exceptions.
    - Monthly hours delivered visual chart.
    - Live roster table of guards currently on site (Guard Name, Branch, Shift, Clock-In Time).
 
 4. **Branches & Site Map**
    - Interactive OpenStreetMap (Leaflet) displaying all client branch coordinates and geofence boundary radii.
-   - Site cards showing operational status, address, active guards count, and patrol status.
+   - Site cards showing operational status, address, and active guards count.
 
 5. **Attendance Logs**
    - Delivered shift logs filtered by branch and date range.
    - Delivered hours summary calculation.
    - Attendance status pills (`present`, `completed`, `on duty`).
 
-6. **Patrol Scans**
-   - Checkpoint scan verification records.
-   - Prominent mandated security notice: *"A QR scan confirms the scan, not all conditions."*
-
-7. **Approved Incidents**
+6. **Approved Incidents**
    - High-visibility incident logs (critical, high, medium, low).
    - Filtered exclusively to manager-approved incidents.
    - Attached photo gallery preview modal.
    - Instant PDF Incident Report download.
 
-8. **Executive Reports**
+7. **Executive Reports**
    - Monthly consolidated report generator for the current or previous 12 months.
    - One-click downloads in PDF (`.pdf`) and Excel (`.xlsx`) formats.
    - Access and download audit log history table.
 
-9. **Client Directives & Requests**
+8. **Client Directives & Requests**
    - Direct communication channel to operations managers.
    - Submit Action Requests or Comments linked to branches or specific incidents.
    - Real-time status tracking (`Pending Review`, `In Progress`, `Resolved`).

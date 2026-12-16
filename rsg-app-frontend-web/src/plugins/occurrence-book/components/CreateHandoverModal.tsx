@@ -42,12 +42,13 @@ export const CreateHandoverModal: React.FC<CreateHandoverModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     if (initialBranchId) {
       setBranchId(initialBranchId);
-    } else if (branches.length > 0 && !branchId) {
-      setBranchId(branches[0].id);
+    } else if (branches.length > 0) {
+      setBranchId((prev) => prev || branches[0].id);
     }
-  }, [branches, initialBranchId, branchId]);
+  }, [isOpen, branches, initialBranchId]);
 
   useEffect(() => {
     if (checklistTemplates.length > 0) {

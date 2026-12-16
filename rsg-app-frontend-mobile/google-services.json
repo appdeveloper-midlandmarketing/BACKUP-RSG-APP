@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "157076777875",
+    "project_id": "rsg-app-bc7db",
+    "storage_bucket": "rsg-app-bc7db.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:157076777875:android:ba6be0d4fed9ab0aca9666",
+        "android_client_info": {
+          "package_name": "com.rsg.guardterminal"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBDfpePQd9yRCbBGUDKsG_PPEQxEf0CkcY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

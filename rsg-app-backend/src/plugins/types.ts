@@ -16,6 +16,18 @@ export interface AttendanceLifecycleEvent {
   systemGenerated?: boolean;
 }
 
+export interface PushNotificationEvent {
+  userIds?: string[];
+  branchId?: string;
+  excludeUserId?: string;
+  category: 'welfare' | 'handover' | 'shift' | 'leave' | 'payroll' | 'general';
+  title: string;
+  body: string;
+  data?: Record<string, unknown>;
+  channelId?: string;
+  priority?: 'default' | 'normal' | 'high';
+}
+
 export interface BackendPlugin {
   name: string;
   enabled: boolean;
@@ -24,4 +36,5 @@ export interface BackendPlugin {
   initJobs?: () => void | Promise<void>;
   onAttendanceChanged?: (event: AttendanceLifecycleEvent) => void | Promise<void>;
   onAttendanceCompleted?: (event: AttendanceLifecycleEvent) => void | Promise<void>;
+  onPushEvent?: (event: PushNotificationEvent) => void | Promise<void>;
 }
