@@ -175,7 +175,7 @@ export class WelfareCheckService {
         type: 'welfare_check',
         severity: 'high',
         status: 'open',
-        message: `No response to welfare check: Guard ${userName} on shift '${shiftName}' (${branchName}). Needs verification.`,
+        message: `Missed welfare check: ${userName} on '${shiftName}' (${branchName}). Requires follow-up.`,
       },
     });
 
@@ -709,7 +709,7 @@ export class WelfareCheckService {
             data: {
               user_id: session.user_id,
               title: 'Welfare Safety Check',
-              message: `Safety check required for '${session.shift_name}'. Please confirm 'I AM SAFE' within 10 minutes.`,
+              message: `Welfare check for '${session.shift_name}'. Confirm 'I AM SAFE' within 10 mins.`,
               type: 'welfare_check_due',
             },
           });
@@ -763,7 +763,7 @@ export class WelfareCheckService {
           data: {
             user_id: check.user_id,
             title: 'Welfare Check Reminder (5 Minutes Left)',
-            message: `URGENT: Please respond 'I AM SAFE' to your welfare check. An alert will be triggered in 5 minutes.`,
+            message: `URGENT: Confirm 'I AM SAFE' now. Alert escalates in 5 mins.`,
             type: 'welfare_check_reminder',
           },
         });

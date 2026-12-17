@@ -263,7 +263,7 @@ export const Branches: React.FC = () => {
             Branch Operations & Hubs
           </h1>
           <p style={{ color: 'var(--color-text-muted)', margin: 0, fontSize: '14px' }}>
-            Configure client sites, coordinates pin, and Haversine geofencing radiuses.
+            Configure client sites, map coordinates, and geofence radii.
           </p>
         </div>
 
@@ -491,7 +491,7 @@ export const Branches: React.FC = () => {
           </div>
 
           <Input
-            label="5. Geofence Radius (meters) *"
+            label="5. Geofence Radius (metres) *"
             type="number"
             min="10"
             max="10000"

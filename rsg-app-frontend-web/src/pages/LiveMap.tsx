@@ -115,7 +115,7 @@ export const LiveMap: React.FC = () => {
               Live Tactical Operations Map
             </h2>
             <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
-              Real-time geofence radiuses, patrol posts, and guard tracking.
+              Real-time geofence radii, patrol posts, and guard tracking.
             </div>
           </div>
 

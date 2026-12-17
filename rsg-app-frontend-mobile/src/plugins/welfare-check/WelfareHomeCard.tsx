@@ -350,7 +350,7 @@ export const WelfareHomeCard: React.FC<WelfareHomeCardProps> = ({
             </TouchableOpacity>
           </View>
           <Text style={styles.pendingText}>
-            Safety answer recorded at {pendingOffline.recorded_display_time}. Will automatically sync when internet connection is restored.
+            Response recorded at {pendingOffline.recorded_display_time}. Will sync when online.
           </Text>
         </View>
       ) : (

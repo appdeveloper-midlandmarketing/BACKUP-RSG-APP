@@ -183,7 +183,7 @@ export const ShiftHistory: React.FC = () => {
     },
     {
       key: 'performed_by',
-      header: 'Who Did It',
+      header: 'Performed By',
       render: (row) => (
         <span style={{ fontSize: '13px', color: 'var(--color-text)' }}>
           {row.performed_by}

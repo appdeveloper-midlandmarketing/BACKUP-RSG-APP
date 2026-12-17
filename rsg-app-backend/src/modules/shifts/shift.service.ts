@@ -630,7 +630,7 @@ export class ShiftService {
           }
           throw new AppError(
             'EMPLOYEE_ON_LEAVE',
-            `${employee.name} is on approved leave for the selected date(s)`,
+            `${employee.name} is on approved leave for the selected dates`,
             409
           );
         }
@@ -642,7 +642,7 @@ export class ShiftService {
     if (eligibleEmployees.length === 0) {
       throw new AppError(
         'NO_AVAILABLE_EMPLOYEES',
-        'All active branch guards are on approved leave for the selected date(s)',
+        'All active branch guards are on approved leave for the selected dates',
         409
       );
     }
@@ -728,7 +728,7 @@ export class ShiftService {
     }
 
     return {
-      message: `Shift '${shift.name}' assigned to ${createdAssignments.length} employee(s)`,
+      message: `Shift '${shift.name}' assigned to ${createdAssignments.length} ${createdAssignments.length === 1 ? 'employee' : 'employees'}`,
       assignments: createdAssignments,
     };
   }

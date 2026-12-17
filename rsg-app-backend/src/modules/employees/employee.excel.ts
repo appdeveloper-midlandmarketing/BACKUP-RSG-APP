@@ -32,7 +32,7 @@ const EXPORT_HEADERS = [
   'BRP Expiry Date',
   'Managerial Access',
   'Restrict Early Start',
-  'Auto Checkout',
+  'Auto Check-Out',
   'Created At (UTC)',
 ];
 
@@ -340,7 +340,7 @@ export async function exportEmployeesExcel(
     'BRP Expiry Date': emp.brp_expiry_date || '',
     'Managerial Access': emp.managerial_access ? 'Yes' : 'No',
     'Restrict Early Start': emp.restrict_early_start ? 'Yes' : 'No',
-    'Auto Checkout': emp.auto_checkout ? 'Yes' : 'No',
+    'Auto Check-Out': emp.auto_checkout ? 'Yes' : 'No',
     'Created At (UTC)':
       emp.created_at instanceof Date
         ? emp.created_at.toISOString()
@@ -369,7 +369,7 @@ export async function exportEmployeesExcel(
     { wch: 16 }, // BRP Expiry Date
     { wch: 18 }, // Managerial Access
     { wch: 20 }, // Restrict Early Start
-    { wch: 14 }, // Auto Checkout
+    { wch: 14 }, // Auto Check-Out
     { wch: 24 }, // Created At
   ];
 
@@ -811,7 +811,7 @@ export async function importEmployeesFromExcel(
     const autoCheckoutParsed = parseExcelBoolean(
       pickCell(row, ['auto_checkout']),
       true,
-      'Auto checkout'
+      'Auto check-out'
     );
     if (autoCheckoutParsed.error) rowErrors.push(autoCheckoutParsed.error);
 

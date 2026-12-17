@@ -889,8 +889,8 @@ export const Attendance: React.FC = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <p style={{ color: 'var(--color-text-muted)', margin: 0, fontSize: '14px' }}>
             {deleteConfirmIds && deleteConfirmIds.length > 1
-              ? `Are you sure you want to delete all ${deleteConfirmIds.length} attendance records for this day? This action will be permanently recorded in the system audit logs.`
-              : 'Are you sure you want to delete this attendance record? This action will be permanently recorded in the system audit logs.'}
+              ? `Delete all ${deleteConfirmIds.length} attendance records for this day? This will be logged in the audit trail.`
+              : 'Delete this attendance record? This will be logged in the audit trail.'}
           </p>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
             <Button variant="secondary" onClick={() => setDeleteConfirmIds(null)}>

@@ -9,6 +9,7 @@ import {
   getShiftScheduledMinutes,
   getWallClockInfo,
   getAttendanceDateKey,
+  getShiftOccurrenceDateStr,
   syncDailyBreakForUserDate,
 } from './attendance.service';
 
@@ -103,7 +104,7 @@ export const runAutoAbsentJob = async (): Promise<{ markedAbsent: number; alerts
             type: 'missed_patrol',
             severity: 'medium',
             status: 'open',
-            message: `Employee '${assignment.user.name}' missed check-in for shift '${assignment.shift.name}' (${assignment.shift.start_time} - ${assignment.shift.end_time}) at branch '${assignment.shift.branch.name}'. Marked absent.`,
+            message: `Missed check-in: ${assignment.user.name} for '${assignment.shift.name}' (${assignment.shift.start_time}–${assignment.shift.end_time}) at ${assignment.shift.branch.name}. Marked absent.`,
           },
         });
         alertsCreated++;
@@ -115,8 +116,8 @@ export const runAutoAbsentJob = async (): Promise<{ markedAbsent: number; alerts
 };
 
 /**
- * Scan for active shifts where user has auto_checkout enabled, overtime is NOT enabled on the shift,
- * and the scheduled shift end time has passed.
+ * Scan for active shifts where user has auto_checkout enabled and the effective shift end
+ * (scheduled end_time, extended by overtime_limit_hours when overtime_enabled is true) has passed.
  */
 export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> => {
   const now = new Date();
@@ -140,134 +141,132 @@ export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> 
   for (const record of activeRecords) {
     if (!record.shift || !record.check_in_at) continue;
 
-    // Keep the guard clocked in if the shift allows overtime duties
-    if (record.shift.overtime_enabled) {
-      continue;
-    }
+    try {
+      const [endH, endM] = record.shift.end_time.split(':').map(Number);
+      if (Number.isNaN(endH) || Number.isNaN(endM)) continue;
 
-    const [endH, endM] = record.shift.end_time.split(':').map(Number);
-    const shiftEndMinutes = endH * 60 + endM;
-    const isOvernight = record.shift.end_time < record.shift.start_time;
+      const shiftEndMinutes = endH * 60 + endM;
+      const isOvernight = record.shift.end_time < record.shift.start_time;
 
-    const tz = record.shift.branch?.timezone;
-    const nowWall = getWallClockInfo(now, undefined, tz);
-    const checkInWall = getWallClockInfo(record.check_in_at, undefined, tz);
+      const tz = record.shift.branch?.timezone;
+      const nowWall = getWallClockInfo(now, undefined, tz);
+      const shiftDateStr = getShiftOccurrenceDateStr(record.check_in_at, record.shift);
 
-    let shouldCheckout = false;
-    if (!isOvernight) {
-      if (checkInWall.dateStr < nowWall.dateStr) {
-        shouldCheckout = true;
-      } else if (
-        checkInWall.dateStr === nowWall.dateStr &&
-        nowWall.minutesFromMidnight >= shiftEndMinutes
-      ) {
-        shouldCheckout = true;
-      }
-    } else if (checkInWall.dateStr < nowWall.dateStr) {
-      const checkInDayMs = Date.parse(`${checkInWall.dateStr}T00:00:00Z`);
+      const scheduledEndFromShiftDay = isOvernight ? 1440 + shiftEndMinutes : shiftEndMinutes;
+      const overtimeExtensionMinutes = record.shift.overtime_enabled
+        ? Math.max(0, record.shift.overtime_limit_hours || 0) * 60
+        : 0;
+      const effectiveEndFromShiftDay = scheduledEndFromShiftDay + overtimeExtensionMinutes;
+
+      const shiftDayMs = Date.parse(`${shiftDateStr}T00:00:00Z`);
       const nowDayMs = Date.parse(`${nowWall.dateStr}T00:00:00Z`);
-      const daysDiff = Math.round((nowDayMs - checkInDayMs) / (24 * 60 * 60 * 1000));
-      if (daysDiff >= 2 || (daysDiff === 1 && nowWall.minutesFromMidnight >= shiftEndMinutes)) {
-        shouldCheckout = true;
-      }
-    }
+      const daysDiff = Math.round((nowDayMs - shiftDayMs) / (24 * 60 * 60 * 1000));
+      const nowFromShiftDay = daysDiff * 1440 + nowWall.minutesFromMidnight;
 
-    if (shouldCheckout) {
-      const checkOutTime = roundTimeToMinutes(now, env.ATTENDANCE_ROUNDING_MINUTES);
-      const grossMinutes = Math.max(
-        0,
-        Math.round((checkOutTime.getTime() - record.check_in_at.getTime()) / (1000 * 60))
-      );
+      const shouldCheckout = nowFromShiftDay >= effectiveEndFromShiftDay;
 
-      let appliedLunch = 0;
-      if (
-        record.shift.lunch_deduction_minutes > 0 &&
-        grossMinutes > record.shift.lunch_deduction_minutes
-      ) {
-        appliedLunch = record.shift.lunch_deduction_minutes;
-      }
-
-      let totalBreakSeconds = record.break_seconds || 0;
-      if (record.is_on_break) {
-        const openBreak = await prisma.attendanceBreak.findFirst({
-          where: { attendance_id: record.id, ended_at: null },
-          orderBy: { started_at: 'desc' },
-        });
-        const breakStart = openBreak?.started_at ?? record.break_started_at ?? now;
-        const elapsedSeconds = Math.max(0, Math.floor((now.getTime() - breakStart.getTime()) / 1000));
-        totalBreakSeconds += elapsedSeconds;
-        if (openBreak) {
-          await prisma.attendanceBreak.update({
-            where: { id: openBreak.id },
-            data: { ended_at: now, duration_seconds: elapsedSeconds },
-          });
-        }
-      }
-      const breakMinutes = Math.round(totalBreakSeconds / 60);
-      const netMinutes = Math.max(0, grossMinutes - appliedLunch - breakMinutes);
-      const hoursWorked = Number((netMinutes / 60).toFixed(2));
-
-      let overtimeHours = 0;
-      if (record.shift.overtime_enabled) {
-        const scheduledMinutes = getShiftScheduledMinutes(
-          record.shift.start_time,
-          record.shift.end_time
+      if (shouldCheckout) {
+        const checkOutTime = roundTimeToMinutes(now, env.ATTENDANCE_ROUNDING_MINUTES);
+        const grossMinutes = Math.max(
+          0,
+          Math.round((checkOutTime.getTime() - record.check_in_at.getTime()) / (1000 * 60))
         );
-        if (netMinutes > scheduledMinutes) {
-          const extra = netMinutes - scheduledMinutes;
-          const capped = Math.min(extra, record.shift.overtime_limit_hours * 60);
-          overtimeHours = Number((capped / 60).toFixed(2));
+
+        let appliedLunch = 0;
+        if (
+          record.shift.lunch_deduction_minutes > 0 &&
+          grossMinutes > record.shift.lunch_deduction_minutes
+        ) {
+          appliedLunch = record.shift.lunch_deduction_minutes;
         }
+
+        let totalBreakSeconds = record.break_seconds || 0;
+        if (record.is_on_break) {
+          const openBreak = await prisma.attendanceBreak.findFirst({
+            where: { attendance_id: record.id, ended_at: null },
+            orderBy: { started_at: 'desc' },
+          });
+          const breakStart = openBreak?.started_at ?? record.break_started_at ?? now;
+          const elapsedSeconds = Math.max(0, Math.floor((now.getTime() - breakStart.getTime()) / 1000));
+          totalBreakSeconds += elapsedSeconds;
+          if (openBreak) {
+            await prisma.attendanceBreak.update({
+              where: { id: openBreak.id },
+              data: { ended_at: now, duration_seconds: elapsedSeconds },
+            });
+          }
+        }
+        const breakMinutes = Math.round(totalBreakSeconds / 60);
+        const netMinutes = Math.max(0, grossMinutes - appliedLunch - breakMinutes);
+        const hoursWorked = Number((netMinutes / 60).toFixed(2));
+
+        let overtimeHours = 0;
+        if (record.shift.overtime_enabled) {
+          const scheduledMinutes = getShiftScheduledMinutes(
+            record.shift.start_time,
+            record.shift.end_time
+          );
+          if (netMinutes > scheduledMinutes) {
+            const extra = netMinutes - scheduledMinutes;
+            const capped = Math.min(extra, record.shift.overtime_limit_hours * 60);
+            overtimeHours = Number((capped / 60).toFixed(2));
+          }
+        }
+
+        await prisma.attendance.update({
+          where: { id: record.id },
+          data: {
+            check_out_at: checkOutTime,
+            status: 'present',
+            hours_worked: new Prisma.Decimal(hoursWorked),
+            overtime_hours: new Prisma.Decimal(overtimeHours),
+            lunch_deduction: appliedLunch,
+            break_seconds: totalBreakSeconds,
+            break_minutes: breakMinutes,
+            is_on_break: false,
+            break_started_at: null,
+            system_generated: true,
+            notes: record.shift.overtime_enabled
+              ? 'Auto check-out: Scheduled shift and overtime limit completed'
+              : 'Auto check-out: Scheduled shift duration completed',
+          },
+        });
+
+        await syncDailyBreakForUserDate(
+          prisma,
+          record.user_id,
+          getAttendanceDateKey(record)
+        );
+
+        await recordAuditLog({
+          userId: record.user_id,
+          action: 'ATTENDANCE_AUTO_CHECKOUT',
+          entity: 'attendance',
+          entityId: record.id,
+          details: {
+            system_generated: true,
+            hours_worked: hoursWorked,
+            overtime_hours: overtimeHours,
+            lunch_deduction: appliedLunch,
+          },
+        });
+
+        await notifyAttendanceCompleted({
+          attendanceId: record.id,
+          userId: record.user_id,
+          branchId: record.shift?.branch_id ?? null,
+          shiftId: record.shift_id,
+          checkInAt: record.check_in_at,
+          checkOutAt: checkOutTime,
+          action: 'auto_checkout',
+          systemGenerated: true,
+        });
+
+        autoCheckedOut++;
       }
-
-      await prisma.attendance.update({
-        where: { id: record.id },
-        data: {
-          check_out_at: checkOutTime,
-          status: 'present',
-          hours_worked: new Prisma.Decimal(hoursWorked),
-          overtime_hours: new Prisma.Decimal(overtimeHours),
-          lunch_deduction: appliedLunch,
-          break_seconds: totalBreakSeconds,
-          break_minutes: breakMinutes,
-          is_on_break: false,
-          break_started_at: null,
-          system_generated: true,
-          notes: 'Auto check-out: Scheduled shift duration completed',
-        },
-      });
-
-      await syncDailyBreakForUserDate(
-        prisma,
-        record.user_id,
-        getAttendanceDateKey(record)
-      );
-
-      await recordAuditLog({
-        userId: record.user_id,
-        action: 'ATTENDANCE_AUTO_CHECKOUT',
-        entity: 'attendance',
-        entityId: record.id,
-        details: {
-          system_generated: true,
-          hours_worked: hoursWorked,
-          overtime_hours: overtimeHours,
-          lunch_deduction: appliedLunch,
-        },
-      });
-
-      await notifyAttendanceCompleted({
-        attendanceId: record.id,
-        userId: record.user_id,
-        branchId: record.shift?.branch_id ?? null,
-        shiftId: record.shift_id,
-        checkInAt: record.check_in_at,
-        checkOutAt: checkOutTime,
-        action: 'auto_checkout',
-        systemGenerated: true,
-      });
-
-      autoCheckedOut++;
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error(`[AttendanceCron] Auto check-out failed for attendance ${record.id}:`, err);
     }
   }
 
@@ -275,16 +274,22 @@ export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> 
 };
 
 /**
- * Initialize cron jobs (runs every 5 minutes in production / development).
+ * Initialize cron jobs (runs every minute so auto check-out triggers promptly after shift/overtime end).
  */
 export const initAttendanceCronJobs = (): ScheduledTask => {
-  return cron.schedule('*/5 * * * *', async () => {
+  return cron.schedule('* * * * *', async () => {
     try {
       await runAutoAbsentJob();
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error('[AttendanceCron] Error running auto-absent job:', err);
+    }
+
+    try {
       await runAutoCheckoutJob();
     } catch (err) {
       // eslint-disable-next-line no-console
-      console.error('[AttendanceCron] Error running scheduled attendance jobs:', err);
+      console.error('[AttendanceCron] Error running auto-checkout job:', err);
     }
   });
 };

@@ -116,7 +116,7 @@ export const Branches: React.FC = () => {
           <EmptyState
             icon={<Building2 size={40} />}
             title="No branches assigned"
-            description="Your organization does not currently have any active branches linked to this portal."
+            description="No active branches are linked to your organisation."
           />
         </Card>
       ) : (
@@ -293,7 +293,7 @@ export const Branches: React.FC = () => {
                           {b.address || 'Client Site'}
                           <br />
                           <span style={{ color: '#10b981', fontWeight: 600 }}>
-                            {guards.length} guards on duty
+                            {guards.length} {guards.length === 1 ? 'guard' : 'guards'} on duty
                           </span>
                         </div>
                       </Popup>

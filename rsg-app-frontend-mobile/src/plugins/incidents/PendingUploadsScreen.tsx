@@ -62,7 +62,7 @@ export const PendingUploadsScreen: React.FC<PendingUploadsScreenProps> = ({ navi
   const handleDeleteSingle = (item: MobileIncident) => {
     Alert.alert(
       'Delete Pending Report?',
-      `Are you sure you want to discard "${item.title}" and its ${item.attachments?.length || 0} attached file(s)? This action cannot be undone.`,
+      `Discard "${item.title}" and its ${item.attachments?.length || 0} attached ${(item.attachments?.length || 0) === 1 ? 'file' : 'files'}? This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {

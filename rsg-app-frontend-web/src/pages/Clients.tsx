@@ -823,7 +823,7 @@ export const Clients: React.FC = () => {
                 required
               />
               <Input
-                label="State / Region *"
+                label="County / Region *"
                 placeholder="e.g. Greater London"
                 value={billingState}
                 onChange={(e) => setBillingState(e.target.value)}
@@ -840,7 +840,7 @@ export const Clients: React.FC = () => {
                 required
               />
               <Input
-                label="Zip / Postal Code *"
+                label="Postcode *"
                 placeholder="e.g. E14 5HP"
                 value={billingZip}
                 onChange={(e) => setBillingZip(e.target.value)}

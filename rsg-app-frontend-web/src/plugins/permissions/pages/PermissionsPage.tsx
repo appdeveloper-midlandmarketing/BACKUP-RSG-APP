@@ -17,7 +17,7 @@ const STATUS_BADGE: Record<
   { label: string; color: string; bg: string }
 > = {
   needs_admin: {
-    label: 'Needs Admin Assign',
+    label: 'Needs Admin Assignment',
     color: 'var(--color-danger)',
     bg: 'var(--color-danger-bg)',
   },
@@ -221,7 +221,7 @@ export const PermissionsPage: React.FC = () => {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-danger)' }}>
             <AlertTriangle size={18} />
-            <span style={{ fontSize: '13px', fontWeight: 600 }}>Needs Admin Assign</span>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>Needs Admin Assignment</span>
           </div>
           <div style={{ fontSize: '28px', fontWeight: 700, marginTop: '8px' }}>
             {counts.needs_admin}
@@ -267,7 +267,7 @@ export const PermissionsPage: React.FC = () => {
       <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
         {[
           { key: 'all', label: 'All' },
-          { key: 'needs_admin', label: 'Needs Admin Assign' },
+          { key: 'needs_admin', label: 'Needs Admin Assignment' },
           { key: 'pending_guard', label: 'Pending Guard' },
           { key: 'assigned', label: 'Assigned' },
           { key: 'resolved', label: 'Resolved' },

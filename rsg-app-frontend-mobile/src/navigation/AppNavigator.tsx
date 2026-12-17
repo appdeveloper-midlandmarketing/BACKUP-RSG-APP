@@ -475,7 +475,7 @@ const MainTabs: React.FC = () => {
       <Tab.Screen
         name="Rota"
         component={RotaScreen}
-        options={{ tabBarLabel: 'Shift', tabBarAccessibilityLabel: 'Shift Schedule' }}
+        options={{ tabBarLabel: 'Shift', tabBarAccessibilityLabel: 'Shift Rota' }}
       />
 
       <Tab.Screen

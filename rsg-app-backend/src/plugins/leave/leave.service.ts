@@ -338,7 +338,7 @@ export class LeaveService {
       if (input.start_date < minPastStr) {
         throw new AppError(
           'MEDICAL_PAST_LIMIT_EXCEEDED',
-          `Medical leave can be backdated up to 3 days back (earliest allowed start date is ${minPastStr})`,
+          `Medical leave can be backdated up to 3 days (earliest start date: ${minPastStr}).`,
           400
         );
       }
@@ -346,7 +346,7 @@ export class LeaveService {
       if (input.start_date < todayStr) {
         throw new AppError(
           'PAST_DATE_NOT_ALLOWED',
-          `Leave cannot start in the past (requested start date ${input.start_date} is before today ${todayStr})`,
+          `Leave cannot start in the past (${input.start_date} is before ${todayStr}).`,
           400
         );
       }
@@ -364,7 +364,7 @@ export class LeaveService {
       if (daysNotice < minNoticeDays) {
         throw new AppError(
           'MINIMUM_NOTICE_NOT_MET',
-          `${leaveType.name} requires at least ${minNoticeDays} days advance notice (requested with ${daysNotice} days notice)`,
+          `${leaveType.name} requires ${minNoticeDays} days' notice (${daysNotice} days given).`,
           400
         );
       }
@@ -388,7 +388,7 @@ export class LeaveService {
       const eStr = typeof first.end_date === 'string' ? first.end_date : first.end_date.toISOString().slice(0, 10);
       throw new AppError(
         'LEAVE_OVERLAP',
-        `Requested dates overlap with your existing ${first.status} leave request ${first.request_number} (${sStr} to ${eStr})`,
+        `Dates overlap existing ${first.status} request ${first.request_number} (${sStr}–${eStr}).`,
         400
       );
     }
@@ -429,7 +429,7 @@ export class LeaveService {
       if (remaining < daysCount) {
         throw new AppError(
           'INSUFFICIENT_LEAVE_BALANCE',
-          `Your remaining ${leaveType.name} balance is ${remaining} days, which is insufficient for requested ${daysCount} days`,
+          `Insufficient ${leaveType.name} balance (${remaining} days remaining, ${daysCount} requested).`,
           400
         );
       }
@@ -705,7 +705,7 @@ export class LeaveService {
             if (!repGuard) {
               throw new AppError(
                 'GUARD_NOT_AVAILABLE',
-                `Selected replacement guard is not available (already has a shift or is on leave) on ${clash.date}`,
+                `Replacement guard unavailable on ${clash.date} (already rostered or on leave).`,
                 409
               );
             }
@@ -993,7 +993,7 @@ export class LeaveService {
     if (req.status === 'approved' && !isManager && todayStr >= startDateStr) {
       throw new AppError(
         'CANNOT_CANCEL_STARTED_LEAVE',
-        `Approved leave cannot be cancelled by guard on or after its start date (${startDateStr}). Contact your manager.`,
+        `Approved leave cannot be cancelled on or after its start date (${startDateStr}). Please contact your manager.`,
         400
       );
     }

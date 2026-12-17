@@ -96,7 +96,7 @@ export const WelfareFullScreenModal: React.FC<WelfareFullScreenModalProps> = ({
             </Text>
             <Text style={styles.timerHint}>
               {isUrgent
-                ? 'High-priority alert triggers for manager triage in less than 5m'
+                ? 'High-priority alert escalates to a manager in under 5 mins'
                 : '10-minute automated verification window'}
             </Text>
           </View>
@@ -142,7 +142,7 @@ export const WelfareFullScreenModal: React.FC<WelfareFullScreenModalProps> = ({
                 )}
               </TouchableOpacity>
               <Text style={styles.gpsHint}>
-                Acquires GPS coordinates & device timestamp to record safety proof
+                Records GPS location and timestamp to confirm safety
               </Text>
             </View>
           )}

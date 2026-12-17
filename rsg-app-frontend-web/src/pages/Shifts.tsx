@@ -248,8 +248,9 @@ export const Shifts: React.FC = () => {
       api.assignShift(shiftId, data),
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['shifts'] });
+      const assignedCount = res.assignments?.length || 1;
       setAssignSuccess(
-        `Shift successfully assigned to ${res.assignments?.length || 1} guard(s). Notification created.`
+        `Shift assigned to ${assignedCount} ${assignedCount === 1 ? 'guard' : 'guards'}.`
       );
       setAssignError(null);
       setTimeout(() => {
@@ -2034,8 +2035,8 @@ export const Shifts: React.FC = () => {
               >
                 <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
                 <div>
-                  <strong>Warning:</strong> The following guard(s) are currently assigned to this shift:{' '}
-                  <strong>{assignedToDeletedShift.join(', ')}</strong>. Deleting this shift will remove it from the rota and their mobile app schedule.
+                  <strong>Warning:</strong> The following {assignedToDeletedShift.length === 1 ? 'guard is' : 'guards are'} currently assigned to this shift:{' '}
+                  <strong>{assignedToDeletedShift.join(', ')}</strong>. Deleting this shift will remove it from the rota and their mobile app.
                 </div>
               </div>
             )}

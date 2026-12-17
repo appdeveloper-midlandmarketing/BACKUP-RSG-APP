@@ -248,7 +248,7 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         <View style={styles.cachedNotice}>
           <MaterialCommunityIcons name="cloud-off-outline" size={16} color={theme.colors.warning} />
           <Text style={styles.cachedNoticeText}>
-            Showing cached schedule from local storage (Offline Mode).
+            Showing cached rota (Offline Mode).
           </Text>
         </View>
       )}
@@ -384,7 +384,7 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                   />
                   <Text style={styles.paneEmptyTitle}>No duty for today</Text>
                   <Text style={styles.paneEmptySubtitle}>
-                    You have no active shift scheduled for today.
+                    No shift on your rota for today.
                   </Text>
                 </Card>
               )
@@ -419,7 +419,7 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                   />
                   <Text style={styles.paneEmptyTitle}>No upcoming shifts</Text>
                   <Text style={styles.paneEmptySubtitle}>
-                    Upcoming scheduled shifts will appear here.
+                    Upcoming rota shifts will appear here.
                   </Text>
                 </Card>
               )
@@ -451,7 +451,7 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                 <MaterialCommunityIcons name="calendar-blank-outline" size={56} color={theme.colors.textDim} />
                 <Text style={styles.emptyTitle}>No shift assigned</Text>
                 <Text style={styles.emptySubtitle}>
-                  You currently have no shifts assigned for the selected filter.
+                  No shifts match the selected filter.
                 </Text>
                 <Button
                   title="Refresh"

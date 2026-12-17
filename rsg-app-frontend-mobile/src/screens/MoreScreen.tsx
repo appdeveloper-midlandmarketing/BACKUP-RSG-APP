@@ -101,8 +101,8 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     } else {
       await toggleBiometrics(false);
       Alert.alert(
-        'Biometric Login Deactivated',
-        'Biometric Login has been turned off. You will sign in with your email and password.'
+        'Biometric Login Disabled',
+        'Biometric Login disabled. Sign in with your email and password.'
       );
     }
   };
@@ -184,7 +184,7 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
       {/* ─── Top Bar: < Setting ────────────────────────────────────── */}
-      <View style={styles.topBar}>
+      <View style={[styles.topBar, { paddingHorizontal: horizontalPadding }]}>
         <TouchableOpacity
           onPress={() => navigation.goBack()}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
@@ -204,13 +204,12 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         </TouchableOpacity>
       </View>
 
-      <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
+      <View
+        style={[
+          styles.mainContent,
           { paddingHorizontal: horizontalPadding },
           isUnfolded && { maxWidth: maxContentWidth, width: '100%', alignSelf: 'center' },
         ]}
-        showsVerticalScrollIndicator={false}
       >
         {/* ─── 1. First Card with Photo: Employee ID & Position ────── */}
         <TouchableOpacity
@@ -219,7 +218,7 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           style={styles.profileCard}
         >
           <View style={styles.avatarWrap}>
-            {renderAvatar(62, false)}
+            {renderAvatar(56, false)}
           </View>
 
           <View style={styles.profileInfoCol}>
@@ -265,7 +264,7 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                 Official SIA Guard Credential
               </Text>
               <Text style={styles.actionBannerSubtitle} numberOfLines={1}>
-                Verified Operational License
+                Verified Operational Licence
               </Text>
             </View>
           </View>
@@ -425,32 +424,33 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                 </React.Fragment>
               ))}
 
-            <View style={styles.rowDivider} />
-          </View>
+              </View>
         </View>
 
-        {/* ─── 6. Sign Out Button ──────────────────────────────────── */}
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={handleLogout}
-          style={styles.logoutButton}
-        >
-          <MaterialCommunityIcons name="logout" size={20} color={theme.colors.danger} />
-          <Text style={styles.logoutButtonText}>Sign Out</Text>
-        </TouchableOpacity>
+        {/* ─── 6. Sign Out Button & Version Footer ─────────────────── */}
+        <View style={styles.bottomFooter}>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={handleLogout}
+            style={styles.logoutButton}
+          >
+            <MaterialCommunityIcons name="logout" size={20} color={theme.colors.danger} />
+            <Text style={styles.logoutButtonText}>Sign Out</Text>
+          </TouchableOpacity>
 
-        <Text style={styles.versionFooter}>
-          {`Region Security Guarding • Terminal v${
-            Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '1.0.0'
-          } (Build ${
-            (Platform.OS === 'ios'
-              ? Constants.expoConfig?.ios?.buildNumber
-              : Constants.expoConfig?.android?.versionCode) ??
-            Constants.nativeBuildVersion ??
-            '1'
-          })`}
-        </Text>
-      </ScrollView>
+          <Text style={styles.versionFooter}>
+            {`Region Security Guarding • Terminal v${
+              Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '1.0.0'
+            } (Build ${
+              (Platform.OS === 'ios'
+                ? Constants.expoConfig?.ios?.buildNumber
+                : Constants.expoConfig?.android?.versionCode) ??
+              Constants.nativeBuildVersion ??
+              '1'
+            })`}
+          </Text>
+        </View>
+      </View>
 
       {/* ─── Profile Modal (Detailed View) ───────────────────────── */}
       <Modal
@@ -706,7 +706,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 8,
     backgroundColor: '#f6f7f9',
   },
   backButton: {
@@ -749,10 +749,12 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 2,
   },
-  scrollContent: {
+  mainContent: {
+    flex: 1,
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 40,
+    paddingTop: 4,
+    paddingBottom: 14,
   },
 
   /* ─── 1. First Card with Photo (Profile Card) ─── */
@@ -760,9 +762,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#ffffff',
-    borderRadius: 18,
-    padding: 14,
-    marginBottom: 12,
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 8,
     shadowColor: '#0f172a',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,
@@ -772,11 +774,11 @@ const styles = StyleSheet.create({
     borderColor: '#edf0f4',
   },
   avatarWrap: {
-    width: 62,
-    height: 62,
+    width: 56,
+    height: 56,
     borderRadius: 14,
     overflow: 'hidden',
-    marginRight: 14,
+    marginRight: 12,
     backgroundColor: '#e2e8f0',
   },
   initialsAvatar: {
@@ -855,8 +857,8 @@ const styles = StyleSheet.create({
   actionBannerCard: {
     backgroundColor: '#ffffff',
     borderRadius: 16,
-    padding: 14,
-    marginBottom: 12,
+    padding: 12,
+    marginBottom: 8,
     shadowColor: '#0f172a',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.03,
@@ -868,11 +870,11 @@ const styles = StyleSheet.create({
   actionBannerHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   actionBannerIconBox: {
-    width: 38,
-    height: 38,
+    width: 34,
+    height: 34,
     borderRadius: 10,
     backgroundColor: 'rgba(235, 5, 5, 0.08)',
     justifyContent: 'center',
@@ -897,7 +899,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#f8fafc',
     borderRadius: 12,
-    paddingVertical: 10,
+    paddingVertical: 8,
     paddingHorizontal: 8,
     borderWidth: 1,
     borderColor: '#edf2f7',
@@ -930,13 +932,13 @@ const styles = StyleSheet.create({
   gridRow: {
     flexDirection: 'row',
     gap: 10,
-    marginBottom: 16,
+    marginBottom: 10,
   },
   gridCard: {
     flex: 1,
     backgroundColor: '#ffffff',
     borderRadius: 16,
-    padding: 14,
+    padding: 12,
     shadowColor: '#0f172a',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.03,
@@ -949,7 +951,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 6,
   },
   pillBadge: {
     paddingHorizontal: 8,
@@ -989,13 +991,13 @@ const styles = StyleSheet.create({
 
   /* ─── Section Blocks & Card Groups ─── */
   sectionBlock: {
-    marginBottom: 16,
+    marginBottom: 8,
   },
   sectionHeaderLabel: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
     color: '#52525b',
-    marginBottom: 8,
+    marginBottom: 6,
     paddingLeft: 4,
   },
   cardGroup: {
@@ -1013,12 +1015,12 @@ const styles = StyleSheet.create({
   listRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
+    paddingVertical: 10,
     paddingHorizontal: 14,
   },
   rowIconContainer: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 10,
     backgroundColor: '#f4f4f5',
     justifyContent: 'center',
@@ -1032,16 +1034,16 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#111111',
-    marginBottom: 2,
+    marginBottom: 1,
   },
   rowSubtitle: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: '#71717a',
   },
   rowDivider: {
     height: 1,
     backgroundColor: '#f4f4f5',
-    marginLeft: 62,
+    marginLeft: 60,
   },
   badgeChevronRow: {
     flexDirection: 'row',
@@ -1062,7 +1064,10 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  /* ─── Sign Out Button ─── */
+  /* ─── Sign Out Button & Footer ─── */
+  bottomFooter: {
+    paddingTop: 2,
+  },
   logoutButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1072,9 +1077,8 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: 'rgba(235, 5, 5, 0.25)',
     borderRadius: 14,
-    paddingVertical: 14,
-    marginTop: 4,
-    marginBottom: 14,
+    paddingVertical: 12,
+    marginBottom: 8,
   },
   logoutButtonText: {
     fontSize: 15,
@@ -1085,7 +1089,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#a1a1aa',
     textAlign: 'center',
-    marginTop: 4,
+    paddingBottom: 2,
   },
 
   /* ─── Modal Styles ─── */

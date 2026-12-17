@@ -181,7 +181,7 @@ export const HandoverDetailModal: React.FC<HandoverDetailModalProps> = ({
             {/* Acknowledgment Section if Pending */}
             {isPending && (
               <View style={styles.ackSection}>
-                <Text style={styles.sectionTitle}>Incoming Officer Acknowledgment</Text>
+                <Text style={styles.sectionTitle}>Incoming Officer Acknowledgement</Text>
                 <TextInput
                   style={styles.ackInput}
                   placeholder="Optional confirmation note (e.g. Verified keys and radios in order)"

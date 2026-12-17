@@ -30,7 +30,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
           fontSize: '0.875rem',
         }}
       >
-        Initializing RSG Client Portal...
+        Initialising RSG Client Portal...
       </div>
     );
   }

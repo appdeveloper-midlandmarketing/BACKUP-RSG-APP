@@ -54,7 +54,7 @@ async function sendAutoCheckoutNotification(
     await Notifications.scheduleNotificationAsync({
       content: {
         title: 'Auto Checked Out',
-        body: `You left ${branchName || 'the site'} geofence (${Math.round(distanceMeters)}m away, limit ${radiusMeters}m) and were automatically checked out.`,
+        body: `Left ${branchName || 'site'} geofence (${Math.round(distanceMeters)} m away; limit ${radiusMeters} m). Checked out automatically.`,
         sound: true,
         data: { targetScreen: 'Home', reason: 'geofence_exit_auto_checkout' },
       },

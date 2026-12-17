@@ -459,7 +459,7 @@ export class SosService {
 
     // Map location link for response teams
     const mapUrl = `https://maps.google.com/?q=${input.lat},${input.lng}`;
-    const alertMessage = `🚨 CRITICAL SOS ALERT: Security Guard ${guardUser.name} triggered panic alert at ${branch.name}. Map Location: ${mapUrl} (Lat: ${Number(input.lat).toFixed(6)}, Lng: ${Number(input.lng).toFixed(6)})${input.note ? ` - Note: "${input.note}"` : ''}`;
+    const alertMessage = `🚨 CRITICAL SOS: ${guardUser.name} triggered a panic alert at ${branch.name}. Map: ${mapUrl} (${Number(input.lat).toFixed(6)}, ${Number(input.lng).toFixed(6)})${input.note ? ` — Note: "${input.note}"` : ''}`;
 
     // 1. Create Critical Alert in core alerts table
     await prisma.alert.create({

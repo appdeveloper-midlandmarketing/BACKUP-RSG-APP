@@ -537,11 +537,30 @@ describe('RSG Core Attendance Engine', () => {
       expect(checkoutReport).toHaveProperty('autoCheckedOut');
     });
 
-    it('should auto check out past-end non-overtime shifts and keep overtime-enabled shifts clocked in', async () => {
-      const otShift = await prisma.shift.create({
+    it('should auto check out past-end non-overtime shifts, extend overtime shifts within limit, and auto check out after overtime limit', async () => {
+      const now = new Date();
+      // Shift that ended 1 hour ago with 4h overtime limit -> still within overtime window
+      const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+      const twoHoursAgo = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+      const fmtHHMM = (d: Date) =>
+        `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+
+      const activeOtShift = await prisma.shift.create({
         data: {
           branch_id: testBranchId,
-          name: 'Overtime Eligible Shift',
+          name: 'Active Overtime Window Shift',
+          start_time: fmtHHMM(twoHoursAgo),
+          end_time: fmtHHMM(oneHourAgo),
+          check_type: CheckType.gps,
+          overtime_enabled: true,
+          overtime_limit_hours: 4,
+          is_active: true,
+        },
+      });
+      const expiredOtShift = await prisma.shift.create({
+        data: {
+          branch_id: testBranchId,
+          name: 'Expired Overtime Shift',
           start_time: '00:00',
           end_time: '00:01',
           check_type: CheckType.gps,
@@ -563,14 +582,26 @@ describe('RSG Core Attendance Engine', () => {
       });
 
       const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const otAtt = await prisma.attendance.create({
+      const activeOtAtt = await prisma.attendance.create({
         data: {
           user_id: standardGuardId,
-          shift_id: otShift.id,
-          check_in_at: yesterday,
+          shift_id: activeOtShift.id,
+          check_in_at: twoHoursAgo,
           method: 'gps',
           status: 'checked_in',
           request_id: 'req-auto-ot-stay-in-001',
+          device_time: twoHoursAgo,
+          server_time: twoHoursAgo,
+        },
+      });
+      const expiredOtAtt = await prisma.attendance.create({
+        data: {
+          user_id: standardGuardId,
+          shift_id: expiredOtShift.id,
+          check_in_at: yesterday,
+          method: 'gps',
+          status: 'checked_in',
+          request_id: 'req-auto-ot-expired-001',
           device_time: yesterday,
           server_time: yesterday,
         },
@@ -589,19 +620,27 @@ describe('RSG Core Attendance Engine', () => {
       });
 
       const report = await runAutoCheckoutJob();
-      expect(report.autoCheckedOut).toBeGreaterThanOrEqual(1);
+      expect(report.autoCheckedOut).toBeGreaterThanOrEqual(2);
 
-      const updatedOt = await prisma.attendance.findUnique({ where: { id: otAtt.id } });
+      const updatedActiveOt = await prisma.attendance.findUnique({ where: { id: activeOtAtt.id } });
+      const updatedExpiredOt = await prisma.attendance.findUnique({ where: { id: expiredOtAtt.id } });
       const updatedReg = await prisma.attendance.findUnique({ where: { id: regAtt.id } });
 
-      expect(updatedOt?.status).toBe('checked_in');
-      expect(updatedOt?.check_out_at).toBeNull();
+      expect(updatedActiveOt?.status).toBe('checked_in');
+      expect(updatedActiveOt?.check_out_at).toBeNull();
+      expect(updatedExpiredOt?.status).toBe('present');
+      expect(updatedExpiredOt?.check_out_at).not.toBeNull();
+      expect(updatedExpiredOt?.system_generated).toBe(true);
       expect(updatedReg?.status).toBe('present');
       expect(updatedReg?.check_out_at).not.toBeNull();
       expect(updatedReg?.system_generated).toBe(true);
 
-      await prisma.attendance.deleteMany({ where: { id: { in: [otAtt.id, regAtt.id] } } });
-      await prisma.shift.deleteMany({ where: { id: { in: [otShift.id, regularShift.id] } } });
+      await prisma.attendance.deleteMany({
+        where: { id: { in: [activeOtAtt.id, expiredOtAtt.id, regAtt.id] } },
+      });
+      await prisma.shift.deleteMany({
+        where: { id: { in: [activeOtShift.id, expiredOtShift.id, regularShift.id] } },
+      });
     });
   });
 

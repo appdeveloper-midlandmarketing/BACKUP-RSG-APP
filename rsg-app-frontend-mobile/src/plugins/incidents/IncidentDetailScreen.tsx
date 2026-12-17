@@ -199,7 +199,7 @@ export const IncidentDetailScreen: React.FC<IncidentDetailScreenProps> = ({ navi
         <Card style={styles.card}>
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionHeading}>Evidence Attached</Text>
-            <Text style={styles.evidenceCount}>{attachments.length} file(s)</Text>
+            <Text style={styles.evidenceCount}>{attachments.length} {attachments.length === 1 ? 'file' : 'files'}</Text>
           </View>
 
           {attachments.length === 0 ? (

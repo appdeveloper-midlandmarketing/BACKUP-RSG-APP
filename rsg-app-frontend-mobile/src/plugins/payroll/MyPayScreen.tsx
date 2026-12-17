@@ -518,8 +518,7 @@ export const MyPayScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
               {detail.has_pending_review && (
                 <Text style={styles.pendingHint}>
-                  One or more days are held back for review. Weekly total stays hidden until checks
-                  finish — never shown as £0.00.
+                  Some days are under review. Weekly total is hidden until checks finish.
                 </Text>
               )}
 

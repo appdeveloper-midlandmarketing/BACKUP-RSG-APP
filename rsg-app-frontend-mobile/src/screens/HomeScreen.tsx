@@ -172,20 +172,30 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
   const lastAutoRefreshMinuteRef = useRef<number>(-1);
   useEffect(() => {
-    if (!isClockedIn || !activeShift?.end_time || !user?.auto_checkout || activeShift.overtime_enabled) {
+    if (!isClockedIn || !activeShift?.end_time || !user?.auto_checkout) {
       return;
     }
     const [sh, sm] = (activeShift.start_time || '00:00').split(':').map(Number);
     const [eh, em] = activeShift.end_time.split(':').map(Number);
     if (Number.isNaN(eh) || Number.isNaN(em)) return;
-    const startMinutes = sh * 60 + sm;
+    const startMinutes = Number.isNaN(sh) || Number.isNaN(sm) ? 0 : sh * 60 + sm;
     const endMinutes = eh * 60 + em;
     const isOvernight = endMinutes < startMinutes;
-    const pastShiftEnd = isOvernight
-      ? nowMinutes >= endMinutes && nowMinutes < startMinutes
-      : nowMinutes >= endMinutes;
+    const scheduledEndFromStartDay = isOvernight ? 1440 + endMinutes : endMinutes;
+    const overtimeExtensionMinutes = activeShift.overtime_enabled
+      ? Math.max(0, activeShift.overtime_limit_hours || 0) * 60
+      : 0;
+    const effectiveEndMinutes = (scheduledEndFromStartDay + overtimeExtensionMinutes) % 1440;
+    const effectiveIsOvernight =
+      scheduledEndFromStartDay + overtimeExtensionMinutes >= 1440
+        ? effectiveEndMinutes < startMinutes
+        : isOvernight;
 
-    if (pastShiftEnd && lastAutoRefreshMinuteRef.current !== nowMinutes) {
+    const pastEffectiveEnd = effectiveIsOvernight
+      ? nowMinutes >= effectiveEndMinutes && nowMinutes < startMinutes
+      : nowMinutes >= effectiveEndMinutes;
+
+    if (pastEffectiveEnd && lastAutoRefreshMinuteRef.current !== nowMinutes) {
       lastAutoRefreshMinuteRef.current = nowMinutes;
       loadShiftData();
     }
@@ -885,7 +895,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         if (checkoutRecord?.status === 'absent') {
           Alert.alert(
             'Marked Absent',
-            `You have checked out 3 times during ${targetShift?.name || 'this shift'}. Your shift has been marked as absent and you cannot check in again for this shift.${breakSummary}`,
+            `Checked out 3 times during ${targetShift?.name || 'this shift'}. Shift marked absent; you cannot check in again.${breakSummary}`,
             [{ text: 'OK', onPress: triggerClockOutEvent }],
             { cancelable: true, onDismiss: triggerClockOutEvent }
           );
@@ -979,7 +989,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       setIsAttendancePending(true);
       Alert.alert(
         'Clock-In Saved Offline',
-        'No connection to RSG server. Your clock-in has been saved securely to the offline queue with UTC timestamp and will sync once connection resumes.'
+        'Offline. Check-in saved locally and will sync automatically when online.'
       );
     } else {
       setIsAttendancePending(false);
@@ -1151,7 +1161,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
               : 'earlier';
             Alert.alert(
               'Already Checked In',
-              `You are already checked in since ${timeStr}. Your duty timer is now running and you can clock out when your shift ends.`
+              `Already checked in since ${timeStr}. Check out when your shift ends.`
             );
             return;
           }
@@ -1159,7 +1169,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           setIsClockedIn(true);
           Alert.alert(
             'Already Checked In',
-            'You are already checked in on duty. You can now clock out when ready.'
+            'Already checked in. You can check out when ready.'
           );
           return;
         }
@@ -1671,7 +1681,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                     color={theme.colors.warning}
                   />
                   <Text style={styles.offlineBannerText}>
-                    {pendingCount} offline action(s) waiting to sync. Tap to inspect.
+                    {pendingCount} offline {pendingCount === 1 ? 'action' : 'actions'} pending sync. Tap to view.
                   </Text>
                   {isSyncing && <Badge label="Syncing" variant="warning" />}
                 </Pressable>
@@ -1905,16 +1915,16 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                 />
                 <Text style={styles.swipeHint}>
                   {!isViewingToday
-                    ? `Switch to today's date (${todayStr}) to punch in or out`
+                    ? `Switch to today's date (${todayStr}) to check in or out`
                     : isClockedIn
-                      ? 'Swipe right to conclude duty & calculate overtime / lunch deduction'
+                      ? 'Swipe right to end shift'
                       : !activeShift
-                        ? 'You have no shift scheduled today'
+                        ? 'No shift on your rota today'
                         : isBeforeShiftStart
                           ? `Early check-in is restricted. Check-in opens at ${activeShift.start_time}`
                           : isAfterShiftEnd
                             ? `Shift ended at ${activeShift.end_time}. Check-in is closed.`
-                            : 'Swipe right to punch in '}
+                            : 'Swipe right to check in'}
                 </Text>
               </View>
               {/* Animated Active Shift & GPS Geofence Status Card */}
@@ -1937,7 +1947,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                     <View style={{ flex: 1 }}>
                       <Text style={styles.shiftTitle}>No shift assigned</Text>
                       <Text style={styles.shiftSub}>
-                        You currently have no operational shifts assigned for duty.
+                        No shifts assigned today.
                       </Text>
                     </View>
                     <Button title="Refresh" variant="primary" size="sm" onPress={onRefresh} />

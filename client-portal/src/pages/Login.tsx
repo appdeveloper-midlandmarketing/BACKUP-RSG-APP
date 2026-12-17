@@ -63,7 +63,7 @@ export const Login: React.FC = () => {
       } else if (code === 'ACCOUNT_ARCHIVED') {
         setErrorMessage('Your account has been archived. Access is restricted.');
       } else if (code === 'PORTAL_ACCESS_DISABLED') {
-        setErrorMessage('Client portal access is currently disabled for your organization.');
+        setErrorMessage('Client portal access is currently disabled for your organisation.');
       } else if (code === 'INVALID_CREDENTIALS') {
         setErrorMessage('Invalid contact email or password. Please verify and try again.');
       } else {

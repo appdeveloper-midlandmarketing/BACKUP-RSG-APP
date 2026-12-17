@@ -1419,7 +1419,7 @@ export class ClientPortalService {
     if (inc.client_id !== clientId) {
       throw new AppError(
         'FORBIDDEN',
-        'Forbidden: This incident does not belong to your organization.',
+        'Access denied: this incident does not belong to your organisation.',
         403
       );
     }
@@ -1683,7 +1683,7 @@ export class ClientPortalService {
         input.incident_id
       );
       if (!incRows || incRows.length === 0 || incRows[0].client_id !== clientId) {
-        throw new AppError('FORBIDDEN', 'Access denied: incident does not belong to your organization', 403);
+        throw new AppError('FORBIDDEN', 'Access denied: this incident does not belong to your organisation.', 403);
       }
     }
 

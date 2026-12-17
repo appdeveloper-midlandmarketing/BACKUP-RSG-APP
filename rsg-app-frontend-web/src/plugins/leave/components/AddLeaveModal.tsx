@@ -386,7 +386,7 @@ export const AddLeaveModal: React.FC<AddLeaveModalProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fbbf24', fontWeight: 600, fontSize: '13px', marginBottom: '6px' }}>
                 <AlertTriangle size={16} />
-                <span>{clashingShifts.length} Clashing Shift(s) — Assign Replacement Guard</span>
+                <span>{clashingShifts.length} Clashing {clashingShifts.length === 1 ? 'Shift' : 'Shifts'} — Assign Replacement Guard</span>
               </div>
               <p style={{ fontSize: '12px', color: 'var(--color-text-muted)', margin: '0 0 8px' }}>
                 Only guards with no shifts on that date are shown. Unassigned shifts will raise an uncovered shift alert.

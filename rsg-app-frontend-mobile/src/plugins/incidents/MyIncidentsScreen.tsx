@@ -219,7 +219,7 @@ export const MyIncidentsScreen: React.FC<MyIncidentsScreenProps> = ({ navigation
             {item.attachments && item.attachments.length > 0 && (
               <View style={styles.metaItem}>
                 <MaterialCommunityIcons name="paperclip" size={14} color={theme.colors.textDim} />
-                <Text style={styles.metaText}>{item.attachments.length} file(s)</Text>
+                <Text style={styles.metaText}>{item.attachments.length} {item.attachments.length === 1 ? 'file' : 'files'}</Text>
               </View>
             )}
           </View>

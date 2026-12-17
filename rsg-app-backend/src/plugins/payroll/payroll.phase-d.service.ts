@@ -413,7 +413,7 @@ export class PayrollPhaseDService {
     if (blockingExRows.length > 0) {
       reasons.push({
         code: 'OPEN_BLOCKING_EXCEPTIONS',
-        message: `${blockingExRows.length} blocking exception(s) remain open`,
+        message: `${blockingExRows.length} blocking ${blockingExRows.length === 1 ? 'exception remains' : 'exceptions remain'} open`,
         details: {
           count: blockingExRows.length,
           exception_ids: blockingExRows.map((e) => e.id),
@@ -1620,7 +1620,7 @@ export class PayrollPhaseDService {
     if (ticket.status === 'RESOLVED') {
       throw new AppError(
         'TICKET_RESOLVED',
-        'This pay query is already resolved. Use /reopen within the reopen window if you need to reopen it.',
+        'This pay query is already resolved. Please reopen it within the allowed window if needed.',
         409
       );
     }
@@ -1711,7 +1711,7 @@ export class PayrollPhaseDService {
     if (elapsedMs > reopenDays * 86400000) {
       throw new AppError(
         'REOPEN_WINDOW_EXPIRED',
-        `This pay query was resolved more than ${reopenDays} day(s) ago and can no longer be reopened.`,
+        `This pay query was resolved over ${reopenDays} ${reopenDays === 1 ? 'day' : 'days'} ago and can no longer be reopened.`,
         409
       );
     }

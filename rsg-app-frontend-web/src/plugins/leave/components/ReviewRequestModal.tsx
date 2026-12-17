@@ -283,11 +283,11 @@ export const ReviewRequestModal: React.FC<ReviewRequestModalProps> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fbbf24', fontWeight: 600, marginBottom: '8px' }}>
               <AlertTriangle size={18} />
-              <span>{clashingCount} Clashing Shift Assignment(s) Detected</span>
+              <span>{clashingCount} Clashing Shift {clashingCount === 1 ? 'Assignment' : 'Assignments'} Detected</span>
             </div>
             <p style={{ fontSize: '12px', color: 'var(--color-text-muted)', margin: '0 0 10px' }}>
               {request.status === 'pending'
-                ? 'Approving this request removes these days from the guard\'s rota. Assign an available replacement guard (only guards with no shifts on that date are shown), or leave unassigned to raise an uncovered shift alert.'
+                ? 'Approving removes these days from the guard\'s rota. Assign an available replacement or leave unassigned.'
                 : 'Approving this request automatically removed these days from the guard\'s rota.'}
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>

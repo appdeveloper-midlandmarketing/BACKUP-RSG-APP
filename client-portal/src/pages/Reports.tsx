@@ -225,7 +225,7 @@ export const Reports: React.FC = () => {
           </div>
 
           <div style={{ fontSize: '0.75rem', color: 'var(--color-text-dim)' }}>
-            Note: All download events are audited and permanently logged in your company access log.
+            All downloads are recorded in your company access log.
           </div>
         </div>
       </Card>

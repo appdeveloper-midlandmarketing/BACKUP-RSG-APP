@@ -187,7 +187,7 @@ export const CorrectionModal: React.FC<CorrectionModalProps> = ({
 
         Alert.alert(
           'Offline Mode: Correction Queued',
-          'No network connection. Your correction has been saved as "Pending upload" and will sync automatically when network returns.',
+          'Offline. Correction saved as Pending upload and will sync when online.',
           [{ text: 'OK', onPress: () => { onSuccess(); onClose(); } }]
         );
       } else {

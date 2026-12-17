@@ -368,7 +368,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
 
       Alert.alert(
         'Incident Submitted',
-        `Incident ${result.incident_number || 'report'} has been submitted successfully to management for review.`,
+        `Incident ${result.incident_number || 'report'} submitted for review.`,
         [{ text: 'View Incidents', onPress: () => navigation.navigate('MyIncidents') }]
       );
     } catch (err: any) {
@@ -398,7 +398,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
 
       Alert.alert(
         'Saved Offline (Pending Upload)',
-        'No internet connection or server unreachable. Your incident report and all photos/videos have been safely saved on your device and will automatically upload once connection is restored.',
+        'Offline. Incident report and media saved locally and will upload when connection returns.',
         [{ text: 'OK', onPress: () => navigation.navigate('MyIncidents') }]
       );
     }
@@ -616,7 +616,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
               setDescription(t);
               if (errorMessage) setErrorMessage(null);
             }}
-            placeholder="Provide a detailed factual description of what occurred, individuals involved, and damage observed..."
+            placeholder="Describe what happened, who was involved, and any damage..."
             placeholderTextColor={theme.colors.textDim}
           />
         </View>

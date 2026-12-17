@@ -131,7 +131,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleSidebar }) => {
               {currentUser?.name || 'Client Portal'}
             </div>
             <div
-              title={`Welcome, ${currentUser?.contact_name || 'Authorized Client'}`}
+              title={`Welcome, ${currentUser?.contact_name || 'Authorised Client'}`}
               style={{
                 fontSize: '0.75rem',
                 color: 'var(--color-text-muted)',
@@ -141,7 +141,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleSidebar }) => {
                 textOverflow: 'ellipsis',
               }}
             >
-              Welcome, {currentUser?.contact_name || 'Authorized Client'}
+              Welcome, {currentUser?.contact_name || 'Authorised Client'}
             </div>
           </div>
         </div>

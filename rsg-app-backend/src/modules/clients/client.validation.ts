@@ -31,7 +31,7 @@ export const createClientSchema = z.object({
   billing_city: z.string().trim().min(2, 'Billing city must be at least 2 characters').max(100),
   billing_state: z.string().trim().min(2, 'Billing state must be at least 2 characters').max(100),
   billing_country: z.string().trim().min(2, 'Billing country must be at least 2 characters').max(100),
-  billing_zip: z.string().trim().min(2, 'Billing postal/zip code must be at least 2 characters').max(20),
+  billing_zip: z.string().trim().min(2, 'Billing postcode must be at least 2 characters').max(20),
   billing_phone: z.string().trim().min(5, 'Billing phone must be at least 5 characters').max(30),
   billing_email: z.string().trim().email('Invalid billing email address'),
 });
@@ -70,7 +70,7 @@ export const updateClientSchema = z.object({
   billing_city: z.string().trim().min(2, 'Billing city must be at least 2 characters').max(100).optional(),
   billing_state: z.string().trim().min(2, 'Billing state must be at least 2 characters').max(100).optional(),
   billing_country: z.string().trim().min(2, 'Billing country must be at least 2 characters').max(100).optional(),
-  billing_zip: z.string().trim().min(2, 'Billing postal/zip code must be at least 2 characters').max(20).optional(),
+  billing_zip: z.string().trim().min(2, 'Billing postcode must be at least 2 characters').max(20).optional(),
   billing_phone: z.string().trim().min(5, 'Billing phone must be at least 5 characters').max(30).optional(),
   billing_email: z.string().trim().email('Invalid billing email address').optional(),
 });

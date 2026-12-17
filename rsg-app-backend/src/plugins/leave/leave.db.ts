@@ -7,7 +7,7 @@ const DEFAULT_LEAVE_TYPES = [
   {
     key: 'annual',
     name: 'Annual Leave',
-    description: 'Paid holiday entitlement for scheduled time off and vacation',
+    description: 'Paid holiday entitlement for scheduled time off',
     needs_balance: true,
     attachment_allowed: false,
     min_notice_days: 14,

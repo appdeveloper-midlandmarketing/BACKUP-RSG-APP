@@ -368,7 +368,7 @@ export const Patrol: React.FC = () => {
             QR Patrol & Perimeter Checkpoints
           </h1>
           <p style={{ color: 'var(--color-text-muted)', margin: 0, fontSize: '14px' }}>
-            Cryptographically signed HMAC tokens, physical printable QR codes, and tamper/duplicate anomaly detection.
+            Manage signed QR checkpoints and monitor patrol scan logs.
           </p>
         </div>
 

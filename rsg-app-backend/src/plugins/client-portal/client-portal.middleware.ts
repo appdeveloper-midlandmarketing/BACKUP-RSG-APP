@@ -125,7 +125,7 @@ export async function assertClientBranchScope(clientId: string, branchId: string
   if (branch.client_id !== clientId) {
     throw new AppError(
       'FORBIDDEN',
-      'Forbidden: Access denied. This branch does not belong to your organization.',
+      'Access denied: this branch does not belong to your organisation.',
       403
     );
   }

@@ -227,7 +227,7 @@ export async function generateDailyOccurrenceReportPdf(payload: DailyReportPaylo
           doc.font('Helvetica').fillColor(darkText).text(`${ho.offgoing_guard_name || 'Guard'}    `, { continued: true });
           doc.font('Helvetica-Bold').fillColor(mutedText).text('Acknowledged By: ', { continued: true });
           doc.font('Helvetica').fillColor(darkText).text(
-            `${ho.acknowledged_by_name || (ho.status === 'acknowledged' ? 'Incoming Officer' : 'Pending Acknowledgment')}`
+            `${ho.acknowledged_by_name || (ho.status === 'acknowledged' ? 'Incoming Officer' : 'Pending Acknowledgement')}`
           );
           doc.y += 6;
 

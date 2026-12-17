@@ -31,7 +31,7 @@ export const IncidentStatusModal: React.FC<IncidentStatusModalProps> = ({
           title: `Review Incident ${incident.incident_number}`,
           icon: <CheckCircle2 size={22} color="var(--color-info)" />,
           description:
-            'Acknowledge that this incident has been reviewed by management. You can optionally add notes for further investigation.',
+            'Confirm this incident has been reviewed. Add optional investigation notes below.',
           label: 'Review Notes (Optional)',
           placeholder: 'Add managerial observations, initial findings, or requests for more information...',
           submitText: 'Mark as Reviewed',
@@ -43,7 +43,7 @@ export const IncidentStatusModal: React.FC<IncidentStatusModalProps> = ({
           title: `Approve Incident ${incident.incident_number}`,
           icon: <ShieldCheck size={22} color="var(--color-success)" />,
           description:
-            'Provide official managerial sign-off. Approved incidents can be exported to official PDF reports with your signature stamp.',
+            'Provide managerial sign-off. Approved incidents can be exported as signed PDF reports.',
           label: 'Approval Notes / Sign-Off Remarks',
           placeholder: 'Confirm actions taken comply with security protocols...',
           submitText: 'Approve & Sign Off',
@@ -55,7 +55,7 @@ export const IncidentStatusModal: React.FC<IncidentStatusModalProps> = ({
           title: `Close Incident ${incident.incident_number}`,
           icon: <Lock size={22} color="var(--color-primary)" />,
           description:
-            'Finalize and lock this incident. Closed incidents cannot be edited further. You must provide a comprehensive note explaining what action was taken.',
+            'Finalise and lock this incident. Closed incidents cannot be edited. Provide a summary of the action taken.',
           label: 'Closing Summary & Action Taken * (Required)',
           placeholder: 'e.g. Police report # filed, client notified, repair work ordered and site secured...',
           submitText: 'Close Incident',

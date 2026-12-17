@@ -4,13 +4,13 @@ import { prisma } from '../../config/prisma';
 let initialized = false;
 
 const DEFAULT_CATEGORIES = [
-  { name: 'Theft / Burglary', description: 'Unauthorized taking of property or break-in', default_severity: 'high' },
-  { name: 'Trespassing / Intrusion', description: 'Unauthorized access to restricted property or premises', default_severity: 'medium' },
+  { name: 'Theft / Burglary', description: 'Unauthorised taking of property or break-in', default_severity: 'high' },
+  { name: 'Trespassing / Intrusion', description: 'Unauthorised access to restricted property or premises', default_severity: 'medium' },
   { name: 'Property Damage / Vandalism', description: 'Intentional destruction or defacement of site assets', default_severity: 'medium' },
   { name: 'Fire / Safety Hazard', description: 'Fire alarm trigger, smoke, or dangerous safety hazard', default_severity: 'critical' },
   { name: 'Medical Emergency / First Aid', description: 'Physical injury, illness, or emergency medical response', default_severity: 'high' },
-  { name: 'Verbal / Physical Altercation', description: 'Dispute, assault, or abusive behavior on site', default_severity: 'high' },
-  { name: 'Suspicious Behavior / Vehicle', description: 'Unusual surveillance, loitering, or suspicious vehicle', default_severity: 'medium' },
+  { name: 'Verbal / Physical Altercation', description: 'Dispute, assault, or abusive behaviour on site', default_severity: 'high' },
+  { name: 'Suspicious Behaviour / Vehicle', description: 'Unusual surveillance, loitering, or suspicious vehicle', default_severity: 'medium' },
   { name: 'Health & Safety Violation', description: 'Breach of HSE regulations or dangerous conditions', default_severity: 'low' },
   { name: 'Equipment / Alarm Failure', description: 'CCTV, barrier, lock, or intruder alarm malfunction', default_severity: 'low' },
   { name: 'Other Security Incident', description: 'Miscellaneous security occurrences requiring escalation', default_severity: 'medium' },

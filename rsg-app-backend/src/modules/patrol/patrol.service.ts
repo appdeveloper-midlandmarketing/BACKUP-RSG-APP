@@ -227,7 +227,7 @@ export class PatrolService {
     if (userBranchScopeId && userBranchScopeId !== qr.branch_id) {
       throw new AppError(
         'BRANCH_ACCESS_DENIED',
-        'You are not authorized to scan checkpoints for this branch',
+        'You are not authorised to scan checkpoints for this branch',
         403
       );
     }

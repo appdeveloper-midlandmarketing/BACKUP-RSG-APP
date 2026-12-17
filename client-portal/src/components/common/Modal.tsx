@@ -78,7 +78,7 @@ export const Modal: React.FC<ModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            aria-label="Close dialog"
+            aria-label="Close modal"
             style={{
               background: 'none',
               border: 'none',

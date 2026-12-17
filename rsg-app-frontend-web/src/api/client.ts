@@ -118,7 +118,7 @@ export async function apiFetch<T>(
     response = await fetch(fullUrl, { ...options, headers: makeHeaders() });
   } catch {
     throw new ApiClientError(
-      'Unable to connect to the backend server. Please check your network connection or verify the server is running.',
+      'Unable to connect to the server. Check your connection and try again.',
       0,
       'NETWORK_ERROR',
       true
@@ -202,7 +202,7 @@ export async function apiFetch<T>(
   if (!response.ok) {
     if ([502, 503, 504].includes(response.status)) {
       throw new ApiClientError(
-        `Backend server unavailable (${response.status}). Please ensure the backend is running on port 4000.`,
+        `Server unavailable (${response.status}). Please try again shortly.`,
         response.status,
         'SERVER_UNAVAILABLE',
         true

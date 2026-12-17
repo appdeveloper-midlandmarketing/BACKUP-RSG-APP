@@ -63,7 +63,7 @@ export async function runMissedPatrolJob(): Promise<{
             type: 'missed_patrol',
             severity: 'medium',
             status: 'open',
-            message: `Missed Patrol Alert: Checkpoint '${qr.name}' at branch '${qr.branch.name}' has not been scanned for ${minutesOverdue} minutes (expected every ${intervalMinutes} min).`,
+            message: `Missed patrol: '${qr.name}' at ${qr.branch.name} overdue by ${minutesOverdue} min (expected every ${intervalMinutes} min).`,
           },
         });
 

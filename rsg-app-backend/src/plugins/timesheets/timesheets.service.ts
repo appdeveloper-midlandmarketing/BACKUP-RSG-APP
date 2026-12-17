@@ -1146,7 +1146,7 @@ export class TimesheetsService {
     if (pendingCount > 0) {
       throw new AppError(
         'PENDING_CORRECTIONS_EXIST',
-        `Cannot approve timesheet while ${pendingCount} correction request(s) are still pending`,
+        `Cannot approve timesheet while ${pendingCount} ${pendingCount === 1 ? 'correction request is' : 'correction requests are'} pending.`,
         409
       );
     }

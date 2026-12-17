@@ -199,7 +199,7 @@ export const CreateIncidentModal: React.FC<CreateIncidentModalProps> = ({
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g. Unauthorized entry attempt at perimeter fence"
+            placeholder="e.g. Unauthorised entry attempt at perimeter fence"
             style={{
               width: '100%',
               padding: '8px 12px',

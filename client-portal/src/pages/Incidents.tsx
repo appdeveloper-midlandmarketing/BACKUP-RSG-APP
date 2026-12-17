@@ -416,7 +416,7 @@ export const Incidents: React.FC = () => {
             description={
               hasFilters
                 ? 'Try adjusting or clearing your filter criteria to see more incident reports.'
-                : 'All assigned sites are currently operating securely with no submitted or approved incident reports.'
+                : 'No submitted or approved incident reports across your sites.'
             }
           />
         </Card>

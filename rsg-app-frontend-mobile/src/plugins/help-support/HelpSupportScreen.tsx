@@ -206,8 +206,8 @@ export const HelpSupportScreen: React.FC<HelpSupportScreenProps> = ({
             </Text>
             <Text style={styles.cardDesc}>
               {isPreAuth
-                ? 'Locked out after 3 failed attempts? Send a request to your administrator to unlock your account and reset your password.'
-                : 'Reached your check-out limit and locked out of check-in? Submit a request below so an administrator can unlock your shift check-in.'}
+                ? 'Locked out after 3 failed attempts? Request an account unlock and password reset.'
+                : 'Reached your check-out limit? Submit a request to unlock shift check-in.'}
             </Text>
 
             {errorMsg && (

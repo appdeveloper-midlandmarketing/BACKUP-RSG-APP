@@ -21,7 +21,7 @@ export const createBranchSchema = z.object({
     .number({ required_error: 'Longitude is required' })
     .min(-180, 'Longitude must be between -180 and 180')
     .max(180, 'Longitude must be between -180 and 180'),
-  radius_m: z.number().min(5, 'Radius must be at least 5 meters').default(100),
+  radius_m: z.number().min(5, 'Radius must be at least 5 metres').default(100),
   is_active: z.boolean().default(true),
 });
 
@@ -51,7 +51,7 @@ export const updateBranchSchema = z.object({
     .min(-180, 'Longitude must be between -180 and 180')
     .max(180, 'Longitude must be between -180 and 180')
     .optional(),
-  radius_m: z.number().min(5, 'Radius must be at least 5 meters').optional(),
+  radius_m: z.number().min(5, 'Radius must be at least 5 metres').optional(),
   is_active: z.boolean().optional(),
 });
 

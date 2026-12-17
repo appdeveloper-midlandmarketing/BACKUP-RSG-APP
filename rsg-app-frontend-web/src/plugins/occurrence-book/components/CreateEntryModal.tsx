@@ -229,7 +229,7 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
             onChange={(e) => setNarrative(e.target.value)}
             rows={5}
             required
-            placeholder="Record full factual details of the occurrence (visitors, passes, vehicle plates, alarms, inspections, contractor details)..."
+            placeholder="Record key details (visitors, passes, vehicle registrations, alarms, inspections, contractors)..."
             style={{
               width: '100%',
               padding: '10px 12px',

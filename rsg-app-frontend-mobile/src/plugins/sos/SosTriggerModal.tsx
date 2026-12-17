@@ -373,7 +373,7 @@ export const SosTriggerModal: React.FC<SosTriggerModalProps> = ({
 
             {/* Description */}
             <Text style={styles.description}>
-              Triggering SOS immediately alerts Operations Control Room and Duty Managers with your real-time GPS location and guard details.
+              Triggering SOS alerts Control Room and Duty Managers with your live GPS location.
             </Text>
 
             {/* Big Trigger Button */}

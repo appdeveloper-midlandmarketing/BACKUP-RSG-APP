@@ -345,7 +345,7 @@ export const RaisePayQueryScreen: React.FC<RaisePayQueryScreenProps> = ({ naviga
 
         Alert.alert(
           'Saved Offline (Pending upload)',
-          'There is no connection right now. Your query has not been sent yet and is saved as Pending upload. It will upload automatically when your internet returns.',
+          'Offline. Query saved as Pending upload and will send when connection returns.',
           [
             {
               text: 'OK',

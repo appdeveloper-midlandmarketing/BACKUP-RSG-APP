@@ -835,7 +835,7 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
                     <th>Lng</th>
                     <th>Guards</th>
                     <th>Exceptions</th>
-                    <th>Pin color</th>
+                    <th>Pin colour</th>
                     <th>Status / Reason</th>
                   </tr>
                 </thead>

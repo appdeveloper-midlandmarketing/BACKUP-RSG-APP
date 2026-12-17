@@ -482,7 +482,7 @@ export const IncidentDetailPage: React.FC = () => {
                 Photo & Video Evidence
               </h3>
               <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-                {incident.attachments?.length || 0} file(s) attached
+                {(incident.attachments?.length || 0)} {(incident.attachments?.length || 0) === 1 ? 'file' : 'files'} attached
               </span>
             </div>
             <IncidentMediaGallery attachments={incident.attachments || []} />
@@ -607,7 +607,7 @@ export const IncidentDetailPage: React.FC = () => {
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontWeight: 600, color: 'var(--color-text)' }}>Closed & Finalized</span>
+                    <span style={{ fontWeight: 600, color: 'var(--color-text)' }}>Closed & Finalised</span>
                     <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
                       {new Date(incident.closed_at).toLocaleDateString()}
                     </span>

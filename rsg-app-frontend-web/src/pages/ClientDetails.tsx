@@ -688,7 +688,7 @@ export const ClientDetails: React.FC = () => {
               <span style={{ textAlign: 'right' }}>{client.billing_address}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--color-border)', paddingBottom: '8px' }}>
-              <span style={{ color: 'var(--color-text-muted)' }}>City, State, Zip:</span>
+              <span style={{ color: 'var(--color-text-muted)' }}>City, County, Postcode:</span>
               <span>{client.billing_city}, {client.billing_state} {client.billing_zip}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--color-border)', paddingBottom: '8px' }}>
@@ -743,7 +743,7 @@ export const ClientDetails: React.FC = () => {
               onClick={() => {
                 const currentStatus = portalInfo?.portal_access ?? true;
                 const msg = currentStatus
-                  ? 'Are you sure you want to disable portal access for this client? They will not be able to log in.'
+                  ? 'Disable portal access for this client? They will no longer be able to sign in.'
                   : 'Are you sure you want to enable portal access for this client?';
                 if (window.confirm(msg)) {
                   togglePortalAccessMutation.mutate(!currentStatus);
@@ -1401,7 +1401,7 @@ export const ClientDetails: React.FC = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <Input
-              label="Latitude Pin *"
+              label="Latitude *"
               type="number"
               step="any"
               value={branchLat}
@@ -1409,7 +1409,7 @@ export const ClientDetails: React.FC = () => {
               required
             />
             <Input
-              label="Longitude Pin *"
+              label="Longitude *"
               type="number"
               step="any"
               value={branchLng}
@@ -1419,7 +1419,7 @@ export const ClientDetails: React.FC = () => {
           </div>
 
           <Input
-            label="Geofence Radius (meters) *"
+            label="Geofence Radius (metres) *"
             type="number"
             min="10"
             max="10000"
@@ -1680,7 +1680,7 @@ export const ClientDetails: React.FC = () => {
               required
             />
             <Input
-              label="State / Region"
+              label="County / Region"
               value={editData.billing_state || ''}
               onChange={(e) => setEditData({ ...editData, billing_state: e.target.value })}
               required
@@ -1695,7 +1695,7 @@ export const ClientDetails: React.FC = () => {
               required
             />
             <Input
-              label="Zip / Postal Code"
+              label="Postcode"
               value={editData.billing_zip || ''}
               onChange={(e) => setEditData({ ...editData, billing_zip: e.target.value })}
               required

@@ -90,7 +90,7 @@ class OfflineQueueService {
             // Server error (e.g. 403 or 409)
             await offlineDb.markFailed(
               item.request_id,
-              err.message || 'Server rejected synchronization'
+              err.message || 'Server rejected synchronisation'
             );
           }
         }

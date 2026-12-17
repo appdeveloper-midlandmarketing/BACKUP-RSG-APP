@@ -291,7 +291,7 @@ class NotificationMonitorService {
       id: `geofence_exit_${Date.now()}`,
       category: 'shift',
       title: 'Outside Branch Location',
-      body: `You are outside ${branchName || 'the branch'} geofence${distText}. Please choose Out for Break or Check Out.`,
+      body: `Outside ${branchName || 'site'} geofence${distText}. Select Out for Break or Check Out.`,
       createdAt: new Date().toISOString(),
       read: false,
       targetScreen: 'Home',

@@ -331,7 +331,7 @@ export const HandoverDetailModal: React.FC<HandoverDetailModalProps> = ({
               type="text"
               value={ackNotes}
               onChange={(e) => setAckNotes(e.target.value)}
-              placeholder="Optional incoming officer acknowledgment note (e.g. Verified keys and radios)..."
+              placeholder="Optional incoming officer acknowledgement note (e.g. Verified keys and radios)..."
               style={{
                 width: '100%',
                 padding: '9px 12px',

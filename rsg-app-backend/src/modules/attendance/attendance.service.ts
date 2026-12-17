@@ -374,7 +374,7 @@ export class AttendanceService {
     if (activeShift) {
       throw new AppError(
         'ACTIVE_SHIFT_EXISTS',
-        'Employee already has an active checked-in shift. You must check out before checking into another shift.',
+        'You already have an active shift. Please check out before starting another.',
         409
       );
     }
@@ -470,7 +470,7 @@ export class AttendanceService {
     ) {
       throw new AppError(
         'MAX_CHECKOUTS_REACHED',
-        `You have already checked out ${MAX_SHIFT_CHECKOUTS_BEFORE_ABSENT} times during this shift and been marked absent. You cannot check in again for this shift.`,
+        `Checked out ${MAX_SHIFT_CHECKOUTS_BEFORE_ABSENT} times on this shift; marked absent and cannot check in again.`,
         403
       );
     }
@@ -480,7 +480,7 @@ export class AttendanceService {
       if (input.accuracy_m > env.MAX_GPS_ACCURACY_METERS) {
         throw new AppError(
           'POOR_GPS_ACCURACY',
-          `GPS signal accuracy is too weak (±${Math.round(input.accuracy_m)}m). Maximum allowed is ±${env.MAX_GPS_ACCURACY_METERS}m.`,
+          `Weak GPS signal (±${Math.round(input.accuracy_m)} m). Must be within ±${env.MAX_GPS_ACCURACY_METERS} m.`,
           400
         );
       }
@@ -496,7 +496,7 @@ export class AttendanceService {
       if (!isWithin) {
         throw new AppError(
           'OUTSIDE_GEOFENCE',
-          `Location is outside branch geofence radius. You are ${distanceMeters}m away (maximum allowed: ${shift.branch.radius_m}m).`,
+          `Outside site geofence (${distanceMeters} m away; limit ${shift.branch.radius_m} m).`,
           403
         );
       }
@@ -518,8 +518,8 @@ export class AttendanceService {
       if (minutesFromStart < -env.EARLY_START_ALLOWED_MINUTES) {
         const earlyMsg =
           env.EARLY_START_ALLOWED_MINUTES > 0
-            ? `Early start restricted: You cannot check in before ${shift.start_time} (early check-in permitted only within ${env.EARLY_START_ALLOWED_MINUTES} minutes prior).`
-            : `Early start restricted: You cannot check in before your shift starts at ${shift.start_time}.`;
+            ? `Early check-in restricted. You may check in up to ${env.EARLY_START_ALLOWED_MINUTES} minutes before ${shift.start_time}.`
+            : `Early check-in restricted. You cannot check in before ${shift.start_time}.`;
         throw new AppError('EARLY_START_RESTRICTED', earlyMsg, 403);
       }
     }

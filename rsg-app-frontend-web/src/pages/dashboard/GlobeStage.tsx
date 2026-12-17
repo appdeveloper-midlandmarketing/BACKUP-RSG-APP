@@ -344,7 +344,7 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
         const openList = openAlertsByBranch.get(branch.id) || [];
         const ackList = ackAlertsByBranch.get(branch.id) || [];
 
-        // Pin color priority: red if openAlerts > 0, else green if guardsOnDuty > 0, else black (idle)
+        // Pin colour priority: red if openAlerts > 0, else green if guardsOnDuty > 0, else black (idle)
         let pinState: GlobePinState = 'idle';
         if (openList.some((a) => isCriticalAlert(a))) {
           pinState = 'critical';
@@ -1308,7 +1308,7 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
                     <th>Lng</th>
                     <th>Guards</th>
                     <th>Alerts</th>
-                    <th>Pin color</th>
+                    <th>Pin colour</th>
                     <th>Map / Reason</th>
                   </tr>
                 </thead>

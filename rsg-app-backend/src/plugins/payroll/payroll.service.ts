@@ -289,7 +289,7 @@ export class PayrollService {
     if (rows.length === 0) {
       throw new AppError(
         'PAYROLL_SETTINGS_NOT_FOUND',
-        'Payroll settings have not been initialized',
+        'Payroll settings have not been initialised',
         404
       );
     }

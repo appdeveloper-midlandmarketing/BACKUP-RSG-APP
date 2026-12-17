@@ -5,7 +5,7 @@ let initialized = false;
 
 const DEFAULT_ENTRY_TYPES = [
   { key: 'visitor', label: 'Visitor / Contractor', description: 'Visitor sign-in, escort, contractor badge issue or collection', sort_order: 1 },
-  { key: 'vehicle', label: 'Vehicle Access / Inspection', description: 'Authorized/unauthorized vehicle arrival, parking, delivery vehicle search', sort_order: 2 },
+  { key: 'vehicle', label: 'Vehicle Access / Inspection', description: 'Authorised/unauthorised vehicle arrival, parking, delivery vehicle search', sort_order: 2 },
   { key: 'delivery', label: 'Delivery / Courier', description: 'Package delivery, courier sign-off, mail intake', sort_order: 3 },
   { key: 'cctv_check', label: 'CCTV & System Check', description: 'Periodic CCTV check, camera alignment, monitoring panel verification', sort_order: 4 },
   { key: 'keys', label: 'Key Issue / Return', description: 'Key audit, master key log-out, contractor key return', sort_order: 5 },

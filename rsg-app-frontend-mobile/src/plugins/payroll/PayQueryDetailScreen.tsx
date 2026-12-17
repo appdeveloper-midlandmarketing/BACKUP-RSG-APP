@@ -422,7 +422,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
         emitPayrollDataChanged();
         Alert.alert(
           'Saved Offline (Pending upload)',
-          'Your reply has not been sent yet because you are offline. It will send automatically when internet returns.'
+          'Offline. Reply saved and will send when connection returns.'
         );
       } else {
         setReplyError(formatPayrollApiError(err, 'Could not send reply.'));

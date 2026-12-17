@@ -256,7 +256,7 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
 
         Alert.alert(
           'Offline Mode: Saved Locally',
-          'No internet connection. This occurrence entry and attachments have been safely saved as "Pending upload" and will automatically sync when connection returns.',
+          'Offline. Entry and attachments saved as Pending upload and will sync when online.',
           [{ text: 'OK', onPress: () => { onSuccess(); onClose(); } }]
         );
       } else {

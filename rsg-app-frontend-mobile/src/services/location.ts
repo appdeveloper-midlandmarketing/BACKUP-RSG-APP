@@ -165,7 +165,7 @@ export const locationService = {
     if (!enabled) {
       throw new LocationServiceError(
         'SERVICES_DISABLED',
-        'Device location is turned off. Please enable GPS / location services on your device to check in.'
+        'Location services are off. Enable GPS to check in.'
       );
     }
 
@@ -174,7 +174,7 @@ export const locationService = {
     if (!hasPermission) {
       throw new LocationServiceError(
         'PERMISSION_DENIED',
-        'Location permission is denied. Please grant location access in device settings to verify check-in.'
+        'Location permission denied. Enable location access in Settings to check in.'
       );
     }
 
@@ -214,7 +214,7 @@ export const locationService = {
       if (!position) {
         throw new LocationServiceError(
           'TIMEOUT',
-          'Unable to acquire accurate GPS fix. Please ensure you have clear sky view and try again.'
+          'Unable to get an accurate GPS signal. Move to an open area and try again.'
         );
       }
 
@@ -224,7 +224,7 @@ export const locationService = {
       if (requireStrictAccuracy && accuracy > maxAccuracyMeters) {
         throw new LocationServiceError(
           'POOR_ACCURACY',
-          `Weak GPS signal (±${Math.round(accuracy)}m). High accuracy (within ${maxAccuracyMeters}m) required. Please move to an open area.`,
+          `Weak GPS signal (±${Math.round(accuracy)} m). Accuracy within ${maxAccuracyMeters} m required; move to an open area.`,
           { accuracy, required: maxAccuracyMeters }
         );
       }
@@ -239,7 +239,7 @@ export const locationService = {
       if (err instanceof LocationServiceError) throw err;
       throw new LocationServiceError(
         'TIMEOUT',
-        err.message || 'Unable to acquire accurate GPS fix. Please ensure you have clear sky view and try again.'
+        err.message || 'Unable to get an accurate GPS signal. Move to an open area and try again.'
       );
     }
   },

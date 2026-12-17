@@ -904,7 +904,7 @@ export const PayQueriesPage: React.FC = () => {
                           <Paperclip size={14} />
                           <span>
                             {replyFiles.length > 0
-                              ? `${replyFiles.length} file(s) attached`
+                              ? `${replyFiles.length} ${replyFiles.length === 1 ? 'file' : 'files'} attached`
                               : 'Attach JPG, PNG, or PDF (max 3, 5 MB each)'}
                           </span>
                           <input

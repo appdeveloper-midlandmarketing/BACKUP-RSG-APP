@@ -135,7 +135,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div style={{ fontWeight: 600, color: 'var(--color-text)' }}>
           Region Security Guarding
         </div>
-        <div>Authorized Client Access</div>
+        <div>Authorised Client Access</div>
       </div>
     </aside>
   );

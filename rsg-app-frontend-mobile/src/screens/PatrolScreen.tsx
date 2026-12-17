@@ -81,12 +81,12 @@ export const PatrolScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       if (isOfflineResult) {
         Alert.alert(
           'Scan Enqueued Offline',
-          'Patrol checkpoint scan saved locally with GPS and UTC timestamp. Will sync automatically when connection is restored.'
+          'Offline. Patrol scan saved locally and will sync when connection returns.'
         );
       } else if (scanData.is_anomaly) {
         Alert.alert(
           'Scan Recorded with Anomaly Warning',
-          `Checkpoint scanned successfully, but flagged as anomaly: ${scanData.anomaly_reason || 'Rapid duplicate scan or out of perimeter'}.`
+          `Checkpoint scanned, but flagged as an anomaly: ${scanData.anomaly_reason || 'Duplicate scan or outside perimeter'}.`
         );
       } else {
         Alert.alert('Checkpoint Verified', 'Patrol checkpoint recorded and validated in real time.');

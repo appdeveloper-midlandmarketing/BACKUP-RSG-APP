@@ -263,7 +263,7 @@ export const Requests: React.FC = () => {
             title={requests.length === 0 ? 'No requests submitted yet' : 'No requests match this status'}
             description={
               requests.length === 0
-                ? 'Have a question or operational request regarding a site or incident? Submit a new request to notify your operations manager.'
+                ? 'Have a question or request about a site or incident? Submit it here to notify your operations manager.'
                 : 'Select another status tab to view your submitted requests.'
             }
             action={

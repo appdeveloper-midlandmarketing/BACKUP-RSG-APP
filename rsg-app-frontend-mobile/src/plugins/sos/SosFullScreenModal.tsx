@@ -212,7 +212,7 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
 
       Alert.alert(
         'Safety Update Sent',
-        'Your status has been sent to the Operations Room. A manager will formally review and close this alert.'
+        'Status sent to Operations Room. A manager will review and close this alert.'
       );
     } catch (err: any) {
       Alert.alert(
@@ -305,7 +305,7 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
                 <Text style={styles.stepTitle}>
                   {isAcknowledged || isResolved
                     ? `Acknowledged by ${alert.acknowledged_by_name || 'Operations Manager'}`
-                    : 'Awaiting Manager Acknowledgment'}
+                    : 'Awaiting Manager Acknowledgement'}
                 </Text>
                 <Text style={styles.stepDesc}>
                   {isAcknowledged || isResolved
@@ -349,7 +349,7 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
               <View style={{ flex: 1 }}>
                 <Text style={styles.offlineNoticeTitle}>Not sent yet, retrying...</Text>
                 <Text style={styles.offlineNoticeDesc}>
-                  Internet connection interrupted. We are continuing to broadcast your signal. Use the Call Control Room button below for immediate verbal contact.
+                  Connection lost. Still broadcasting your signal. Tap Call Control Room below for immediate contact.
                 </Text>
               </View>
             </View>
@@ -456,7 +456,7 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
               }}
             >
               <Text style={styles.minimizeButtonText}>
-                {isResolved ? 'Close & Return to Home' : 'Minimize (Keep Active in Background)'}
+                {isResolved ? 'Close & Return to Home' : 'Minimise (Keep Active in Background)'}
               </Text>
             </TouchableOpacity>
 

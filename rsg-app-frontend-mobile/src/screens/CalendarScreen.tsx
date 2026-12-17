@@ -617,7 +617,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                   <Text style={styles.detailSub}>
                     {lv.is_half_day
                       ? 'Half Day Leave'
-                      : `${lv.dates.length} Day(s) (${lv.start_date} to ${lv.end_date})`}
+                      : `${lv.dates.length} ${lv.dates.length === 1 ? 'Day' : 'Days'} (${lv.start_date} to ${lv.end_date})`}
                   </Text>
                 </View>
                 <Badge

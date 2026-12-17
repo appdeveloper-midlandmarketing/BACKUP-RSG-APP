@@ -113,7 +113,7 @@ export const OccurrenceDetailModal: React.FC<OccurrenceDetailModalProps> = ({
               <View style={[styles.metaRow, { marginTop: 10 }]}>
                 <View style={styles.metaCol}>
                   <Text style={styles.metaLabel}>Shift Session</Text>
-                  <Text style={styles.metaValue}>{fullEntry.shift_name || 'Scheduled Duty'}</Text>
+                  <Text style={styles.metaValue}>{fullEntry.shift_name || 'Rota Duty'}</Text>
                 </View>
                 <View style={styles.metaCol}>
                   <Text style={styles.metaLabel}>Report Status</Text>

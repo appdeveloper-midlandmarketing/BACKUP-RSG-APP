@@ -147,7 +147,7 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
 
     Alert.alert(
       'Cancel Leave Request',
-      `Are you sure you want to cancel your leave request #${req.request_number} from ${req.start_date} to ${req.end_date}? Any deducted days will be returned to your balance.`,
+      `Cancel leave request #${req.request_number} (${req.start_date} to ${req.end_date})? Deducted days will be refunded.`,
       [
         { text: 'Keep Leave', style: 'cancel' },
         {
@@ -571,7 +571,7 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                   <View style={styles.clashNoticeBox}>
                     <MaterialCommunityIcons name="alert-outline" size={15} color="#f59e0b" style={{ marginRight: 6 }} />
                     <Text style={styles.clashNoticeText}>
-                      {req.clashing_shifts.length} shift(s) overlapped and were excluded from rota upon approval.
+                      {req.clashing_shifts.length} overlapping {req.clashing_shifts.length === 1 ? 'shift' : 'shifts'} excluded from rota.
                     </Text>
                   </View>
                 ) : null}

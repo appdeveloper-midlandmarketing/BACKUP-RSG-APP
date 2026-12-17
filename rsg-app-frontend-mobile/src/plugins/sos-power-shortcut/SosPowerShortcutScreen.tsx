@@ -67,7 +67,7 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
       if (!minimumGranted) {
         Alert.alert(
           'Location Permission Required',
-          'Foreground Location permission is required so SOS alerts triggered from the shortcut include your GPS position.',
+          'Location permission is required so shortcut SOS alerts include your GPS location.',
           [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Open Settings', onPress: openDeviceSettings },
@@ -297,8 +297,8 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
           {Platform.OS === 'android' ? (
             <Text style={styles.guideText}>
               {permissions?.nativeModuleAvailable
-                ? 'Native Android Power-Button Listener is active. Pressing the Power button 3 times within 2.5 seconds triggers SOS even with the screen off.'
-                : 'Running in Expo Go / JS mode: rapid 3x screen lock/unlock toggles while the app is open will trigger SOS. Build with EAS / Expo Prebuild to enable background screen-off detection.'}
+                ? 'Power-button shortcut active. Press Power 3 times within 2.5s to trigger SOS, even with screen off.'
+                : 'Dev mode: press lock/unlock 3x while app is open to trigger SOS. Native build required for screen-off detection.'}
             </Text>
           ) : (
             <Text style={styles.guideText}>

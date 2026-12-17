@@ -1006,7 +1006,7 @@ export const Employees: React.FC = () => {
 
             {/* Employee Documents Upload (upload many files, show list with remove button) */}
             <DocumentUploadBox
-              label="Employee Documents (Upload many files, PDF/JPG/PNG up to 5 MB each)"
+              label="Employee Documents (PDF, JPG, or PNG up to 5 MB each)"
               documents={documents}
               onChange={(docs) => setDocuments(docs)}
             />
@@ -1295,7 +1295,7 @@ export const Employees: React.FC = () => {
               />
 
               <DocumentUploadBox
-                label="Employee Documents (Upload many files, PDF/JPG/PNG up to 5 MB each)"
+                label="Employee Documents (PDF, JPG, or PNG up to 5 MB each)"
                 documents={editDocuments}
                 onChange={(docs) => setEditDocuments(docs)}
               />

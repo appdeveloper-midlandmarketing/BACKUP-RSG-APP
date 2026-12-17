@@ -248,7 +248,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
       const remaining = selectedType.balance?.remaining_days ?? 0;
       if (calculatedDays > remaining) {
         setFormError(
-          `Insufficient balance. You have ${remaining} day(s) remaining for ${selectedType.label}, but requested ${calculatedDays} day(s).`
+          `Insufficient balance: ${remaining} ${remaining === 1 ? 'day' : 'days'} remaining for ${selectedType.label}, ${calculatedDays} requested.`
         );
         return;
       }
@@ -286,7 +286,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
 
       Alert.alert(
         'Leave Request Submitted',
-        `Your request for ${calculatedDays} day(s) has been submitted for branch manager review.`
+        `Request for ${calculatedDays} ${calculatedDays === 1 ? 'day' : 'days'} submitted for manager review.`
       );
       resetForm();
       onSuccess();
@@ -317,7 +317,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
 
         Alert.alert(
           'Offline: Request Saved',
-          'You are currently offline. Your leave request has been saved securely on this device and will automatically upload once your connection is restored.'
+          'Offline. Leave request saved locally and will upload when connection returns.'
         );
         resetForm();
         onSuccess();

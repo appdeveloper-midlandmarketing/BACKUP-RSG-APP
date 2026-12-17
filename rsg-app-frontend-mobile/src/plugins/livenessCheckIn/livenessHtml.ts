@@ -237,7 +237,7 @@ export function buildLivenessDetectorHtml(
               'off_center',
               false,
               'NO_FACE',
-              'Center your face inside the oval frame'
+              'Centre your face inside the oval frame'
             );
           } else {
             const categories = result.faceBlendshapes[0].categories;

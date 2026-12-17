@@ -119,16 +119,6 @@ export const AppLayout: React.FC = () => {
       ],
     };
 
-    const shiftsGroup: Extract<SidebarEntry, { kind: 'group' }> = {
-      kind: 'group',
-      key: 'shifts',
-      label: 'Shifts',
-      icon: <CalendarDays size={20} />,
-      children: [
-        { to: '/shifts', label: 'Shifts & Rota', icon: <CalendarDays size={16} /> },
-        { to: '/shifts/history', label: 'History', icon: <History size={16} /> },
-      ],
-    };
 
     const payrollGroup: Extract<SidebarEntry, { kind: 'group' }> = {
       kind: 'group',
@@ -141,7 +131,7 @@ export const AppLayout: React.FC = () => {
     const groupMap: Record<string, Extract<SidebarEntry, { kind: 'group' }>> = {
       clients: clientsGroup,
       employees: employeesGroup,
-      shifts: shiftsGroup,
+
       payroll: payrollGroup,
     };
 
@@ -215,8 +205,18 @@ export const AppLayout: React.FC = () => {
       },
       clientsGroup,
       employeesGroup,
-      shiftsGroup,
+      
+      
+      
       payrollGroup,
+      {
+        kind: 'link',
+        key: 'Shifts & Rota',
+        to: '/shifts',
+        label: 'Shifts & Rota',
+        icon: <History size={20} />,
+      },
+
       {
         kind: 'link',
         key: 'patrol',

@@ -139,7 +139,7 @@ const RosterRow: React.FC<{
       ? 'Welfare check: Pending response'
       : welfareStatus === 'missed'
       ? 'Welfare check: Missed'
-      : 'Welfare check: No check scheduled yet';
+      : 'Welfare check: Not scheduled yet';
 
   return (
     <div className="dash-roster-row" style={style}>

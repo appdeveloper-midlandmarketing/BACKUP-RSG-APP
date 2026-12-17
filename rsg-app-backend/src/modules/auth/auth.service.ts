@@ -98,7 +98,7 @@ export class AuthService {
       });
       throw new AppError(
         'ACCOUNT_LOCKED',
-        'Account is locked due to too many failed login attempts. Please contact your administrator or reset your password.',
+        'Account locked after too many failed sign-in attempts. Reset your password or contact an administrator.',
         423
       );
     }
@@ -159,7 +159,7 @@ export class AuthService {
 
         throw new AppError(
           'ACCOUNT_LOCKED',
-          'Account has been locked due to too many failed login attempts. Please contact your administrator or reset your password.',
+          'Account locked after too many failed sign-in attempts. Reset your password or contact an administrator.',
           423
         );
       }
@@ -749,7 +749,7 @@ export class AuthService {
           });
           throw new AppError(
             'INVALID_CREDENTIALS',
-            `Face verification failed: Scanned face does not match the enrolled biometric profile of ${user.name} (${verification.confidencePercent}% match, required >= 78%).`,
+            `Face verification failed. Does not match ${user.name}'s profile (${verification.confidencePercent}% match; 78% required).`,
             401
           );
         }

@@ -631,7 +631,7 @@ export const DailyPayPage: React.FC = () => {
                 <span className="pr-stat-card__sub">
                   {(summary?.absent ?? 0) > 0
                     ? `${summary!.absent} absent • ${summary?.not_started ?? 0} not started`
-                    : `${summary?.not_started ?? 0} scheduled later`}
+                    : `${summary?.not_started ?? 0} on rota later`}
                 </span>
               </div>
             </div>

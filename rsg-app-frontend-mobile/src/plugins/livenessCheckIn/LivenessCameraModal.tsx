@@ -61,7 +61,7 @@ export const LivenessCameraModal: React.FC<LivenessCameraModalProps> = ({
   const [permission, requestPermission] = useCameraPermissions();
   const [phase, setPhase] = useState<DetectorPhase>('loading');
   const [statusMessage, setStatusMessage] = useState<string>(
-    'Initializing face & blink detector...'
+    'Initialising face & blink detector...'
   );
   const [capturedUri, setCapturedUri] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -80,7 +80,7 @@ export const LivenessCameraModal: React.FC<LivenessCameraModalProps> = ({
 
   const resetFlow = () => {
     setPhase('loading');
-    setStatusMessage('Initializing face & blink detector...');
+    setStatusMessage('Initialising face & blink detector...');
     setCapturedUri(null);
     setErrorMessage(null);
     setDetectorKey((k) => k + 1);
@@ -306,7 +306,7 @@ export const LivenessCameraModal: React.FC<LivenessCameraModalProps> = ({
                       : 'Check-in photo captured successfully.'
                     : phase === 'error'
                       ? errorMessage
-                      : 'Photo captures automatically ONLY when your face is detected inside the oval and you blink both eyes.'}
+                      : 'Photo captures automatically when your face is inside the oval and you blink.'}
                 </Text>
 
                 {phase === 'error' && (

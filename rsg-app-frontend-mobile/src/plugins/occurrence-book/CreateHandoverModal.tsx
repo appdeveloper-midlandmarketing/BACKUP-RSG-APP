@@ -146,7 +146,7 @@ export const CreateHandoverModal: React.FC<CreateHandoverModalProps> = ({
         await occurrenceSyncManager.queueHandover(branchId, payload, requestId);
         Alert.alert(
           'Offline Mode: Handover Queued',
-          'No network connection. Shift handover has been saved as "Pending upload" and will sync automatically when network returns.',
+          'Offline. Shift handover saved as Pending upload and will sync when online.',
           [{ text: 'OK', onPress: () => { onSuccess(); onClose(); } }]
         );
       } else {

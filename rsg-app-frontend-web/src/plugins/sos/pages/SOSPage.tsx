@@ -825,7 +825,7 @@ export const SOSPage: React.FC = () => {
               {/* STEP-BY-STEP AUDIT HISTORY TIMELINE */}
               <Card
                 title="Incident Step-by-Step History"
-                subtitle="Complete audit trail of guard actions, manager acknowledgments, and operational notes"
+                subtitle="Full audit trail of guard actions, manager acknowledgements, and notes"
               >
                 {!currentAlert.history || currentAlert.history.length === 0 ? (
                   <div style={{ padding: '20px', textAlign: 'center', color: 'var(--color-text-muted)' }}>

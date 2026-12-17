@@ -20,7 +20,7 @@ export const FACE_AUTH_CONFIG = {
   // UI labels
   labels: {
     registerTitle: 'Face Authentication Setup',
-    registerSubtitle: 'Center your face in the oval to enable one-touch login',
+    registerSubtitle: 'Centre your face in the oval to enable one-touch sign-in',
     loginTitle: 'Face Authentication',
     loginSubtitle: 'Position your face inside the frame to sign in',
     registerButton: 'Scan & Register Face',

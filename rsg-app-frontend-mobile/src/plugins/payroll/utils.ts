@@ -198,7 +198,7 @@ export function getDayRowTitle(day: GuardDailyPayView): string {
 export function explainPendingReviewSimple(day: GuardDailyPayView): string {
   const joinedNotes = [...(day.notes || []), ...(day.explanation || [])].join(' ').toLowerCase();
   if (joinedNotes.includes('missing') && joinedNotes.includes('clock-out')) {
-    return 'No clock-out time was recorded for this shift. Payroll is checking your payable end time before releasing pay.';
+    return 'No check-out time recorded. Payroll is verifying your end time before releasing pay.';
   }
   if (joinedNotes.includes('system') && joinedNotes.includes('clock-out')) {
     return 'This shift ended with an automatic clock-out. Payroll is confirming your payable finish time.';
@@ -213,9 +213,9 @@ export function explainPendingReviewSimple(day: GuardDailyPayView): string {
     return 'Extra time after shift end is awaiting manager approval before pay is finalised.';
   }
   if (day.status_chip === 'IN_PROGRESS') {
-    return 'This shift is still running or awaiting clock-out. Pay will update automatically after you clock out.';
+    return 'Shift in progress or awaiting check-out. Pay updates automatically once you check out.';
   }
-  return 'This day has an open payroll check and is held temporarily for review — it is not a final £0.00.';
+  return 'Held temporarily for payroll review (not a final £0.00).';
 }
 
 export function getPayLineLabel(type: PayLineType, premiumKind?: string | null): string {

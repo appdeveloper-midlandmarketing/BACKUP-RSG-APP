@@ -751,7 +751,7 @@ export const OccurrenceBookPage: React.FC = () => {
                 }}
               >
                 <option value="all">All Handovers</option>
-                <option value="pending">Pending Acknowledgment</option>
+                <option value="pending">Pending Acknowledgement</option>
                 <option value="acknowledged">Acknowledged</option>
                 <option value="overdue">Overdue / Alerted</option>
               </select>

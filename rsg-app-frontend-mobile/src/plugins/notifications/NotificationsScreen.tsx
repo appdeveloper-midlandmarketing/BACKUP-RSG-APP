@@ -214,7 +214,7 @@ export const NotificationsScreen: React.FC<{ navigation: any }> = ({
       <Header
         title="Notifications"
         subtitle={
-          unreadCount > 0 ? `${unreadCount} unread alert(s)` : 'All caught up'
+          unreadCount > 0 ? `${unreadCount} unread ${unreadCount === 1 ? 'alert' : 'alerts'}` : 'All caught up'
         }
         onPressBack={() => navigation.goBack()}
         showProfileButton={false}

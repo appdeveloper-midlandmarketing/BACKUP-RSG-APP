@@ -86,8 +86,8 @@ export const Login: React.FC = () => {
           type: 'network',
           title: 'Backend Unreachable (502 / Network Error)',
           message:
-            'Unable to connect to the RSG Backend API. The server may not be started or is not listening on port 4000.',
-          hint: 'Ensure the backend server is running: execute "npm run dev" or "npm start" in the backend directory.',
+            'Unable to connect to the server. Please try again or contact support.',
+          hint: 'Check that the service is running, or contact your administrator.',
         });
       } else if (isForbiddenEmployee) {
         setErrorInfo({

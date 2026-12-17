@@ -811,7 +811,7 @@ export class OccurrenceBookService {
 
     for (const ho of overdueList) {
       const alertId = crypto.randomUUID();
-      const message = `⚠️ UNACKNOWLEDGED SHIFT HANDOVER: Handover #${ho.handover_number} initiated by ${ho.guard_name} at branch "${ho.branch_name}" was not acknowledged within ${ho.ack_deadline_minutes} minutes.`;
+      const message = `⚠️ Unacknowledged handover #${ho.handover_number} by ${ho.guard_name} at ${ho.branch_name} (overdue > ${ho.ack_deadline_minutes} min).`;
 
       // 1. Create alert in core Alerts table
       await prisma.alert.create({

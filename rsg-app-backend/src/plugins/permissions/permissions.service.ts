@@ -1024,7 +1024,7 @@ export const permissionsService = {
             reviewed_at = UTC_TIMESTAMP()
         WHERE id = ?
         `,
-        adminNote ?? 'Resolved by admin for requested permission hour(s)',
+        adminNote ?? 'Resolved by admin for requested permission hours',
         admin.id,
         permissionId
       );

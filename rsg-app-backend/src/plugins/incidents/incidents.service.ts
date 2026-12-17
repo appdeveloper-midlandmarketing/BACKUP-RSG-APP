@@ -692,7 +692,7 @@ export class IncidentsService {
       action,
       userId,
       userRole,
-      files.length > 0 ? `Updated details and added ${files.length} attachment(s)` : 'Incident details updated',
+      files.length > 0 ? `Updated details and added ${files.length} ${files.length === 1 ? 'attachment' : 'attachments'}` : 'Incident details updated',
       JSON.stringify(diff)
     );
 

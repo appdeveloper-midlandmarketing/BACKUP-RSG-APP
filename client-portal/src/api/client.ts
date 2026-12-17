@@ -130,7 +130,7 @@ export async function apiFetch<T>(
     response = await fetch(fullUrl, { ...options, headers: makeHeaders() });
   } catch {
     throw new ApiClientError(
-      'Unable to connect to the backend server. Please verify your connection or that the service is running.',
+      'Unable to connect to the server. Please check your connection and try again.',
       0,
       'NETWORK_ERROR',
       true
@@ -152,7 +152,7 @@ export async function apiFetch<T>(
       clearClientAuthSession();
       window.dispatchEvent(new Event('rsg:client-unauthorized'));
       throw new ApiClientError(
-        'Client session expired. Please log in again.',
+        'Session expired. Please sign in again.',
         401,
         'SESSION_EXPIRED',
         false
@@ -192,7 +192,7 @@ export async function apiFetch<T>(
         clearClientAuthSession();
         window.dispatchEvent(new Event('rsg:client-unauthorized'));
         const sessionErr = new ApiClientError(
-          'Client session expired. Please log in again.',
+          'Session expired. Please sign in again.',
           401,
           'SESSION_EXPIRED',
           false

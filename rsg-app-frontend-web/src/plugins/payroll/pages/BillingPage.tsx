@@ -648,7 +648,8 @@ export const BillingPage: React.FC = () => {
                   </span>
                   {summaryQuery.data.totals.needs_explanation_days > 0 && (
                     <span className="pr-cell-hint" style={{ color: 'var(--color-danger)' }}>
-                      {summaryQuery.data.totals.needs_explanation_days} day(s) need explanation
+                      {summaryQuery.data.totals.needs_explanation_days}{' '}
+                      {summaryQuery.data.totals.needs_explanation_days === 1 ? 'day needs' : 'days need'} explanation
                     </span>
                   )}
                 </div>

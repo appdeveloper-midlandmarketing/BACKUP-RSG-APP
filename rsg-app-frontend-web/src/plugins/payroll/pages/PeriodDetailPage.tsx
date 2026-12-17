@@ -982,7 +982,7 @@ export const PeriodDetailPage: React.FC = () => {
     if (blockingEx > 0) {
       reasons.push({
         code: 'OPEN_BLOCKING_EXCEPTIONS',
-        message: `${blockingEx} problem(s) must be fixed before approving.`,
+        message: `${blockingEx} ${blockingEx === 1 ? 'problem' : 'problems'} must be fixed before approving.`,
       });
     }
     if (blockQueries && openQ > 0) {
@@ -1522,7 +1522,7 @@ export const PeriodDetailPage: React.FC = () => {
             {/* Weekly Grid */}
             <Card
               title="Weekly Pay Grid"
-              subtitle="Click any day cell to inspect attendance, pay lines, plain-word calculation steps, exceptions, and queries."
+              subtitle="Select a day to view attendance, pay breakdown, exceptions, and queries."
               action={
                 <div className="pr-filters">
                   <input
