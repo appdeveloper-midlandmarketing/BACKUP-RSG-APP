@@ -7,8 +7,8 @@ import {
   ScrollView,
   TextInput,
   TouchableOpacity,
-  Alert,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { theme } from '../../theme';
 import { Button } from '../../components/common/Button';
@@ -130,7 +130,7 @@ export const CreateHandoverModal: React.FC<CreateHandoverModalProps> = ({
 
     try {
       await occurrenceBookApi.createHandover(payload);
-      Alert.alert('Success', 'Shift handover briefing submitted for incoming officer.');
+      AppAlert.alert('Success', 'Shift handover briefing submitted for incoming officer.');
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -144,7 +144,7 @@ export const CreateHandoverModal: React.FC<CreateHandoverModalProps> = ({
 
       if (isNetworkError) {
         await occurrenceSyncManager.queueHandover(branchId, payload, requestId);
-        Alert.alert(
+        AppAlert.alert(
           'Offline Mode: Handover Queued',
           'Offline. Shift handover saved as Pending upload and will sync when online.',
           [{ text: 'OK', onPress: () => { onSuccess(); onClose(); } }]

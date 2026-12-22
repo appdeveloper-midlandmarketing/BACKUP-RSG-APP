@@ -249,11 +249,11 @@ export const InsightsScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
 
           <Card style={styles.kpiCard}>
             <View style={styles.kpiHeader}>
-              <View style={[styles.kpiIconBox, styles.kpiIconInk]}>
+              <View style={[styles.kpiIconBox, styles.kpiIconRed]}>
                 <MaterialCommunityIcons
                   name="clock-outline"
                   size={18}
-                  color={theme.colors.ink}
+                  color={theme.colors.primary}
                 />
               </View>
               <Text style={styles.kpiLabel}>Total Hours</Text>
@@ -279,11 +279,11 @@ export const InsightsScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
 
           <Card style={styles.kpiCard}>
             <View style={styles.kpiHeader}>
-              <View style={[styles.kpiIconBox, styles.kpiIconInk]}>
+              <View style={[styles.kpiIconBox, styles.kpiIconRed]}>
                 <MaterialCommunityIcons
                   name="shield-account-outline"
                   size={18}
-                  color={theme.colors.ink}
+                  color={theme.colors.primary}
                 />
               </View>
               <Text style={styles.kpiLabel}>On Time</Text>
@@ -499,9 +499,6 @@ const styles = StyleSheet.create({
   },
   kpiIconRed: {
     backgroundColor: theme.colors.primaryMuted,
-  },
-  kpiIconInk: {
-    backgroundColor: theme.colors.inkMuted,
   },
   kpiLabel: {
     fontSize: theme.typography.fontSizes.xs,

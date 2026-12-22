@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   ScrollView,
   StyleSheet,
@@ -10,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { theme } from '../../theme';
 import { permissionsApi } from './api';
@@ -61,15 +61,15 @@ export const RequestPermissionModal: React.FC<Props> = ({
 
   const handleSubmit = async () => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(permissionDate.trim())) {
-      Alert.alert('Invalid Date', 'Please enter date as YYYY-MM-DD');
+      AppAlert.alert('Invalid Date', 'Please enter date as YYYY-MM-DD');
       return;
     }
     if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(startTime.trim())) {
-      Alert.alert('Invalid Time', 'Please enter start time as HH:mm (24-hour, e.g. 22:00)');
+      AppAlert.alert('Invalid Time', 'Please enter start time as HH:mm (24-hour, e.g. 22:00)');
       return;
     }
     if (reason.trim().length < 3) {
-      Alert.alert('Reason Required', 'Please enter a brief reason (at least 3 characters).');
+      AppAlert.alert('Reason Required', 'Please enter a brief reason (at least 3 characters).');
       return;
     }
 
@@ -88,14 +88,14 @@ export const RequestPermissionModal: React.FC<Props> = ({
       });
 
       setReason('');
-      Alert.alert(
+      AppAlert.alert(
         'Permission Requested',
         'Same-branch guards have been notified to cover your permission time.'
       );
       onSubmitted();
       onClose();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to submit permission request');
+      AppAlert.alert('Error', err?.message || 'Failed to submit permission request');
     } finally {
       setSubmitting(false);
     }

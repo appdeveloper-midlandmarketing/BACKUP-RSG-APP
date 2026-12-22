@@ -9,8 +9,8 @@ import {
   Animated,
   Dimensions,
   Platform,
-  Alert,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -213,7 +213,7 @@ export const FaceAuthModal: React.FC<FaceAuthModalProps> = ({
     } catch (err: any) {
       setIsScanning(false);
       setStatusText(err?.message || 'Face authentication failed. Please try again.');
-      Alert.alert('Face Authentication', err?.message || 'Face verification could not be completed.');
+      AppAlert.alert('Face Authentication', err?.message || 'Face verification could not be completed.');
     }
   };
 

@@ -1,6 +1,14 @@
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import * as Location from 'expo-location';
-import { isNativeModuleAvailable } from './nativeBridge';
+import {
+  canDrawOverlaysNative,
+  isAccessibilityServiceEnabled,
+  isIgnoringBatteryOptimizationsNative,
+  isNativeModuleAvailable,
+  openAccessibilitySettingsNative,
+  openBatteryOptimizationSettingsNative,
+  openOverlaySettingsNative,
+} from './nativeBridge';
 import { PermissionState, PermissionStatusSummary } from './types';
 
 function mapExpoStatus(status: Location.PermissionStatus): PermissionState {
@@ -16,6 +24,12 @@ export async function getPermissionSummary(): Promise<PermissionStatusSummary> {
   let locationForeground: PermissionState = 'undetermined';
   let locationBackground: PermissionState = 'undetermined';
   let androidNotifications: PermissionStatusSummary['androidNotifications'] =
+    Platform.OS === 'android' ? 'undetermined' : 'not_applicable';
+  let androidAccessibility: PermissionStatusSummary['androidAccessibility'] =
+    Platform.OS === 'android' ? 'undetermined' : 'not_applicable';
+  let androidOverlay: PermissionStatusSummary['androidOverlay'] =
+    Platform.OS === 'android' ? 'undetermined' : 'not_applicable';
+  let androidBatteryUnrestricted: PermissionStatusSummary['androidBatteryUnrestricted'] =
     Platform.OS === 'android' ? 'undetermined' : 'not_applicable';
 
   try {
@@ -46,6 +60,16 @@ export async function getPermissionSummary(): Promise<PermissionStatusSummary> {
     } else {
       androidNotifications = 'granted';
     }
+
+    const [a11y, overlay, battery] = await Promise.all([
+      isAccessibilityServiceEnabled(),
+      canDrawOverlaysNative(),
+      isIgnoringBatteryOptimizationsNative(),
+    ]);
+
+    androidAccessibility = a11y ? 'granted' : 'denied';
+    androidOverlay = overlay ? 'granted' : 'denied';
+    androidBatteryUnrestricted = battery ? 'granted' : 'denied';
   }
 
   return {
@@ -53,6 +77,9 @@ export async function getPermissionSummary(): Promise<PermissionStatusSummary> {
     locationForeground,
     locationBackground,
     androidNotifications,
+    androidAccessibility,
+    androidOverlay,
+    androidBatteryUnrestricted,
     nativeModuleAvailable: isNativeModuleAvailable(),
   };
 }
@@ -61,7 +88,6 @@ export async function requestRequiredPermissions(): Promise<{
   summary: PermissionStatusSummary;
   minimumGranted: boolean;
 }> {
-  // 1. Foreground Location (required on both iOS & Android to attach GPS to SOS)
   let fgStatus: PermissionState = 'undetermined';
   try {
     const fg = await Location.requestForegroundPermissionsAsync();
@@ -70,17 +96,14 @@ export async function requestRequiredPermissions(): Promise<{
     fgStatus = 'denied';
   }
 
-  // 2. Background Location ("Always" on iOS, "Allow all the time" on Android)
-  // Needed when SOS is triggered from lock screen / shortcut while app is backgrounded
   if (fgStatus === 'granted') {
     try {
       await Location.requestBackgroundPermissionsAsync();
     } catch {
-      // Background permission may require manual selection in OS Settings on iOS/Android
+      // Background permission may require manual selection in OS Settings
     }
   }
 
-  // 3. Android 13+ Notification permission for the persistent foreground power-button listener
   if (Platform.OS === 'android') {
     const apiLevel = typeof Platform.Version === 'number' ? Platform.Version : 0;
     if (apiLevel >= 33) {
@@ -88,9 +111,9 @@ export async function requestRequiredPermissions(): Promise<{
         await PermissionsAndroid.request(
           PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
           {
-            title: 'SOS Shortcut Background Service',
+            title: 'SOS Shortcut Notifications',
             message:
-              'RSG Guard needs notification permission to keep the 3x Power Button SOS listener active.',
+              'RSG Guard needs notification permission for SOS shortcut alerts.',
             buttonPositive: 'Allow',
             buttonNegative: 'Deny',
           }
@@ -111,5 +134,26 @@ export async function openDeviceSettings(): Promise<void> {
     await Linking.openSettings();
   } catch {
     // Ignore if unsupported
+  }
+}
+
+export async function openAccessibilitySettings(): Promise<void> {
+  const opened = await openAccessibilitySettingsNative();
+  if (!opened) {
+    await openDeviceSettings();
+  }
+}
+
+export async function openOverlaySettings(): Promise<void> {
+  const opened = await openOverlaySettingsNative();
+  if (!opened) {
+    await openDeviceSettings();
+  }
+}
+
+export async function openBatterySettings(): Promise<void> {
+  const opened = await openBatteryOptimizationSettingsNative();
+  if (!opened) {
+    await openDeviceSettings();
   }
 }

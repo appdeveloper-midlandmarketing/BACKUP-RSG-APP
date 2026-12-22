@@ -48,7 +48,8 @@ export const biometricsService = {
   },
 
   authenticate: async (
-    promptMessage: string = 'Confirm identity to access RSG Guard Platform'
+    promptMessage: string = 'Confirm identity to access RSG Guard Platform',
+    options?: { disableDeviceFallback?: boolean; cancelLabel?: string }
   ): Promise<boolean> => {
     if (Platform.OS === 'web') {
       return true;
@@ -57,9 +58,9 @@ export const biometricsService = {
     try {
       const result = await LocalAuthentication.authenticateAsync({
         promptMessage,
-        cancelLabel: 'Cancel',
-        fallbackLabel: 'Use Password',
-        disableDeviceFallback: false,
+        cancelLabel: options?.cancelLabel ?? 'Cancel',
+        fallbackLabel: 'Use App PIN',
+        disableDeviceFallback: options?.disableDeviceFallback ?? false,
       });
 
       return result.success;

@@ -1,7 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -9,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -82,7 +82,7 @@ export const PermissionsScreen: React.FC<{ navigation: any }> = ({ navigation })
       setIncoming(inc);
       setMyRequests(mine);
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to load permissions');
+      AppAlert.alert('Error', err?.message || 'Failed to load permissions');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -107,7 +107,7 @@ export const PermissionsScreen: React.FC<{ navigation: any }> = ({ navigation })
         ? `You will be assigned to cover ${item.guard_name} on ${item.permission_date} (${item.start_time}–${item.end_time}).`
         : 'If all notified guards decline, this will be escalated to Admin to assign another guard.';
 
-    Alert.alert(title, msg, [
+    AppAlert.alert(title, msg, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: action === 'accept' ? 'Accept & Assign Me' : 'Decline',
@@ -117,14 +117,14 @@ export const PermissionsScreen: React.FC<{ navigation: any }> = ({ navigation })
           try {
             await permissionsApi.respondToRequest(item.id, action);
             await loadAll();
-            Alert.alert(
+            AppAlert.alert(
               action === 'accept' ? 'Assigned' : 'Declined',
               action === 'accept'
                 ? 'You are now assigned to cover this permission.'
                 : 'Your response has been recorded.'
             );
           } catch (err: any) {
-            Alert.alert('Error', err?.message || 'Action failed');
+            AppAlert.alert('Error', err?.message || 'Action failed');
           } finally {
             setActingId(null);
           }
@@ -134,7 +134,7 @@ export const PermissionsScreen: React.FC<{ navigation: any }> = ({ navigation })
   };
 
   const handleCancelOwn = (item: PermissionRequest) => {
-    Alert.alert('Cancel Permission?', 'Cancel this permission request?', [
+    AppAlert.alert('Cancel Permission?', 'Cancel this permission request?', [
       { text: 'No', style: 'cancel' },
       {
         text: 'Yes, Cancel',
@@ -145,7 +145,7 @@ export const PermissionsScreen: React.FC<{ navigation: any }> = ({ navigation })
             await permissionsApi.cancelRequest(item.id);
             await loadAll();
           } catch (err: any) {
-            Alert.alert('Error', err?.message || 'Failed to cancel');
+            AppAlert.alert('Error', err?.message || 'Failed to cancel');
           } finally {
             setActingId(null);
           }

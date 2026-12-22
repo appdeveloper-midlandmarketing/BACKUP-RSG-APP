@@ -7,8 +7,8 @@ import {
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -19,6 +19,7 @@ import { Button } from '../../components/common/Button';
 import { incidentsApi } from './api';
 import { incidentsStorage } from './storage';
 import { syncManager } from './syncManager';
+import { useCheckInStatus } from './useCheckInStatus';
 import type { MobileIncident, IncidentStatus, IncidentSeverity } from './types';
 
 interface MyIncidentsScreenProps {
@@ -26,6 +27,7 @@ interface MyIncidentsScreenProps {
 }
 
 export const MyIncidentsScreen: React.FC<MyIncidentsScreenProps> = ({ navigation }) => {
+  const { isCheckedIn, isCheckingStatus } = useCheckInStatus();
   const [incidents, setIncidents] = useState<MobileIncident[]>([]);
   const [pendingUploads, setPendingUploads] = useState<MobileIncident[]>([]);
   const [drafts, setDrafts] = useState<MobileIncident[]>([]);
@@ -85,14 +87,14 @@ export const MyIncidentsScreen: React.FC<MyIncidentsScreenProps> = ({ navigation
       const { synced, failed } = await syncManager.syncPendingUploads();
       await loadIncidents();
       if (failed === 0 && synced > 0) {
-        Alert.alert('Sync Complete', `Successfully uploaded ${synced} incident report${synced > 1 ? 's' : ''}.`);
+        AppAlert.alert('Sync Complete', `Successfully uploaded ${synced} incident report${synced > 1 ? 's' : ''}.`);
       } else if (failed > 0) {
-        Alert.alert('Sync Incomplete', `${synced} uploaded, ${failed} failed to upload. Will retry when connection improves.`);
+        AppAlert.alert('Sync Incomplete', `${synced} uploaded, ${failed} failed to upload. Will retry when connection improves.`);
       } else {
-        Alert.alert('Up to Date', 'All incident reports are synced with the server.');
+        AppAlert.alert('Up to Date', 'All incident reports are synced with the server.');
       }
     } catch (err: any) {
-      Alert.alert('Sync Error', err?.message || 'Could not connect to server.');
+      AppAlert.alert('Sync Error', err?.message || 'Could not connect to server.');
     } finally {
       setIsSyncing(false);
     }
@@ -229,11 +231,21 @@ export const MyIncidentsScreen: React.FC<MyIncidentsScreenProps> = ({ navigation
             <View style={styles.draftActionRow}>
               <Text style={styles.draftNote}>Saved locally on device</Text>
               <TouchableOpacity
-                style={styles.draftEditBtn}
-                onPress={() => navigation.navigate('ReportIncident', { draftId: item.id })}
+                style={[styles.draftEditBtn, !isCheckedIn && { opacity: 0.45 }]}
+                disabled={!isCheckedIn}
+                onPress={() => {
+                  if (!isCheckedIn) return;
+                  navigation.navigate('ReportIncident', { draftId: item.id });
+                }}
               >
-                <MaterialCommunityIcons name="pencil" size={14} color={theme.colors.primary} />
-                <Text style={styles.draftEditText}>Edit Draft</Text>
+                <MaterialCommunityIcons
+                  name="pencil"
+                  size={14}
+                  color={isCheckedIn ? theme.colors.primary : theme.colors.textDim}
+                />
+                <Text style={[styles.draftEditText, !isCheckedIn && { color: theme.colors.textDim }]}>
+                  Edit Draft
+                </Text>
               </TouchableOpacity>
             </View>
           )}
@@ -261,11 +273,31 @@ export const MyIncidentsScreen: React.FC<MyIncidentsScreenProps> = ({ navigation
         title="My Incidents"
         onPressBack={() => navigation.goBack()}
         rightAction={
-          <TouchableOpacity onPress={() => navigation.navigate('ReportIncident')} style={styles.headerPlusBtn}>
-            <MaterialCommunityIcons name="plus" size={24} color={theme.colors.primary} />
+          <TouchableOpacity
+            onPress={() => {
+              if (!isCheckedIn) return;
+              navigation.navigate('ReportIncident');
+            }}
+            disabled={!isCheckedIn}
+            style={[styles.headerPlusBtn, !isCheckedIn && { opacity: 0.4 }]}
+          >
+            <MaterialCommunityIcons
+              name="plus"
+              size={24}
+              color={isCheckedIn ? theme.colors.primary : theme.colors.textDim}
+            />
           </TouchableOpacity>
         }
       />
+
+      {!isCheckingStatus && !isCheckedIn && (
+        <View style={styles.disabledNoticeBanner}>
+          <MaterialCommunityIcons name="lock-outline" size={16} color={theme.colors.textMuted} />
+          <Text style={styles.disabledNoticeText}>
+            Check in to your shift to report or edit incidents.
+          </Text>
+        </View>
+      )}
 
       {/* Filter Tabs */}
       <View style={styles.tabBar}>
@@ -339,7 +371,11 @@ export const MyIncidentsScreen: React.FC<MyIncidentsScreenProps> = ({ navigation
                 title="Report New Incident"
                 variant="primary"
                 size="md"
-                onPress={() => navigation.navigate('ReportIncident')}
+                disabled={!isCheckedIn}
+                onPress={() => {
+                  if (!isCheckedIn) return;
+                  navigation.navigate('ReportIncident');
+                }}
                 style={{ marginTop: 16 }}
               />
             </View>
@@ -357,6 +393,22 @@ const styles = StyleSheet.create({
   },
   headerPlusBtn: {
     padding: 6,
+  },
+  disabledNoticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: theme.colors.inkMuted,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+  },
+  disabledNoticeText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: theme.colors.textMuted,
   },
   tabBar: {
     flexDirection: 'row',

@@ -171,7 +171,7 @@ export const PayrollProfileCard: React.FC<PayrollProfileCardProps> = ({ navigati
             {newRepliesCount > 0 ? `${newRepliesCount} NEW` : 'PAYROLL'}
           </Text>
         </View>
-        <MaterialCommunityIcons name="arrow-top-right" size={18} color={theme.colors.textDim} />
+        
       </View>
       <Text style={styles.gridCardTitle} numberOfLines={1}>
         My Pay
@@ -201,7 +201,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 6,
   },
   pillBadge: {
     paddingHorizontal: 8,
@@ -229,7 +229,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: theme.colors.text,
-    marginBottom: 2,
+    marginBottom: 4,
   },
   gridCardSub: {
     fontSize: 11,

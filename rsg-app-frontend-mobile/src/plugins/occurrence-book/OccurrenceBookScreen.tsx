@@ -9,9 +9,9 @@ import {
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
-  Alert,
   Modal,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -284,7 +284,7 @@ export const OccurrenceBookScreen: React.FC<{
     const trimmedCustom = customDateInput.trim();
     if (trimmedCustom) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmedCustom)) {
-        Alert.alert('Invalid Date', 'Please enter a valid date in YYYY-MM-DD format.');
+        AppAlert.alert('Invalid Date', 'Please enter a valid date in YYYY-MM-DD format.');
         return;
       }
       finalDate = trimmedCustom;

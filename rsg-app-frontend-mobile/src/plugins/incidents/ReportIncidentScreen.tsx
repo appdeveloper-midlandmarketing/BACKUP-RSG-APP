@@ -7,10 +7,10 @@ import {
   TextInput,
   TouchableOpacity,
   Image,
-  Alert,
   ActivityIndicator,
   Platform,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -25,6 +25,7 @@ import { locationService } from '../../services/location';
 import { useAuth } from '../../context/AuthContext';
 import { incidentsApi } from './api';
 import { incidentsStorage } from './storage';
+import { useCheckInStatus } from './useCheckInStatus';
 import type { IncidentCategory, IncidentSeverity, LocalAttachment, MobileIncident } from './types';
 
 interface ReportIncidentScreenProps {
@@ -38,6 +39,7 @@ interface ReportIncidentScreenProps {
 
 export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navigation, route }) => {
   const { user } = useAuth();
+  const { isCheckedIn, isCheckingStatus } = useCheckInStatus();
   const draftId = route?.params?.draftId;
 
   // Form State
@@ -162,7 +164,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
   // Camera / Gallery Handlers
   const handlePickMedia = async (source: 'camera' | 'library') => {
     if (attachments.length >= 10) {
-      Alert.alert('Limit Reached', 'You can attach up to 10 photo or video files per incident report.');
+      AppAlert.alert('Limit Reached', 'You can attach up to 10 photo or video files per incident report.');
       return;
     }
 
@@ -172,7 +174,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
       if (source === 'camera') {
         const cameraPerm = await ImagePicker.requestCameraPermissionsAsync();
         if (!cameraPerm.granted) {
-          Alert.alert('Permission Required', 'Camera access is required to capture incident evidence.');
+          AppAlert.alert('Permission Required', 'Camera access is required to capture incident evidence.');
           return;
         }
         result = await ImagePicker.launchCameraAsync({
@@ -182,7 +184,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
       } else {
         const libraryPerm = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!libraryPerm.granted) {
-          Alert.alert('Permission Required', 'Gallery access is required to choose evidence photos/videos.');
+          AppAlert.alert('Permission Required', 'Gallery access is required to choose evidence photos/videos.');
           return;
         }
         result = await ImagePicker.launchImageLibraryAsync({
@@ -210,7 +212,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
         }
 
         if (fileSize && fileSize > 10 * 1024 * 1024) {
-          Alert.alert('File Too Large', `File "${asset.fileName || 'Asset'}" exceeds the 10 MB size limit.`);
+          AppAlert.alert('File Too Large', `File "${asset.fileName || 'Asset'}" exceeds the 10 MB size limit.`);
           continue;
         }
 
@@ -235,7 +237,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
         setAttachments((prev) => [...prev, ...newFiles].slice(0, 10));
       }
     } catch (err: any) {
-      Alert.alert('Attachment Error', err?.message || 'Could not select media file');
+      AppAlert.alert('Attachment Error', err?.message || 'Could not select media file');
     }
   };
 
@@ -245,6 +247,10 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
 
   // Save Draft Handler
   const handleSaveDraft = async () => {
+    if (!isCheckedIn) {
+      AppAlert.alert('Check-In Required', 'Incident reporting is only active while you are checked in to a shift.');
+      return;
+    }
     setIsSavingDraft(true);
     setErrorMessage(null);
     try {
@@ -272,7 +278,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
       };
 
       await incidentsStorage.saveDraft(draftIncident);
-      Alert.alert('Draft Saved', 'Incident draft has been saved safely on your device.', [
+      AppAlert.alert('Draft Saved', 'Incident draft has been saved safely on your device.', [
         { text: 'OK', onPress: () => navigation.navigate('MyIncidents') },
       ]);
     } catch (err: any) {
@@ -284,6 +290,10 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
 
   // Submit Incident Handler
   const handleSubmit = async () => {
+    if (!isCheckedIn) {
+      AppAlert.alert('Check-In Required', 'Incident reporting is only active while you are checked in to a shift.');
+      return;
+    }
     setErrorMessage(null);
 
     // Validation (matching backend zod schema)
@@ -366,7 +376,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
       setIsSubmitting(false);
       setUploadProgress(null);
 
-      Alert.alert(
+      AppAlert.alert(
         'Incident Submitted',
         `Incident ${result.incident_number || 'report'} submitted for review.`,
         [{ text: 'View Incidents', onPress: () => navigation.navigate('MyIncidents') }]
@@ -385,7 +395,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
           err?.response?.data?.error?.message ||
           'Unable to submit incident. Please check all required fields.';
         setErrorMessage(msg);
-        Alert.alert('Submission Failed', msg);
+        AppAlert.alert('Submission Failed', msg);
         return;
       }
 
@@ -396,7 +406,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
         await incidentsStorage.deleteDraft(draftId);
       }
 
-      Alert.alert(
+      AppAlert.alert(
         'Saved Offline (Pending Upload)',
         'Offline. Incident report and media saved locally and will upload when connection returns.',
         [{ text: 'OK', onPress: () => navigation.navigate('MyIncidents') }]
@@ -418,6 +428,14 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
         contentContainerStyle={styles.contentContainer}
         keyboardShouldPersistTaps="handled"
       >
+        {!isCheckingStatus && !isCheckedIn && (
+          <View style={styles.errorBanner}>
+            <MaterialCommunityIcons name="lock-outline" size={18} color={theme.colors.danger} />
+            <Text style={styles.errorText}>
+              Incident reporting is disabled. Please check in to your shift first.
+            </Text>
+          </View>
+        )}
         {/* Error Banner */}
         {errorMessage && (
           <View style={styles.errorBanner}>
@@ -721,7 +739,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
             variant="outline"
             size="lg"
             onPress={handleSaveDraft}
-            disabled={isSubmitting || isSavingDraft}
+            disabled={!isCheckedIn || isSubmitting || isSavingDraft}
             leftIcon={<MaterialCommunityIcons name="content-save-outline" size={20} color={theme.colors.ink} style={{ marginRight: 6 }} />}
           />
 
@@ -731,7 +749,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
             size="lg"
             onPress={handleSubmit}
             isLoading={isSubmitting}
-            disabled={isSubmitting || isSavingDraft}
+            disabled={!isCheckedIn || isSubmitting || isSavingDraft}
             leftIcon={<MaterialCommunityIcons name="send-check-outline" size={20} color="#ffffff" style={{ marginRight: 6 }} />}
           />
         </View>

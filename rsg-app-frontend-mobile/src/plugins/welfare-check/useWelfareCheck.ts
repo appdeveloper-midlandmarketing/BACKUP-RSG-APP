@@ -1,5 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Alert, AppState } from 'react-native';
+import {
+  useState,
+  useEffect,
+  useCallback } from 'react';
+import { Alert,
+  AppState,
+} from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { ActiveWelfareCheck, PendingWelfareResponse, ShiftWelfareSettings } from './types';
 import { welfareMobileApi } from './api';
 import { welfareStorage } from './storage';
@@ -71,6 +77,7 @@ let lastPolledShiftId: string | null = null;
 let isPollingWelfare = false;
 let lastSettingsFetchedAtMs = 0;
 let lastSettingsAttemptedAtMs = 0;
+let lastDuePollAtMs = 0;
 
 const WELFARE_POLL_INTERVAL_MS = 20_000;
 const SETTINGS_REFRESH_INTERVAL_MS = 120_000;
@@ -242,7 +249,8 @@ function startTimers() {
             remainingSeconds: 0,
             bannerDismissed: false,
           });
-          Alert.alert(
+          pollActiveWelfare();
+          AppAlert.alert(
             'Welfare Window Expired',
             'No response was recorded within 10 minutes. An operational alert was escalated to operations.'
           );
@@ -250,11 +258,16 @@ function startTimers() {
           setState({ remainingSeconds: state.remainingSeconds - 1 });
         }
       } else {
+        const wasAboutToTrigger = state.nextCheckSeconds <= 1 && Boolean(state.settings?.enabled);
         const timing = computeNextCheckTiming();
         setState({
           nextCheckSeconds: timing.nextCheckSeconds,
           nextCheckTimeStr: timing.nextCheckTimeStr,
         });
+        if (wasAboutToTrigger && Date.now() - lastDuePollAtMs > 15_000) {
+          lastDuePollAtMs = Date.now();
+          pollActiveWelfare();
+        }
       }
     }, 1000);
   }
@@ -395,7 +408,7 @@ export const welfareController = {
           (locErr.type === 'PERMISSION_DENIED' || locErr.type === 'SERVICES_DISABLED')
         ) {
           setState({ locationStatus: 'GPS off — recorded with device time' });
-          Alert.alert(
+          AppAlert.alert(
             'Location Check',
             locErr.message,
             [

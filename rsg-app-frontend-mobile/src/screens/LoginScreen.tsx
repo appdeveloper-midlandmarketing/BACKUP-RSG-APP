@@ -73,12 +73,7 @@ const LoginField: React.FC<LoginFieldProps> = ({
 };
 
 export const LoginScreen: React.FC = () => {
-  const {
-    login,
-    loginWithBiometrics,
-    biometricStatus,
-    biometricsEnabled,
-  } = useAuth();
+  const { login } = useAuth();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
 
@@ -89,7 +84,6 @@ export const LoginScreen: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [serverUrl, setServerUrl] = useState('');
   const [showContact, setShowContact] = useState(false);
-  const [hasBiometricSession, setHasBiometricSession] = useState(false);
   const [showServerModal, setShowServerModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [customServerInput, setCustomServerInput] = useState('');
@@ -104,10 +98,6 @@ export const LoginScreen: React.FC = () => {
       authStorage.getServerUrl().then((url) => {
         setServerUrl(url);
         setCustomServerInput(url);
-      });
-      // Check if device biometrics login is enabled and a session is stored
-      authStorage.getBiometricSession().then((session) => {
-        setHasBiometricSession(!!session);
       });
     }, [])
   );
@@ -153,26 +143,6 @@ export const LoginScreen: React.FC = () => {
     setTestStatus(null);
     setShowServerModal(false);
     setErrorMessage(null);
-  };
-
-  // Biometric unlock is OPTIONAL and manual-only: it is never auto-triggered
-  // on mount, so it can never block normal email/password login.
-  const handleBiometricUnlock = async () => {
-    setErrorMessage(null);
-    setIsLoading(true);
-    try {
-      const ok = await loginWithBiometrics();
-      if (!ok) {
-        setHasBiometricSession(false);
-      }
-    } catch (err: any) {
-      setHasBiometricSession(false);
-      setErrorMessage(
-        err?.message || 'Biometric session expired. Please sign in with your password.'
-      );
-    } finally {
-      setIsLoading(false);
-    }
   };
 
   const handleLogin = async () => {
@@ -476,35 +446,6 @@ export const LoginScreen: React.FC = () => {
                     </View>
                   )}
                 </TouchableOpacity>
-
-                {/* Native Device Biometric Login Button (Face ID / Fingerprint) */}
-                {biometricsEnabled && biometricStatus.isAvailable && hasBiometricSession && (
-                  <TouchableOpacity
-                    style={styles.faceAuthButton}
-                    onPress={handleBiometricUnlock}
-                    activeOpacity={0.85}
-                    disabled={isLoading}
-                  >
-                    <View style={styles.buttonContentRow}>
-                      <MaterialCommunityIcons
-                        name={
-                          biometricStatus.biometryType === 'FaceID'
-                            ? 'face-recognition'
-                            : 'fingerprint'
-                        }
-                        size={21}
-                        color={theme.colors.primary}
-                      />
-                      <Text style={styles.faceAuthButtonText}>
-                        {biometricStatus.biometryType === 'FaceID'
-                          ? 'Sign in with Face ID'
-                          : biometricStatus.biometryType === 'TouchID'
-                            ? 'Sign in with Fingerprint'
-                            : 'Biometric Login'}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                )}
               </View>
 
               {/* Bottom Contact Us Section */}

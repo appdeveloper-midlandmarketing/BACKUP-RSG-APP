@@ -1,4 +1,5 @@
 export type ShortcutTriggerSource =
+  | 'volume_hold_native'
   | 'power_button_native'
   | 'screen_toggle_fallback'
   | 'deep_link'
@@ -6,6 +7,7 @@ export type ShortcutTriggerSource =
 
 export interface SosShortcutSettings {
   enabled: boolean;
+  holdDurationMs: number;
   pressCountThreshold: number;
   windowMs: number;
   countdownSeconds: number;
@@ -14,6 +16,7 @@ export interface SosShortcutSettings {
 
 export const DEFAULT_SOS_SHORTCUT_SETTINGS: SosShortcutSettings = {
   enabled: false,
+  holdDurationMs: 3000,
   pressCountThreshold: 3,
   windowMs: 2500,
   countdownSeconds: 3,
@@ -27,5 +30,8 @@ export interface PermissionStatusSummary {
   locationForeground: PermissionState;
   locationBackground: PermissionState;
   androidNotifications: PermissionState | 'not_applicable';
+  androidAccessibility: PermissionState | 'not_applicable';
+  androidOverlay: PermissionState | 'not_applicable';
+  androidBatteryUnrestricted: PermissionState | 'not_applicable';
   nativeModuleAvailable: boolean;
 }

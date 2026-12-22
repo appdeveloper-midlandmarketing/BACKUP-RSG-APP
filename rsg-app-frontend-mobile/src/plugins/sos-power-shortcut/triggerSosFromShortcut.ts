@@ -13,8 +13,9 @@ export interface SosTriggerResult {
 }
 
 const SOURCE_LABELS: Record<ShortcutTriggerSource, string> = {
-  power_button_native: 'Triggered via 3x Power Button hardware shortcut',
-  screen_toggle_fallback: 'Triggered via 3x rapid screen lock/unlock shortcut',
+  volume_hold_native: 'Triggered via 3-second Volume button hold SOS shortcut',
+  power_button_native: 'Triggered via hardware button SOS shortcut',
+  screen_toggle_fallback: 'Triggered via rapid screen lock/unlock shortcut',
   deep_link: 'Triggered via device SOS shortcut link',
   manual_test: 'Triggered via SOS Shortcut test action',
 };

@@ -62,6 +62,35 @@ function withSosPowerShortcut(config) {
           ],
         });
       }
+      const hasAccessibilityService = application.service.some(
+        (s) => s.$?.['android:name'] === '.SosVolumeHoldAccessibilityService'
+      );
+      if (!hasAccessibilityService) {
+        application.service.push({
+          $: {
+            'android:name': '.SosVolumeHoldAccessibilityService',
+            'android:permission': 'android.permission.BIND_ACCESSIBILITY_SERVICE',
+            'android:exported': 'false',
+          },
+          'intent-filter': [
+            {
+              action: [
+                {
+                  $: { 'android:name': 'android.accessibilityservice.AccessibilityService' },
+                },
+              ],
+            },
+          ],
+          'meta-data': [
+            {
+              $: {
+                'android:name': 'android.accessibilityservice',
+                'android:resource': '@xml/sos_accessibility_service_config',
+              },
+            },
+          ],
+        });
+      }
     }
 
     return modConfig;

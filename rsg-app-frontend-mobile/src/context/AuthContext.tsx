@@ -15,11 +15,16 @@ interface AuthContextType {
   /** True only during the one-time startup restore. Never toggled by login. */
   isLoading: boolean;
   isAuthenticated: boolean;
+  isLocked: boolean;
+  needsPinSetup: boolean;
   biometricStatus: BiometricStatus;
   biometricsEnabled: boolean;
   login: (credentials: LoginCredentials) => Promise<void>;
   loginWithBiometrics: () => Promise<boolean>;
   loginWithFaceAuth: (enrolled: EnrolledFaceData) => Promise<boolean>;
+  setupAppPin: (pin: string) => Promise<void>;
+  unlockWithPin: (pin: string) => Promise<boolean>;
+  unlockWithBiometrics: () => Promise<boolean>;
   logout: () => Promise<void>;
   toggleBiometrics: (enabled: boolean) => Promise<boolean>;
   refreshUser: () => Promise<void>;
@@ -37,6 +42,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLocked, setIsLocked] = useState<boolean>(false);
+  const [needsPinSetup, setNeedsPinSetup] = useState<boolean>(false);
   const [biometricsEnabled, setBiometricsEnabled] = useState<boolean>(false);
   const [biometricStatus, setBiometricStatus] = useState<BiometricStatus>({
     isAvailable: false,
@@ -49,20 +56,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let cancelled = false;
 
     const restoreSession = async (): Promise<void> => {
-      const [storedToken, storedUser, bioEnabled, bioSession] = await Promise.all([
+      const [storedToken, storedUser, bioEnabled, bioSession, detectedBioStatus] = await Promise.all([
         authStorage.getAccessToken(),
         authStorage.getUser(),
         authStorage.isBiometricsEnabled(),
         authStorage.getBiometricSession(),
+        biometricsService.checkStatus().catch(() => ({
+          isAvailable: false,
+          hasHardware: false,
+          isEnrolled: false,
+          biometryType: 'None' as const,
+        })),
       ]);
 
       if (cancelled) return;
 
+      setBiometricStatus(detectedBioStatus);
       setBiometricsEnabled(bioEnabled && !!bioSession);
 
       if (storedToken && storedUser) {
+        const existingPin = await authStorage.getAppPin(storedUser.id);
+        if (cancelled) return;
+
         setToken(storedToken);
         setUser(storedUser);
+        if (existingPin) {
+          // Cold start with an active session: lock the app until unlocked via Fingerprint/Face or PIN.
+          setIsLocked(true);
+          setNeedsPinSetup(false);
+        } else {
+          setIsLocked(false);
+          setNeedsPinSetup(true);
+        }
         offlineQueue.startPeriodicSync();
         // Refresh user profile in background so newly updated fields (e.g. break_minutes) are synced
         api
@@ -77,6 +102,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         // Partial / corrupt session – never trust a token without a user.
         await authStorage.clearAuth();
+        setIsLocked(false);
+        setNeedsPinSetup(false);
       }
     };
 
@@ -93,17 +120,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await authStorage.clearAuth();
           setToken(null);
           setUser(null);
+          setIsLocked(false);
+          setNeedsPinSetup(false);
         }
       } finally {
-        // Biometric availability is checked in the background and must NEVER
-        // block startup or password login – it simply enables an optional
-        // unlock button once resolved.
-        biometricsService
-          .checkStatus()
-          .then((status) => {
-            if (!cancelled) setBiometricStatus(status);
-          })
-          .catch(() => {});
         if (!cancelled) setIsLoading(false);
       }
     };
@@ -115,6 +135,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSessionExpiredHandler(() => {
       setUser(null);
       setToken(null);
+      setIsLocked(false);
+      setNeedsPinSetup(false);
       offlineQueue.stopPeriodicSync();
     });
 
@@ -132,8 +154,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    */
   const login = async (credentials: LoginCredentials) => {
     const auth = await api.login(credentials);
+    const existingPin = await authStorage.getAppPin(auth.user.id);
     setToken(auth.accessToken);
     setUser(auth.user);
+    setIsLocked(false);
+    setNeedsPinSetup(!existingPin);
     offlineQueue.startPeriodicSync();
 
     // Keep the biometric vault in sync for the same user, or clear it if another user signs in.
@@ -255,6 +280,66 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const setupAppPin = async (pin: string): Promise<void> => {
+    if (!user?.id) {
+      throw new Error('No active user session.');
+    }
+    await authStorage.setAppPin(user.id, pin);
+
+    // Automatically enable device biometrics (Fingerprint / Face ID) when available
+    if (biometricStatus.isAvailable) {
+      const [accessToken, refreshToken] = await Promise.all([
+        authStorage.getAccessToken(),
+        authStorage.getRefreshToken(),
+      ]);
+      const resolvedToken = accessToken || token;
+      if (resolvedToken && refreshToken) {
+        await authStorage.setBiometricSession({
+          accessToken: resolvedToken,
+          refreshToken,
+          user,
+        });
+        await authStorage.setBiometricsEnabled(true);
+        setBiometricsEnabled(true);
+      }
+    }
+
+    setNeedsPinSetup(false);
+    setIsLocked(false);
+  };
+
+  const unlockWithPin = async (pin: string): Promise<boolean> => {
+    if (!user?.id) return false;
+    const storedPin = await authStorage.getAppPin(user.id);
+    if (storedPin && storedPin === pin) {
+      setIsLocked(false);
+      return true;
+    }
+    return false;
+  };
+
+  const unlockWithBiometrics = async (): Promise<boolean> => {
+    if (!biometricStatus.isAvailable) return false;
+
+    const promptLabel =
+      biometricStatus.biometryType === 'FaceID'
+        ? 'Unlock RSG Guard with Face ID'
+        : biometricStatus.biometryType === 'TouchID'
+          ? 'Unlock RSG Guard with Fingerprint'
+          : 'Unlock RSG Guard with Biometrics';
+
+    const success = await biometricsService.authenticate(promptLabel, {
+      disableDeviceFallback: true,
+      cancelLabel: 'Use PIN',
+    });
+
+    if (success) {
+      setIsLocked(false);
+      return true;
+    }
+    return false;
+  };
+
   const logout = async () => {
     try {
       await api.logout();
@@ -262,6 +347,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       offlineQueue.stopPeriodicSync();
       setUser(null);
       setToken(null);
+      setIsLocked(false);
+      setNeedsPinSetup(false);
     }
   };
 
@@ -346,11 +433,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         isLoading,
         isAuthenticated: !!token,
+        isLocked,
+        needsPinSetup,
         biometricStatus,
         biometricsEnabled,
         login,
         loginWithBiometrics,
         loginWithFaceAuth,
+        setupAppPin,
+        unlockWithPin,
+        unlockWithBiometrics,
         logout,
         toggleBiometrics,
         refreshUser,

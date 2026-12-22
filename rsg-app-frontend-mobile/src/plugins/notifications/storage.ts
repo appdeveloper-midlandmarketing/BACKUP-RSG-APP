@@ -179,6 +179,9 @@ export const notificationStorage = {
           parsed.knownLeaveStatuses && typeof parsed.knownLeaveStatuses === 'object'
             ? parsed.knownLeaveStatuses
             : {},
+        knownCheckoutIds: Array.isArray(parsed.knownCheckoutIds)
+          ? parsed.knownCheckoutIds
+          : [],
       };
     } catch {
       return { ...DEFAULT_BASELINE_STATE };
@@ -195,6 +198,7 @@ export const notificationStorage = {
       knownHandoverIds: trimArray(state.knownHandoverIds, 200),
       knownShiftKeys: trimArray(state.knownShiftKeys, 200),
       knownLeaveStatuses: state.knownLeaveStatuses,
+      knownCheckoutIds: trimArray(state.knownCheckoutIds, 200),
     };
     await setItem(`${BASELINE_KEY_PREFIX}${userId}`, JSON.stringify(sanitized));
   },

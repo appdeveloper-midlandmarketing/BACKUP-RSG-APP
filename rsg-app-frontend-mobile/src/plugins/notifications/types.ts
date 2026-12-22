@@ -33,6 +33,7 @@ export interface NotificationBaselineState {
   knownHandoverIds: string[];
   knownShiftKeys: string[];
   knownLeaveStatuses: Record<string, string>;
+  knownCheckoutIds: string[];
 }
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
@@ -50,4 +51,5 @@ export const DEFAULT_BASELINE_STATE: NotificationBaselineState = {
   knownHandoverIds: [],
   knownShiftKeys: [],
   knownLeaveStatuses: {},
+  knownCheckoutIds: [],
 };

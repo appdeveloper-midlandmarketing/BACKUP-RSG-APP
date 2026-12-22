@@ -9,10 +9,10 @@ import {
   Modal,
   TextInput,
   TouchableOpacity,
-  Alert,
   ActivityIndicator,
   Platform,
 } from 'react-native';
+import { AppAlert } from '../components/common/AppAlertModal';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -305,14 +305,14 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
     try {
       await permissionsApi.respondToRequest(item.id, action);
       await loadCalendarData();
-      Alert.alert(
+      AppAlert.alert(
         action === 'accept' ? 'Overtime Assigned' : 'Declined',
         action === 'accept'
           ? `You are assigned to cover ${item.guard_name} (${item.start_time}–${item.end_time}) as overtime.`
           : 'Your response was recorded. If all guards decline, Admin will resolve it.'
       );
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Action failed');
+      AppAlert.alert('Error', err?.message || 'Action failed');
     } finally {
       setActingPermId(null);
     }

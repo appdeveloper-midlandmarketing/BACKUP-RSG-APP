@@ -9,8 +9,8 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Image,
-  Alert,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -69,14 +69,14 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
 
   const handlePickImages = async () => {
     if (attachments.length >= MAX_ATTACHMENTS) {
-      Alert.alert('Limit Reached', 'You can attach up to 5 files per entry.');
+      AppAlert.alert('Limit Reached', 'You can attach up to 5 files per entry.');
       return;
     }
 
     try {
       const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Needed', 'Camera roll access is required to attach images.');
+        AppAlert.alert('Permission Needed', 'Camera roll access is required to attach images.');
         return;
       }
 
@@ -91,7 +91,7 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
         const newFiles: LocalAttachment[] = [];
         for (const asset of res.assets) {
           if (asset.fileSize && asset.fileSize > MAX_FILE_SIZE_BYTES) {
-            Alert.alert('File Too Large', `Image ${asset.fileName || ''} exceeds the 5 MB limit.`);
+            AppAlert.alert('File Too Large', `Image ${asset.fileName || ''} exceeds the 5 MB limit.`);
             continue;
           }
           newFiles.push({
@@ -104,20 +104,20 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
         setAttachments((prev) => [...prev, ...newFiles].slice(0, MAX_ATTACHMENTS));
       }
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to select image.');
+      AppAlert.alert('Error', err?.message || 'Failed to select image.');
     }
   };
 
   const handleTakePhoto = async () => {
     if (attachments.length >= MAX_ATTACHMENTS) {
-      Alert.alert('Limit Reached', 'You can attach up to 5 files per entry.');
+      AppAlert.alert('Limit Reached', 'You can attach up to 5 files per entry.');
       return;
     }
 
     try {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Needed', 'Camera permission is required to capture photos.');
+        AppAlert.alert('Permission Needed', 'Camera permission is required to capture photos.');
         return;
       }
 
@@ -129,7 +129,7 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
       if (!res.canceled && res.assets && res.assets.length > 0) {
         const asset = res.assets[0];
         if (asset.fileSize && asset.fileSize > MAX_FILE_SIZE_BYTES) {
-          Alert.alert('File Too Large', 'Captured photo exceeds 5 MB limit.');
+          AppAlert.alert('File Too Large', 'Captured photo exceeds 5 MB limit.');
           return;
         }
         const file: LocalAttachment = {
@@ -141,13 +141,13 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
         setAttachments((prev) => [...prev, file].slice(0, MAX_ATTACHMENTS));
       }
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to capture photo.');
+      AppAlert.alert('Error', err?.message || 'Failed to capture photo.');
     }
   };
 
   const handlePickDocument = async () => {
     if (attachments.length >= MAX_ATTACHMENTS) {
-      Alert.alert('Limit Reached', 'You can attach up to 5 files per entry.');
+      AppAlert.alert('Limit Reached', 'You can attach up to 5 files per entry.');
       return;
     }
 
@@ -160,7 +160,7 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
       if (!res.canceled && res.assets && res.assets.length > 0) {
         const doc = res.assets[0];
         if (doc.size && doc.size > MAX_FILE_SIZE_BYTES) {
-          Alert.alert('File Too Large', 'Selected PDF/file exceeds 5 MB limit.');
+          AppAlert.alert('File Too Large', 'Selected PDF/file exceeds 5 MB limit.');
           return;
         }
         const file: LocalAttachment = {
@@ -172,7 +172,7 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
         setAttachments((prev) => [...prev, file].slice(0, MAX_ATTACHMENTS));
       }
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to select document.');
+      AppAlert.alert('Error', err?.message || 'Failed to select document.');
     }
   };
 
@@ -184,13 +184,13 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
     try {
       const parsed = new Date(customTimeInput.replace(' ', 'T'));
       if (isNaN(parsed.getTime())) {
-        Alert.alert('Invalid Format', 'Please enter date & time in YYYY-MM-DD HH:MM format.');
+        AppAlert.alert('Invalid Format', 'Please enter date & time in YYYY-MM-DD HH:MM format.');
         return;
       }
       setEventDate(parsed);
       setIsEditingTime(false);
     } catch {
-      Alert.alert('Invalid Format', 'Could not parse date time.');
+      AppAlert.alert('Invalid Format', 'Could not parse date time.');
     }
   };
 
@@ -232,7 +232,7 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
         setUploadProgress(progress);
       });
 
-      Alert.alert('Success', 'Occurrence entry recorded in the Daily Occurrence Book.');
+      AppAlert.alert('Success', 'Occurrence entry recorded in the Daily Occurrence Book.');
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -254,7 +254,7 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
           requestId
         );
 
-        Alert.alert(
+        AppAlert.alert(
           'Offline Mode: Saved Locally',
           'Offline. Entry and attachments saved as Pending upload and will sync when online.',
           [{ text: 'OK', onPress: () => { onSuccess(); onClose(); } }]

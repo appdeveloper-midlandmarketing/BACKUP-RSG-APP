@@ -6,8 +6,8 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Platform,
-  Alert,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { Ionicons } from '@expo/vector-icons';
 import { ActiveWelfareCheck, PendingWelfareResponse, ShiftWelfareSettings } from './types';
 import { welfareMobileApi } from './api';
@@ -179,7 +179,7 @@ export const WelfareHomeCard: React.FC<WelfareHomeCardProps> = ({
           if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
           setActiveCheck(null);
           setFullScreenVisible(false);
-          Alert.alert(
+          AppAlert.alert(
             'Welfare Window Expired',
             'No response was recorded within 10 minutes. An operational alert was escalated to operations.'
           );

@@ -5,11 +5,11 @@ import {
   StyleSheet,
   ScrollView,
   RefreshControl,
-  Alert,
   Pressable,
   Image,
   Modal,
 } from 'react-native';
+import { AppAlert } from '../components/common/AppAlertModal';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect } from '@react-navigation/native';
@@ -51,6 +51,15 @@ const toIsoDate = (d: Date): string => {
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 };
+
+const DATE_CARD_WIDTH = 62;
+const DATE_CARD_HEIGHT = 62;
+const DATE_CARD_GAP = theme.spacing.sm;
+const DATE_STRIP_STEP = DATE_CARD_WIDTH + DATE_CARD_GAP;
+const DATE_STRIP_START_OFFSET = -14;
+const DATE_STRIP_END_OFFSET = 7;
+const TODAY_DATE_INDEX = -DATE_STRIP_START_OFFSET;
+const INITIAL_VISIBLE_DATE_INDEX = -3 - DATE_STRIP_START_OFFSET;
 
 const formatTime12 = (iso?: string | null): string => {
   if (!iso) return '--:--';
@@ -109,9 +118,17 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const [isRefreshingGps, setIsRefreshingGps] = useState<boolean>(false);
 
   const activeShiftRef = useRef<Shift | null>(activeShift);
+  const promptedRemoteCheckoutIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     activeShiftRef.current = activeShift;
   }, [activeShift]);
+
+  const dateScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const hasInitialScrolledDateStripRef = useRef(false);
+  const [dateStripScrollX, setDateStripScrollX] = useState(
+    INITIAL_VISIBLE_DATE_INDEX * DATE_STRIP_STEP
+  );
+  const [dateStripWidth, setDateStripWidth] = useState(0);
 
   const userRef = useRef(user);
   useEffect(() => {
@@ -201,7 +218,15 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     }
   }, [isClockedIn, activeShift, nowMinutes, user?.auto_checkout]);
 
-  // 5-day horizontal date strip centered near today (matching reference UI)
+  useEffect(() => {
+    if (!isClockedIn) return;
+    const id = setInterval(() => {
+      loadShiftData();
+    }, 30_000);
+    return () => clearInterval(id);
+  }, [isClockedIn]);
+
+  // Scrollable date strip centered near today
   const dateStrip = useMemo(() => {
     const base = new Date();
     const items: Array<{
@@ -210,7 +235,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       weekday: string;
       isToday: boolean;
     }> = [];
-    for (let offset = -3; offset <= 1; offset += 1) {
+    for (let offset = DATE_STRIP_START_OFFSET; offset <= DATE_STRIP_END_OFFSET; offset += 1) {
       const d = new Date(base);
       d.setDate(base.getDate() + offset);
       const iso = toIsoDate(d);
@@ -222,6 +247,20 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       });
     }
     return items;
+  }, [todayStr]);
+
+  const todayLeft = TODAY_DATE_INDEX * DATE_STRIP_STEP;
+  const todayRight = todayLeft + DATE_CARD_WIDTH;
+  const isTodayOffLeft =
+    dateStripWidth > 0 && todayRight < dateStripScrollX + DATE_CARD_WIDTH * 0.5;
+  const isTodayOffRight =
+    dateStripWidth > 0 &&
+    todayLeft > dateStripScrollX + dateStripWidth - DATE_CARD_WIDTH * 0.5;
+
+  const scrollToToday = useCallback(() => {
+    const x = Math.max(0, INITIAL_VISIBLE_DATE_INDEX * DATE_STRIP_STEP);
+    dateScrollRef.current?.scrollTo({ x, animated: true });
+    setSelectedDate(todayStr);
   }, [todayStr]);
 
   // 1. Load shift data, active attendance & monthly attendance history
@@ -337,6 +376,47 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             accumulatedSeconds: historyDailyBreak,
             startMs: null,
           });
+
+          const latestRemoteCheckout = todayHistory
+            .filter((rec) => {
+              if (!rec?.id || !rec.check_out_at) return false;
+              const notesLower = String(rec.notes || '').toLowerCase();
+              return (
+                Boolean(rec.system_generated) ||
+                notesLower.includes('auto check-out') ||
+                notesLower.includes('force checked-out')
+              );
+            })
+            .sort(
+              (a, b) =>
+                new Date(b.check_out_at!).getTime() - new Date(a.check_out_at!).getTime()
+            )[0];
+
+          if (latestRemoteCheckout?.id) {
+            const cacheKey = `prompted_remote_checkout_${userRef.current?.id || 'anon'}`;
+            const cachedIds =
+              (await offlineDb.getCache<string[]>(cacheKey)) || [];
+            for (const cid of cachedIds) {
+              promptedRemoteCheckoutIdsRef.current.add(cid);
+            }
+
+            if (!promptedRemoteCheckoutIdsRef.current.has(latestRemoteCheckout.id)) {
+              promptedRemoteCheckoutIdsRef.current.add(latestRemoteCheckout.id);
+              const nextIds = Array.from(promptedRemoteCheckoutIdsRef.current).slice(-50);
+              await offlineDb.setCache(cacheKey, nextIds);
+              setLastClockOutEvent({
+                timestamp: Date.now(),
+                branchId:
+                  (latestRemoteCheckout as any).shift?.branch?.id ||
+                  activeShiftRef.current?.branch?.id ||
+                  userRef.current?.branch?.id,
+                shiftId:
+                  latestRemoteCheckout.shift_id ||
+                  activeShiftRef.current?.id ||
+                  null,
+              });
+            }
+          }
         } else {
           const stored = await authStorage.getBreakState();
           if (stored && stored.date === todayStr) {
@@ -661,7 +741,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
   const startBreakAction = async () => {
     if (!isClockedIn) {
-      Alert.alert(
+      AppAlert.alert(
         'Clock In Required',
         'Please check in to your shift before starting a break.'
       );
@@ -712,7 +792,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       });
       notifyMobileAttendanceEvent();
     } catch (err: any) {
-      Alert.alert('Break Error', err?.message || 'Unable to start break.');
+      AppAlert.alert('Break Error', err?.message || 'Unable to start break.');
     } finally {
       setIsActionLoading(false);
     }
@@ -777,7 +857,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       });
       notifyMobileAttendanceEvent();
     } catch (err: any) {
-      Alert.alert('Break Error', err?.message || 'Unable to stop break.');
+      AppAlert.alert('Break Error', err?.message || 'Unable to stop break.');
     } finally {
       setIsActionLoading(false);
     }
@@ -797,7 +877,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     const targetShift = activeShift || (currentAttendance as any)?.shift;
     const targetShiftId = targetShift?.id || currentAttendance?.shift_id;
     if (!targetShiftId) {
-      Alert.alert('Attendance Error', 'No active shift identifier found to clock out.');
+      AppAlert.alert('Attendance Error', 'No active shift identifier found to clock out.');
       return;
     }
 
@@ -881,7 +961,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       };
 
       if ('isOffline' in result && result.isOffline) {
-        Alert.alert(
+        AppAlert.alert(
           'Clock-Out Saved Offline',
           'Clock-out has been recorded locally in the offline queue and will sync automatically.',
           [{ text: 'OK', onPress: triggerClockOutEvent }],
@@ -893,14 +973,14 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         const breakMins = checkoutRecord?.break_minutes ?? 0;
         const breakSummary = breakMins > 0 ? ` Break time recorded: ${breakMins}m.` : '';
         if (checkoutRecord?.status === 'absent') {
-          Alert.alert(
+          AppAlert.alert(
             'Marked Absent',
             `Checked out 3 times during ${targetShift?.name || 'this shift'}. Shift marked absent; you cannot check in again.${breakSummary}`,
             [{ text: 'OK', onPress: triggerClockOutEvent }],
             { cancelable: true, onDismiss: triggerClockOutEvent }
           );
         } else {
-          Alert.alert(
+          AppAlert.alert(
             'Shift Concluded',
             `Successfully clocked out of ${targetShift?.name || 'shift'}.${breakSummary}`,
             [{ text: 'OK', onPress: triggerClockOutEvent }],
@@ -913,7 +993,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       notifyMobileAttendanceEvent();
     } catch (err: any) {
       setSwipeResetCounter((c) => c + 1);
-      Alert.alert(
+      AppAlert.alert(
         'Check-Out Failed',
         err?.message || 'Unable to complete check-out.'
       );
@@ -987,13 +1067,13 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
     if ('isOffline' in result && result.isOffline) {
       setIsAttendancePending(true);
-      Alert.alert(
+      AppAlert.alert(
         'Clock-In Saved Offline',
         'Offline. Check-in saved locally and will sync automatically when online.'
       );
     } else {
       setIsAttendancePending(false);
-      Alert.alert('Shift Started', `Clocked into ${targetShift?.name || 'shift'} successfully.`);
+      AppAlert.alert('Shift Started', `Clocked into ${targetShift?.name || 'shift'} successfully.`);
       loadShiftData();
       notifyMobileAttendanceEvent();
     }
@@ -1027,7 +1107,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     } catch (err: any) {
       setPendingLivenessCheckIn(null);
       setSwipeResetCounter((c) => c + 1);
-      Alert.alert(
+      AppAlert.alert(
         'Check-In Failed',
         err?.message || 'Unable to complete verified check-in.'
       );
@@ -1040,7 +1120,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     if (isActionLoading) return;
 
     if (!isViewingToday && !isClockedIn) {
-      Alert.alert('Cannot Clock In', 'Check-in is only available for today.');
+      AppAlert.alert('Cannot Clock In', 'Check-in is only available for today.');
       return;
     }
 
@@ -1048,12 +1128,12 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     const targetShiftId = targetShift?.id || currentAttendance?.shift_id;
 
     if (!isClockedIn && !targetShift) {
-      Alert.alert('No Shift Assigned', 'You do not currently have a shift assigned to clock in.');
+      AppAlert.alert('No Shift Assigned', 'You do not currently have a shift assigned to clock in.');
       return;
     }
 
     if (!isClockedIn && isBeforeShiftStart) {
-      Alert.alert(
+      AppAlert.alert(
         'Early Check-In Restricted',
         `You cannot check in before your shift starts at ${targetShift?.start_time}.`
       );
@@ -1061,7 +1141,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     }
 
     if (!isClockedIn && isAfterShiftEnd) {
-      Alert.alert(
+      AppAlert.alert(
         'Shift Ended',
         `Your shift ended at ${targetShift?.end_time}. Check-in is closed.`
       );
@@ -1069,7 +1149,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     }
 
     if (isClockedIn && !targetShiftId) {
-      Alert.alert('Attendance Error', 'No active shift identifier found to clock out.');
+      AppAlert.alert('Attendance Error', 'No active shift identifier found to clock out.');
       return;
     }
 
@@ -1098,7 +1178,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           const msg =
             geofence.errorMessage ||
             `You are ${geofence.distanceMeters} m from ${targetBranch.name}, allowed ${targetBranch.radius_m} m`;
-          Alert.alert('Geofence Boundary Violation', msg);
+          AppAlert.alert('Geofence Boundary Violation', msg);
           setIsActionLoading(false);
           return;
         }
@@ -1159,7 +1239,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                   minute: '2-digit',
                 })
               : 'earlier';
-            Alert.alert(
+            AppAlert.alert(
               'Already Checked In',
               `Already checked in since ${timeStr}. Check out when your shift ends.`
             );
@@ -1167,7 +1247,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           }
         } catch {
           setIsClockedIn(true);
-          Alert.alert(
+          AppAlert.alert(
             'Already Checked In',
             'Already checked in. You can check out when ready.'
           );
@@ -1179,23 +1259,23 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         setLocationError(err.message);
         setLocationErrorType(err.type);
         if (err.type === 'PERMISSION_DENIED') {
-          Alert.alert('Location Permission Denied', err.message, [
+          AppAlert.alert('Location Permission Denied', err.message, [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Open Settings', onPress: () => locationService.openSettings() },
           ]);
         } else if (err.type === 'SERVICES_DISABLED') {
-          Alert.alert('Location Turned Off', err.message, [
+          AppAlert.alert('Location Turned Off', err.message, [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Open Settings', onPress: () => locationService.openSettings() },
           ]);
         } else if (err.type === 'POOR_ACCURACY') {
-          Alert.alert('Weak GPS Signal', err.message);
+          AppAlert.alert('Weak GPS Signal', err.message);
         } else {
-          Alert.alert('Location Error', err.message);
+          AppAlert.alert('Location Error', err.message);
         }
       } else {
         const errorMsg = err.message || 'Operation failed. Please try again.';
-        Alert.alert('Attendance Error', errorMsg);
+        AppAlert.alert('Attendance Error', errorMsg);
       }
     } finally {
       setIsActionLoading(false);
@@ -1424,7 +1504,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         .catch(() => {});
     }
 
-    Alert.alert(
+    AppAlert.alert(
       'Break Time Exceeded',
       message,
       [{ text: 'OK' }],
@@ -1624,46 +1704,119 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       {(() => {
         const leftPaneContent = (
           <>
-              {/* Horizontal Date Strip (Black cards by default + Red on-press/selected) */}
+              {/* Scrollable Date Strip with Return-to-Today Edge Arrows */}
               <View style={styles.dateStripRow}>
-                {dateStrip.map((d) => {
-                  const isSelected = d.iso === selectedDate;
-                  return (
-                    <Pressable
-                      key={d.iso}
-                      onPress={() => setSelectedDate(d.iso)}
-                      style={({ pressed }) => [
-                        styles.datePill,
-                        isSelected && styles.datePillSelected,
-                        pressed && styles.datePillPressed,
-                      ]}
-                    >
-                      {({ pressed }) => {
-                        const isActive = isSelected || pressed;
-                        return (
-                          <>
-                            <Text
-                              style={[
-                                styles.dateNum,
-                                isActive && styles.dateNumActive,
-                              ]}
-                            >
-                              {d.dayNum}
-                            </Text>
-                            <Text
-                              style={[
-                                styles.dateWeekday,
-                                isActive && styles.dateWeekdayActive,
-                              ]}
-                            >
-                              {d.weekday}
-                            </Text>
-                          </>
-                        );
-                      }}
-                    </Pressable>
-                  );
-                })}
+                <ScrollView
+                  ref={dateScrollRef}
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  scrollEventThrottle={16}
+                  style={styles.dateScrollView}
+                  contentContainerStyle={styles.dateScrollContent}
+                  onLayout={(e) => {
+                    setDateStripWidth(e.nativeEvent.layout.width);
+                  }}
+                  onScroll={(e) => {
+                    setDateStripScrollX(e.nativeEvent.contentOffset.x);
+                  }}
+                  onContentSizeChange={() => {
+                    if (!hasInitialScrolledDateStripRef.current) {
+                      hasInitialScrolledDateStripRef.current = true;
+                      const x = Math.max(0, INITIAL_VISIBLE_DATE_INDEX * DATE_STRIP_STEP);
+                      dateScrollRef.current?.scrollTo({ x, animated: false });
+                      setDateStripScrollX(x);
+                    }
+                  }}
+                >
+                  {dateStrip.map((d) => {
+                    const isSelected = d.iso === selectedDate;
+                    return (
+                      <Pressable
+                        key={d.iso}
+                        onPress={() => setSelectedDate(d.iso)}
+                        style={({ pressed }) => [
+                          styles.datePill,
+                          isSelected && styles.datePillSelected,
+                          pressed && styles.datePillPressed,
+                        ]}
+                      >
+                        {({ pressed }) => {
+                          const isActive = isSelected || pressed;
+                          return (
+                            <>
+                              <Text
+                                style={[
+                                  styles.dateNum,
+                                  isActive && styles.dateNumActive,
+                                ]}
+                              >
+                                {d.dayNum}
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.dateWeekday,
+                                  isActive && styles.dateWeekdayActive,
+                                ]}
+                              >
+                                {d.weekday}
+                              </Text>
+                            </>
+                          );
+                        }}
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                {isTodayOffLeft && (
+                  <Pressable
+                    onPress={scrollToToday}
+                    accessibilityRole="button"
+                    accessibilityLabel="Scroll left to today"
+                    style={({ pressed }) => [
+                      styles.dateArrowBtn,
+                      styles.dateArrowLeft,
+                      pressed && styles.datePillPressed,
+                    ]}
+                  >
+                    {({ pressed }) => (
+                      <MaterialCommunityIcons
+                        name="chevron-left"
+                        size={28}
+                        color={
+                          pressed
+                            ? theme.colors.dateStripActiveText
+                            : theme.colors.dateStripDefaultText
+                        }
+                      />
+                    )}
+                  </Pressable>
+                )}
+
+                {isTodayOffRight && (
+                  <Pressable
+                    onPress={scrollToToday}
+                    accessibilityRole="button"
+                    accessibilityLabel="Scroll right to today"
+                    style={({ pressed }) => [
+                      styles.dateArrowBtn,
+                      styles.dateArrowRight,
+                      pressed && styles.datePillPressed,
+                    ]}
+                  >
+                    {({ pressed }) => (
+                      <MaterialCommunityIcons
+                        name="chevron-right"
+                        size={28}
+                        color={
+                          pressed
+                            ? theme.colors.dateStripActiveText
+                            : theme.colors.dateStripDefaultText
+                        }
+                      />
+                    )}
+                  </Pressable>
+                )}
               </View>
 
               {/* Offline Queue Warning Banner */}
@@ -1707,13 +1860,22 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
               {/* Today Attendance Header */}
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>{selectedDateLabel}</Text>
+                <Text
+                  style={styles.sectionTitle}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  {selectedDateLabel}
+                </Text>
                 {welfareCheckPlugin.enabled && (
-                  <WelfareCountdownBadge
-                    isClockedIn={isClockedIn}
-                    activeShift={activeShift}
-                    currentAttendance={currentAttendance}
-                  />
+                  <View style={styles.welfareBadgeSlot}>
+                    <WelfareCountdownBadge
+                      isClockedIn={isClockedIn}
+                      activeShift={activeShift}
+                      currentAttendance={currentAttendance}
+                    />
+                  </View>
                 )}
               </View>
 
@@ -2385,14 +2547,47 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   dateStripRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: theme.spacing.sm,
-    marginBottom: theme.spacing.lg,
+    position: 'relative',
+    marginTop: -6,
+    marginBottom: theme.spacing.lg - 6,
+  },
+  dateScrollView: {
+    zIndex: 1,
+    elevation: 1,
+  },
+  dateScrollContent: {
+    paddingHorizontal: 2,
+    paddingVertical: 10,
+    gap: DATE_CARD_GAP,
+    alignItems: 'center',
+  },
+  dateArrowBtn: {
+    position: 'absolute',
+    top: 10,
+    width: DATE_CARD_WIDTH,
+    height: DATE_CARD_HEIGHT,
+    borderRadius: theme.borderRadius.lg,
+    backgroundColor: theme.colors.dateStripDefaultBg,
+    borderWidth: 1,
+    borderColor: theme.colors.dateStripDefaultBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 20,
+    shadowColor: theme.colors.black,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.45,
+    shadowRadius: 12,
+    elevation: 16,
+  },
+  dateArrowLeft: {
+    left: 0,
+  },
+  dateArrowRight: {
+    right: 0,
   },
   datePill: {
-    flex: 1,
-    paddingVertical: 12,
+    width: DATE_CARD_WIDTH,
+    height: DATE_CARD_HEIGHT,
     borderRadius: theme.borderRadius.lg,
     backgroundColor: theme.colors.dateStripDefaultBg,
     borderWidth: 1,
@@ -2403,7 +2598,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.26,
     shadowRadius: 8,
-    elevation: 5,
+    elevation: 4,
   },
   datePillSelected: {
     backgroundColor: theme.colors.dateStripActiveBg,
@@ -2412,7 +2607,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.42,
     shadowRadius: 10,
-    elevation: 7,
+    elevation: 6,
   },
   datePillPressed: {
     backgroundColor: theme.colors.dateStripActiveBg,
@@ -2487,12 +2682,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: theme.spacing.sm,
     marginBottom: theme.spacing.md,
   },
   sectionTitle: {
+    flex: 1,
     fontSize: theme.typography.fontSizes.md,
     fontWeight: '800',
     color: theme.colors.ink,
+  },
+  welfareBadgeSlot: {
+    flexShrink: 0,
   },
   metricsGrid: {
     flexDirection: 'row',

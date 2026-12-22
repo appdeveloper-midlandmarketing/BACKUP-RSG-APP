@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Linking,
@@ -15,6 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -250,13 +250,13 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
     rawSize?: number | null
   ) => {
     if (replyAttachments.length >= MAX_ATTACHMENTS) {
-      Alert.alert('Limit Reached', `Maximum ${MAX_ATTACHMENTS} attachments allowed.`);
+      AppAlert.alert('Limit Reached', `Maximum ${MAX_ATTACHMENTS} attachments allowed.`);
       return;
     }
 
     const meta = normalizeAttachmentMeta(uri, rawName, rawMime);
     if (!meta.allowed) {
-      Alert.alert('Unsupported File', 'Only JPG, PNG, and PDF files are allowed.');
+      AppAlert.alert('Unsupported File', 'Only JPG, PNG, and PDF files are allowed.');
       return;
     }
 
@@ -273,7 +273,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
     }
 
     if (size > MAX_FILE_BYTES) {
-      Alert.alert('File Too Large', `"${meta.name}" exceeds the 5 MB limit.`);
+      AppAlert.alert('File Too Large', `"${meta.name}" exceeds the 5 MB limit.`);
       return;
     }
 
@@ -298,7 +298,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
     try {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Permission Needed', 'Camera access is needed to capture a photo.');
+        AppAlert.alert('Permission Needed', 'Camera access is needed to capture a photo.');
         return;
       }
       const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85 });
@@ -307,7 +307,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
         await addAttachment(asset.uri, asset.fileName, asset.mimeType, asset.fileSize);
       }
     } catch (err: any) {
-      Alert.alert('Camera Error', err?.message || 'Could not capture photo.');
+      AppAlert.alert('Camera Error', err?.message || 'Could not capture photo.');
     } finally {
       if (mountedRef.current) setPickingMedia(false);
     }
@@ -318,7 +318,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Permission Needed', 'Photo library access is needed.');
+        AppAlert.alert('Permission Needed', 'Photo library access is needed.');
         return;
       }
       const res = await ImagePicker.launchImageLibraryAsync({
@@ -333,7 +333,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
         }
       }
     } catch (err: any) {
-      Alert.alert('Gallery Error', err?.message || 'Could not choose photo.');
+      AppAlert.alert('Gallery Error', err?.message || 'Could not choose photo.');
     } finally {
       if (mountedRef.current) setPickingMedia(false);
     }
@@ -351,7 +351,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
         await addAttachment(doc.uri, doc.name, doc.mimeType, doc.size);
       }
     } catch (err: any) {
-      Alert.alert('Document Error', err?.message || 'Could not attach document.');
+      AppAlert.alert('Document Error', err?.message || 'Could not attach document.');
     } finally {
       if (mountedRef.current) setPickingMedia(false);
     }
@@ -420,7 +420,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
         setReplyAttachments([]);
         setReplyRequestId(generateRequestId());
         emitPayrollDataChanged();
-        Alert.alert(
+        AppAlert.alert(
           'Saved Offline (Pending upload)',
           'Offline. Reply saved and will send when connection returns.'
         );
@@ -475,7 +475,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
       return;
     }
     Linking.openURL(fullUrl).catch(() => {
-      Alert.alert('Cannot Open File', 'Unable to open this attachment link on your device.');
+      AppAlert.alert('Cannot Open File', 'Unable to open this attachment link on your device.');
     });
   };
 

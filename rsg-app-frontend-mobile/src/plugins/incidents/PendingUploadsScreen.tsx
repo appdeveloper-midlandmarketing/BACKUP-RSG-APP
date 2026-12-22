@@ -5,11 +5,11 @@ import {
   StyleSheet,
   FlatList,
   TouchableOpacity,
-  Alert,
   ActivityIndicator,
   Image,
   RefreshControl,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { theme } from '../../theme';
@@ -55,12 +55,12 @@ export const PendingUploadsScreen: React.FC<PendingUploadsScreenProps> = ({ navi
   const handleRetrySingle = async (item: MobileIncident) => {
     const res = await syncManager.syncItem(item.id, true);
     if (!res.success) {
-      Alert.alert('Upload Failed', res.error || 'Server rejected the report.');
+      AppAlert.alert('Upload Failed', res.error || 'Server rejected the report.');
     }
   };
 
   const handleDeleteSingle = (item: MobileIncident) => {
-    Alert.alert(
+    AppAlert.alert(
       'Delete Pending Report?',
       `Discard "${item.title}" and its ${item.attachments?.length || 0} attached ${(item.attachments?.length || 0) === 1 ? 'file' : 'files'}? This cannot be undone.`,
       [

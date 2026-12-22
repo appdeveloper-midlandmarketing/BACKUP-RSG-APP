@@ -10,8 +10,8 @@ import {
   Linking,
   Vibration,
   Platform,
-  Alert,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { theme } from '../../theme';
@@ -182,10 +182,10 @@ export const SosTriggerModal: React.FC<SosTriggerModalProps> = ({
       if (can) {
         await Linking.openURL(telUrl);
       } else {
-        Alert.alert(label, `Direct dial unavailable. Please call: ${phone}`);
+        AppAlert.alert(label, `Direct dial unavailable. Please call: ${phone}`);
       }
     } catch {
-      Alert.alert(label, `Please call: ${phone}`);
+      AppAlert.alert(label, `Please call: ${phone}`);
     }
   };
 

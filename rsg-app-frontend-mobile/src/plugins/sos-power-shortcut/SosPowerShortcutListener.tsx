@@ -16,9 +16,10 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { theme } from '../../theme';
 import {
   isNativeModuleAvailable,
-  startNativePowerButtonListener,
+  setNativeVolumeHoldConfig,
   stopNativePowerButtonListener,
   subscribeNativeTriplePowerPress,
+  subscribeNativeVolumeHoldSos,
 } from './nativeBridge';
 import { sosShortcutStorage } from './storage';
 import {
@@ -133,38 +134,37 @@ export const SosPowerShortcutListener: React.FC = () => {
     };
   }, []);
 
-  // Native Android power button service + event listener
+  // Native Android 3-second Volume button hold config + event listener
   useEffect(() => {
-    if (!settings.enabled) {
-      stopNativePowerButtonListener();
+    // Stop legacy screen-toggle foreground service if it was running
+    stopNativePowerButtonListener();
+
+    if (!isNativeModuleAvailable()) {
       return;
     }
 
-    let unsubNative = () => {};
-    if (isNativeModuleAvailable()) {
-      startNativePowerButtonListener(
-        settings.pressCountThreshold,
-        settings.windowMs
-      );
-      unsubNative = subscribeNativeTriplePowerPress(() => {
-        initiateShortcutTrigger('power_button_native');
-      });
+    setNativeVolumeHoldConfig(settings.enabled, settings.holdDurationMs || 3000);
+
+    if (!settings.enabled) {
+      return;
     }
 
-    return () => {
-      unsubNative();
-      stopNativePowerButtonListener();
-    };
-  }, [
-    settings.enabled,
-    settings.pressCountThreshold,
-    settings.windowMs,
-    initiateShortcutTrigger,
-  ]);
+    const unsubVolumeHold = subscribeNativeVolumeHoldSos(() => {
+      initiateShortcutTrigger('volume_hold_native');
+    });
+    const unsubLegacyPower = subscribeNativeTriplePowerPress(() => {
+      initiateShortcutTrigger('power_button_native');
+    });
 
-  // Cross-platform AppState rapid screen-toggle fallback (foreground lock/unlock pattern)
+    return () => {
+      unsubVolumeHold();
+      unsubLegacyPower();
+    };
+  }, [settings.enabled, settings.holdDurationMs, initiateShortcutTrigger]);
+
+  // iOS / Expo-Go AppState rapid screen-toggle fallback (skipped when native Android Volume-hold module is active)
   useEffect(() => {
-    if (!settings.enabled) {
+    if (!settings.enabled || (Platform.OS === 'android' && isNativeModuleAvailable())) {
       toggleTimestampsRef.current = [];
       return;
     }

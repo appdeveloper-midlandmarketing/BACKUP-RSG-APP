@@ -606,7 +606,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 4,
+    marginBottom: 0,
   },
   shiftName: {
     fontSize: theme.typography.fontSizes.md,
@@ -617,7 +617,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    marginTop: 2,
+    marginTop: theme.spacing.sm,
   },
   branchName: {
     fontSize: theme.typography.fontSizes.xs,
@@ -627,7 +627,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    marginTop: 4,
+    marginTop: 3,
   },
   addressText: {
     fontSize: theme.typography.fontSizes.xs,

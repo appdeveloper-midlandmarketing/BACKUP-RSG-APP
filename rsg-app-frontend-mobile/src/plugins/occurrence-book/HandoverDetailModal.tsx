@@ -7,8 +7,8 @@ import {
   ScrollView,
   TextInput,
   TouchableOpacity,
-  Alert,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { theme } from '../../theme';
 import { Button } from '../../components/common/Button';
@@ -43,7 +43,7 @@ export const HandoverDetailModal: React.FC<HandoverDetailModalProps> = ({
     try {
       const requestId = `req-ob-ack-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       await occurrenceBookApi.acknowledgeHandover(handover.id, ackNotes.trim() || undefined, requestId);
-      Alert.alert('Handover Acknowledged', 'You have confirmed receipt of the shift handover and site equipment.');
+      AppAlert.alert('Handover Acknowledged', 'You have confirmed receipt of the shift handover and site equipment.');
       onSuccess();
       onClose();
     } catch (err: any) {

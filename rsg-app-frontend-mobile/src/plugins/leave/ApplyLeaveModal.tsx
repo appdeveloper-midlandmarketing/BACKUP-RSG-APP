@@ -8,10 +8,10 @@ import {
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
-  Alert,
   Platform,
   Image,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -156,7 +156,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
       if (!res.canceled && res.assets && res.assets.length > 0) {
         const asset = res.assets[0];
         if (asset.fileSize && asset.fileSize > MAX_FILE_SIZE_BYTES) {
-          Alert.alert('File Too Large', 'Selected image exceeds the 5 MB limit.');
+          AppAlert.alert('File Too Large', 'Selected image exceeds the 5 MB limit.');
           return;
         }
         setAttachment({
@@ -167,7 +167,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
         });
       }
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to select image.');
+      AppAlert.alert('Error', err?.message || 'Failed to select image.');
     }
   };
 
@@ -175,7 +175,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
     try {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Needed', 'Camera permission is required to capture photos.');
+        AppAlert.alert('Permission Needed', 'Camera permission is required to capture photos.');
         return;
       }
 
@@ -187,7 +187,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
       if (!res.canceled && res.assets && res.assets.length > 0) {
         const asset = res.assets[0];
         if (asset.fileSize && asset.fileSize > MAX_FILE_SIZE_BYTES) {
-          Alert.alert('File Too Large', 'Captured photo exceeds 5 MB limit.');
+          AppAlert.alert('File Too Large', 'Captured photo exceeds 5 MB limit.');
           return;
         }
         setAttachment({
@@ -198,7 +198,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
         });
       }
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to capture photo.');
+      AppAlert.alert('Error', err?.message || 'Failed to capture photo.');
     }
   };
 
@@ -212,7 +212,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
       if (!res.canceled && res.assets && res.assets.length > 0) {
         const doc = res.assets[0];
         if (doc.size && doc.size > MAX_FILE_SIZE_BYTES) {
-          Alert.alert('File Too Large', 'Selected file exceeds the 5 MB limit.');
+          AppAlert.alert('File Too Large', 'Selected file exceeds the 5 MB limit.');
           return;
         }
         setAttachment({
@@ -223,7 +223,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
         });
       }
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to select document.');
+      AppAlert.alert('Error', err?.message || 'Failed to select document.');
     }
   };
 
@@ -284,7 +284,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
         setUploadProgress(progress);
       });
 
-      Alert.alert(
+      AppAlert.alert(
         'Leave Request Submitted',
         `Request for ${calculatedDays} ${calculatedDays === 1 ? 'day' : 'days'} submitted for manager review.`
       );
@@ -315,7 +315,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
           request_id: requestId,
         });
 
-        Alert.alert(
+        AppAlert.alert(
           'Offline: Request Saved',
           'Offline. Leave request saved locally and will upload when connection returns.'
         );
@@ -373,7 +373,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
         request_id: requestId,
       });
 
-      Alert.alert(
+      AppAlert.alert(
         'Permission Requested',
         'Same-branch guards have been notified to cover your permission time.'
       );

@@ -7,6 +7,7 @@ import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { incidentsStorage } from './storage';
 import { syncManager } from './syncManager';
+import { isActiveAttendanceRecord } from './useCheckInStatus';
 import type { MobileIncident } from './types';
 
 interface IncidentHomeWidgetProps {
@@ -15,7 +16,14 @@ interface IncidentHomeWidgetProps {
   currentAttendance?: any;
 }
 
-export const IncidentHomeWidget: React.FC<IncidentHomeWidgetProps> = () => {
+export const IncidentHomeWidget: React.FC<IncidentHomeWidgetProps> = ({
+  isClockedIn = false,
+  activeShift,
+  currentAttendance,
+}) => {
+  const isIncidentActive = Boolean(
+    isClockedIn && (activeShift || isActiveAttendanceRecord(currentAttendance))
+  );
   const navigation = useNavigation<any>();
   const [pendingList, setPendingList] = useState<MobileIncident[]>([]);
   const [draftCount, setDraftCount] = useState(0);
@@ -52,15 +60,31 @@ export const IncidentHomeWidget: React.FC<IncidentHomeWidgetProps> = () => {
   const isSyncingAny = pendingList.some((p) => p.isSyncingNow);
 
   return (
-    <Card style={styles.card}>
+    <Card style={isIncidentActive ? styles.card : { ...styles.card, ...styles.cardDisabled }}>
       <View style={styles.headerRow}>
-        <View style={styles.iconCircle}>
-          <MaterialCommunityIcons name="file-document-outline" size={24} color={theme.colors.primary} />
+        <View style={[styles.iconCircle, !isIncidentActive && styles.iconCircleDisabled]}>
+          <MaterialCommunityIcons
+            name="file-document-outline"
+            size={24}
+            color={isIncidentActive ? theme.colors.primary : theme.colors.textDim}
+          />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>Incident Reporting</Text>
+          <View style={styles.titleRow}>
+            <Text style={[styles.title, !isIncidentActive && styles.titleDisabled]}>
+              Incident Reporting
+            </Text>
+            {!isIncidentActive && (
+              <View style={styles.lockedBadge}>
+                <MaterialCommunityIcons name="lock-outline" size={12} color={theme.colors.textDim} />
+                <Text style={styles.lockedBadgeText}>Disabled</Text>
+              </View>
+            )}
+          </View>
           <Text style={styles.subtitle}>
-            Report breaches, property damage, or site safety hazards.
+            {isIncidentActive
+              ? 'Report breaches, property damage, or site safety hazards.'
+              : 'Available only while checked in to an active shift.'}
           </Text>
         </View>
       </View>
@@ -72,7 +96,11 @@ export const IncidentHomeWidget: React.FC<IncidentHomeWidgetProps> = () => {
             styles.pendingBanner,
             hasNeedsAttention && styles.pendingBannerAttention,
           ]}
-          onPress={() => navigation.navigate('PendingUploads')}
+          disabled={!isIncidentActive}
+          onPress={() => {
+            if (!isIncidentActive) return;
+            navigation.navigate('PendingUploads');
+          }}
           accessibilityRole="button"
           accessibilityLabel="Open pending uploads list"
         >
@@ -108,14 +136,34 @@ export const IncidentHomeWidget: React.FC<IncidentHomeWidgetProps> = () => {
       )}
 
       {/* Action Buttons */}
-      <View style={styles.actionRow}>
-        <View style={{ flex: 1.3 }}>
+      <View style={styles.actionRow} pointerEvents={isIncidentActive ? 'auto' : 'none'}>
+        <View style={{ flex: 1.15 }}>
           <Button
             title="Report Incident"
             variant="primary"
             size="md"
-            onPress={() => navigation.navigate('ReportIncident')}
-            leftIcon={<MaterialCommunityIcons name="plus-circle-outline" size={18} color="#ffffff" style={{ marginRight: 6 }} />}
+            disabled={!isIncidentActive}
+            style={
+              isIncidentActive
+                ? styles.actionButton
+                : { ...styles.actionButton, ...styles.actionButtonDisabled }
+            }
+            textStyle={
+              isIncidentActive
+                ? styles.actionButtonText
+                : { ...styles.actionButtonText, ...styles.actionButtonTextDisabled }
+            }
+            onPress={() => {
+              if (!isIncidentActive) return;
+              navigation.navigate('ReportIncident');
+            }}
+            leftIcon={
+              <MaterialCommunityIcons
+                name={isIncidentActive ? 'plus-circle-outline' : 'lock-outline'}
+                size={18}
+                color={isIncidentActive ? theme.colors.textOnPrimary : theme.colors.textDim}
+              />
+            }
           />
         </View>
         <View style={{ flex: 1 }}>
@@ -123,8 +171,28 @@ export const IncidentHomeWidget: React.FC<IncidentHomeWidgetProps> = () => {
             title={draftCount > 0 ? `Incidents (${draftCount})` : 'My Incidents'}
             variant="outline"
             size="md"
-            onPress={() => navigation.navigate('MyIncidents')}
-            leftIcon={<MaterialCommunityIcons name="clipboard-text-outline" size={18} color={theme.colors.ink} style={{ marginRight: 6 }} />}
+            disabled={!isIncidentActive}
+            style={
+              isIncidentActive
+                ? styles.actionButton
+                : { ...styles.actionButton, ...styles.actionButtonDisabledOutline }
+            }
+            textStyle={
+              isIncidentActive
+                ? styles.actionButtonText
+                : { ...styles.actionButtonText, ...styles.actionButtonTextDisabled }
+            }
+            onPress={() => {
+              if (!isIncidentActive) return;
+              navigation.navigate('Incidents');
+            }}
+            leftIcon={
+              <MaterialCommunityIcons
+                name="clipboard-text-outline"
+                size={18}
+                color={isIncidentActive ? theme.colors.ink : theme.colors.textDim}
+              />
+            }
           />
         </View>
       </View>
@@ -137,6 +205,11 @@ const styles = StyleSheet.create({
     padding: 16,
     marginVertical: 8,
     borderRadius: 14,
+  },
+  cardDisabled: {
+    opacity: 0.72,
+    backgroundColor: theme.colors.backgroundDarker,
+    borderColor: theme.colors.border,
   },
   headerRow: {
     flexDirection: 'row',
@@ -152,10 +225,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  iconCircleDisabled: {
+    backgroundColor: theme.colors.inkMuted,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   title: {
     fontSize: 16,
     fontWeight: '700',
     color: theme.colors.text,
+  },
+  titleDisabled: {
+    color: theme.colors.textMuted,
+  },
+  lockedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: theme.colors.inkMuted,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  lockedBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: theme.colors.textDim,
   },
   subtitle: {
     fontSize: 12.5,
@@ -192,5 +291,28 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: 'row',
     gap: 10,
+  },
+  actionButton: {
+    paddingHorizontal: theme.spacing.md,
+  },
+  actionButtonDisabled: {
+    backgroundColor: theme.colors.border,
+    shadowOpacity: 0,
+    elevation: 0,
+    opacity: 1,
+  },
+  actionButtonDisabledOutline: {
+    backgroundColor: theme.colors.surfaceHover,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    shadowOpacity: 0,
+    elevation: 0,
+    opacity: 1,
+  },
+  actionButtonText: {
+    fontSize: 14,
+  },
+  actionButtonTextDisabled: {
+    color: theme.colors.textDim,
   },
 });

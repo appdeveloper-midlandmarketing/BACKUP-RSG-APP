@@ -22,6 +22,7 @@ import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { theme } from '../theme';
 import { SplashScreen } from '../screens/SplashScreen';
 import { LoginScreen } from '../screens/LoginScreen';
+import { AppLockScreen } from '../screens/AppLockScreen';
 import { HomeScreen } from '../screens/HomeScreen';
 import { CalendarScreen } from '../screens/CalendarScreen';
 import { PatrolScreen } from '../screens/PatrolScreen';
@@ -504,7 +505,7 @@ const MainTabs: React.FC = () => {
 };
 
 export const AppNavigator: React.FC = () => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, isLocked, needsPinSetup } = useAuth();
   const [isSplashComplete, setIsSplashComplete] = useState(false);
 
   if (!isSplashComplete) {
@@ -513,6 +514,22 @@ export const AppNavigator: React.FC = () => {
         isReady={!isLoading}
         onFinish={() => setIsSplashComplete(true)}
       />
+    );
+  }
+
+  if (isAuthenticated && needsPinSetup) {
+    return (
+      <View style={{ flex: 1 }}>
+        <AppLockScreen mode="setup" />
+      </View>
+    );
+  }
+
+  if (isAuthenticated && isLocked) {
+    return (
+      <View style={{ flex: 1 }}>
+        <AppLockScreen mode="unlock" />
+      </View>
     );
   }
 
@@ -541,6 +558,8 @@ export const AppNavigator: React.FC = () => {
         </Stack.Navigator>
       </NavigationContainer>
       {isAuthenticated &&
+        !isLocked &&
+        !needsPinSetup &&
         getPluginRootOverlays().map((Overlay, idx) => (
           <Overlay key={`plugin-overlay-${idx}`} />
         ))}

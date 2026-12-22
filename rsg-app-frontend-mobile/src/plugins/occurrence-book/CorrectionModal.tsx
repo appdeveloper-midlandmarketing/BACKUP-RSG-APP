@@ -7,10 +7,10 @@ import {
   ScrollView,
   TextInput,
   TouchableOpacity,
-  Alert,
   Image,
   ActivityIndicator,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -60,7 +60,7 @@ export const CorrectionModal: React.FC<CorrectionModalProps> = ({
 
   const handlePickImages = async () => {
     if (attachments.length >= MAX_ATTACHMENTS) {
-      Alert.alert('Limit Reached', 'Up to 5 files allowed.');
+      AppAlert.alert('Limit Reached', 'Up to 5 files allowed.');
       return;
     }
     try {
@@ -82,13 +82,13 @@ export const CorrectionModal: React.FC<CorrectionModalProps> = ({
         setAttachments((prev) => [...prev, ...newFiles].slice(0, MAX_ATTACHMENTS));
       }
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to select image.');
+      AppAlert.alert('Error', err?.message || 'Failed to select image.');
     }
   };
 
   const handlePickDocument = async () => {
     if (attachments.length >= MAX_ATTACHMENTS) {
-      Alert.alert('Limit Reached', 'Up to 5 files allowed.');
+      AppAlert.alert('Limit Reached', 'Up to 5 files allowed.');
       return;
     }
     try {
@@ -99,7 +99,7 @@ export const CorrectionModal: React.FC<CorrectionModalProps> = ({
       if (!res.canceled && res.assets && res.assets.length > 0) {
         const doc = res.assets[0];
         if (doc.size && doc.size > MAX_FILE_SIZE_BYTES) {
-          Alert.alert('File Too Large', 'File exceeds 5 MB limit.');
+          AppAlert.alert('File Too Large', 'File exceeds 5 MB limit.');
           return;
         }
         const file: LocalAttachment = {
@@ -111,7 +111,7 @@ export const CorrectionModal: React.FC<CorrectionModalProps> = ({
         setAttachments((prev) => [...prev, file].slice(0, MAX_ATTACHMENTS));
       }
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to select document.');
+      AppAlert.alert('Error', err?.message || 'Failed to select document.');
     }
   };
 
@@ -156,7 +156,7 @@ export const CorrectionModal: React.FC<CorrectionModalProps> = ({
         setUploadProgress(progress);
       });
 
-      Alert.alert(
+      AppAlert.alert(
         'Correction Submitted',
         `Revision v${entry.version + 1} has been recorded in the immutable audit trail.`
       );
@@ -185,7 +185,7 @@ export const CorrectionModal: React.FC<CorrectionModalProps> = ({
           requestId
         );
 
-        Alert.alert(
+        AppAlert.alert(
           'Offline Mode: Correction Queued',
           'Offline. Correction saved as Pending upload and will sync when online.',
           [{ text: 'OK', onPress: () => { onSuccess(); onClose(); } }]

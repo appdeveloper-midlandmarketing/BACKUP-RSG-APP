@@ -14,9 +14,9 @@ export const sosPowerShortcutPlugin: MobilePlugin = {
   buttons: [
     {
       id: 'sos-power-shortcut-btn',
-      title: 'SOS Shortcut',
-      subtitle: 'Enable/disable hardware & device SOS shortcut',
-      iconName: 'power-standby',
+      title: 'SOS Shortcut (Hold Volume 3s)',
+      subtitle: 'Hold Volume Up or Down for 3s to trigger SOS',
+      iconName: 'volume-high',
       screenName: 'SosPowerShortcutScreen',
     },
   ],

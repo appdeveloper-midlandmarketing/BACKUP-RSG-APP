@@ -5,10 +5,10 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Alert,
   Platform,
   ActivityIndicator,
 } from 'react-native';
+import { AppAlert } from '../components/common/AppAlertModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -79,20 +79,20 @@ export const PatrolScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       setRecentScans((prev) => [logItem, ...prev.slice(0, 9)]);
 
       if (isOfflineResult) {
-        Alert.alert(
+        AppAlert.alert(
           'Scan Enqueued Offline',
           'Offline. Patrol scan saved locally and will sync when connection returns.'
         );
       } else if (scanData.is_anomaly) {
-        Alert.alert(
+        AppAlert.alert(
           'Scan Recorded with Anomaly Warning',
           `Checkpoint scanned, but flagged as an anomaly: ${scanData.anomaly_reason || 'Duplicate scan or outside perimeter'}.`
         );
       } else {
-        Alert.alert('Checkpoint Verified', 'Patrol checkpoint recorded and validated in real time.');
+        AppAlert.alert('Checkpoint Verified', 'Patrol checkpoint recorded and validated in real time.');
       }
     } catch (err: any) {
-      Alert.alert('Patrol Scan Failed', err.message || 'Unable to verify patrol checkpoint.');
+      AppAlert.alert('Patrol Scan Failed', err.message || 'Unable to verify patrol checkpoint.');
     } finally {
       setIsProcessing(false);
       // Wait 3 seconds before allowing next scan to prevent rapid spam
@@ -110,7 +110,7 @@ export const PatrolScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
   const handleManualSubmit = () => {
     if (!manualToken.trim()) {
-      Alert.alert('Input Error', 'Please enter a signed QR patrol token.');
+      AppAlert.alert('Input Error', 'Please enter a signed QR patrol token.');
       return;
     }
     processPatrolToken(manualToken);

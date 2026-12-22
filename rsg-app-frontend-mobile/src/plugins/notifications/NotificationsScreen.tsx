@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -11,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { Header } from '../../components/common/Header';
@@ -172,7 +172,7 @@ export const NotificationsScreen: React.FC<{ navigation: any }> = ({
 
   const handleClearAll = () => {
     if (!user?.id || items.length === 0) return;
-    Alert.alert(
+    AppAlert.alert(
       'Clear Notifications',
       'Remove all notifications from your history?',
       [

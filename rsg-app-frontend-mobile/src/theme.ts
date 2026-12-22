@@ -14,7 +14,7 @@ export const theme = {
     primaryBorder: 'rgba(235, 5, 5, 0.35)',
 
     // Black / Ink accents (design & onClick press states)
-    ink: '#111111',
+    ink: '#000000',
     inkHover: '#262626',
     inkMuted: 'rgba(17, 17, 17, 0.06)',
     inkBorder: 'rgba(17, 17, 17, 0.18)',

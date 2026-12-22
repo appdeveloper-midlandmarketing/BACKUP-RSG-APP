@@ -6,6 +6,7 @@ import { AuthProvider } from './src/context/AuthContext';
 import { OfflineProvider } from './src/context/OfflineContext';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import { UpdatePrompt } from './src/components/common/UpdatePrompt';
+import { AppAlertHost } from './src/components/common/AppAlertModal';
 
 // Keep the native launch splash visible until the custom animated splash is laid out and ready
 SplashScreen.preventAutoHideAsync().catch(() => {
@@ -19,6 +20,7 @@ export default function App() {
         <OfflineProvider>
           <AppNavigator />
           <UpdatePrompt />
+          <AppAlertHost />
           <StatusBar style="dark" />
         </OfflineProvider>
       </AuthProvider>

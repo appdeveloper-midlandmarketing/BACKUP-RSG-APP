@@ -8,9 +8,9 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Linking,
-  Alert,
   Platform,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SosMobileAlert, SosStatus } from './types';
 import { sosMobileApi } from './api';
@@ -171,10 +171,10 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
       if (supported) {
         await Linking.openURL(telUrl);
       } else {
-        Alert.alert('Phone Call', `Please dial Control Room directly at: ${phone}`);
+        AppAlert.alert('Phone Call', `Please dial Control Room directly at: ${phone}`);
       }
     } catch {
-      Alert.alert('Control Room Phone', phone);
+      AppAlert.alert('Control Room Phone', phone);
     }
   };
 
@@ -183,12 +183,12 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
       await sosStorage.clearActiveAlert();
       await sosStorage.clearPendingOfflineSos();
       onDismiss();
-      Alert.alert('Alert Cancelled', 'Offline pending alarm was cancelled.');
+      AppAlert.alert('Alert Cancelled', 'Offline pending alarm was cancelled.');
       return;
     }
 
     if (!alert.id) {
-      Alert.alert('Alert Pending', 'Please wait until the initial alert connects to the server.');
+      AppAlert.alert('Alert Pending', 'Please wait until the initial alert connects to the server.');
       return;
     }
 
@@ -210,12 +210,12 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
       await sosStorage.saveActiveAlert(updated);
       onAlertUpdated(updated);
 
-      Alert.alert(
+      AppAlert.alert(
         'Safety Update Sent',
         'Status sent to Operations Room. A manager will review and close this alert.'
       );
     } catch (err: any) {
-      Alert.alert(
+      AppAlert.alert(
         'Offline Update',
         'Could not reach server right now. The manager will verify your status upon connection.'
       );

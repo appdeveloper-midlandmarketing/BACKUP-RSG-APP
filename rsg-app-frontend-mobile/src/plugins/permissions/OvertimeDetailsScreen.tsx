@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -9,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -32,7 +32,7 @@ export const OvertimeDetailsScreen: React.FC<{ navigation: any }> = ({ navigatio
       const inc = await permissionsApi.getIncomingRequests();
       setIncoming(inc);
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to load overtime details');
+      AppAlert.alert('Error', err?.message || 'Failed to load overtime details');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -71,14 +71,14 @@ export const OvertimeDetailsScreen: React.FC<{ navigation: any }> = ({ navigatio
     try {
       await permissionsApi.respondToRequest(item.id, action);
       await loadData();
-      Alert.alert(
+      AppAlert.alert(
         action === 'accept' ? 'Overtime Assigned' : 'Declined',
         action === 'accept'
           ? `Overtime shift (${item.start_time}–${item.end_time}) on ${item.permission_date} is now assigned to you.`
           : 'Your response has been recorded.'
       );
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Action failed');
+      AppAlert.alert('Error', err?.message || 'Action failed');
     } finally {
       setActingId(null);
     }

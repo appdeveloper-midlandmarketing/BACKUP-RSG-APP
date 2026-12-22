@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   AppStateStatus,
   StyleSheet,
@@ -9,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
@@ -86,7 +86,7 @@ export const PermissionNotificationOverlay: React.FC = () => {
       dismissedIdsRef.current.add(activeRequest.id);
       const guardName = activeRequest.guard_name || 'Guard';
       setActiveRequest(null);
-      Alert.alert(
+      AppAlert.alert(
         action === 'accept' ? 'Overtime Assigned' : 'Request Declined',
         action === 'accept'
           ? `You accepted overtime cover for ${guardName} (${activeRequest.start_time}–${activeRequest.end_time}).`
@@ -94,7 +94,7 @@ export const PermissionNotificationOverlay: React.FC = () => {
       );
       checkIncoming();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to respond');
+      AppAlert.alert('Error', err?.message || 'Failed to respond');
     } finally {
       setActing(false);
     }

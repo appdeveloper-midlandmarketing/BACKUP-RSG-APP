@@ -149,7 +149,7 @@ export const WelfareCountdownBadge: React.FC<WelfareCountdownBadgeProps> = ({
         </View>
 
         <Text style={[styles.labelText, { color: textColor }]}>
-          {isDue ? 'WELFARE' : isClockedIn ? 'WELFARE CHECK' : 'WELFARE CHECK'}
+          WELFARE
         </Text>
 
         <View style={[styles.dividerDot, { backgroundColor: dotColor }]} />
@@ -166,11 +166,11 @@ const styles = StyleSheet.create({
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: theme.borderRadius.full,
     borderWidth: 1,
-    gap: 5,
+    gap: 4,
   },
   badgeSafe: {
     backgroundColor: theme.colors.welfareBadgeBg,
@@ -222,9 +222,9 @@ const styles = StyleSheet.create({
     padding: 2,
   },
   labelText: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '800',
-    letterSpacing: 0.6,
+    letterSpacing: 0.4,
     textTransform: 'uppercase',
   },
   dividerDot: {
@@ -234,10 +234,10 @@ const styles = StyleSheet.create({
     opacity: 0.65,
   },
   timerText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '800',
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     fontVariant: ['tabular-nums'],
-    letterSpacing: 0.4,
+    letterSpacing: 0.2,
   },
 });

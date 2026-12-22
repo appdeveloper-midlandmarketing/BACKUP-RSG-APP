@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -12,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -154,13 +154,13 @@ export const RaisePayQueryScreen: React.FC<RaisePayQueryScreenProps> = ({ naviga
     rawSize?: number | null
   ) => {
     if (attachments.length >= MAX_ATTACHMENTS) {
-      Alert.alert('Limit Reached', `You can attach up to ${MAX_ATTACHMENTS} files per query.`);
+      AppAlert.alert('Limit Reached', `You can attach up to ${MAX_ATTACHMENTS} files per query.`);
       return;
     }
 
     const meta = normalizeAttachmentMeta(uri, rawName, rawMime);
     if (!meta.allowed) {
-      Alert.alert('Unsupported File', 'Only JPG, PNG, and PDF files are allowed.');
+      AppAlert.alert('Unsupported File', 'Only JPG, PNG, and PDF files are allowed.');
       return;
     }
 
@@ -177,7 +177,7 @@ export const RaisePayQueryScreen: React.FC<RaisePayQueryScreenProps> = ({ naviga
     }
 
     if (size > MAX_FILE_BYTES) {
-      Alert.alert('File Too Large', `"${meta.name}" exceeds the 5 MB file size limit.`);
+      AppAlert.alert('File Too Large', `"${meta.name}" exceeds the 5 MB file size limit.`);
       return;
     }
 
@@ -196,14 +196,14 @@ export const RaisePayQueryScreen: React.FC<RaisePayQueryScreenProps> = ({ naviga
 
   const handleCamera = async () => {
     if (attachments.length >= MAX_ATTACHMENTS) {
-      Alert.alert('Limit Reached', `Maximum ${MAX_ATTACHMENTS} attachments allowed.`);
+      AppAlert.alert('Limit Reached', `Maximum ${MAX_ATTACHMENTS} attachments allowed.`);
       return;
     }
     setPickingMedia(true);
     try {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Permission Needed', 'Camera access is needed to take a photo.');
+        AppAlert.alert('Permission Needed', 'Camera access is needed to take a photo.');
         return;
       }
       const res = await ImagePicker.launchCameraAsync({
@@ -215,7 +215,7 @@ export const RaisePayQueryScreen: React.FC<RaisePayQueryScreenProps> = ({ naviga
         await validateAndAddAsset(asset.uri, asset.fileName, asset.mimeType, asset.fileSize);
       }
     } catch (err: any) {
-      Alert.alert('Camera Error', err?.message || 'Could not capture photo.');
+      AppAlert.alert('Camera Error', err?.message || 'Could not capture photo.');
     } finally {
       if (mountedRef.current) setPickingMedia(false);
     }
@@ -223,14 +223,14 @@ export const RaisePayQueryScreen: React.FC<RaisePayQueryScreenProps> = ({ naviga
 
   const handleGallery = async () => {
     if (attachments.length >= MAX_ATTACHMENTS) {
-      Alert.alert('Limit Reached', `Maximum ${MAX_ATTACHMENTS} attachments allowed.`);
+      AppAlert.alert('Limit Reached', `Maximum ${MAX_ATTACHMENTS} attachments allowed.`);
       return;
     }
     setPickingMedia(true);
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Permission Needed', 'Photo library access is needed to choose an image.');
+        AppAlert.alert('Permission Needed', 'Photo library access is needed to choose an image.');
         return;
       }
       const res = await ImagePicker.launchImageLibraryAsync({
@@ -245,7 +245,7 @@ export const RaisePayQueryScreen: React.FC<RaisePayQueryScreenProps> = ({ naviga
         }
       }
     } catch (err: any) {
-      Alert.alert('Gallery Error', err?.message || 'Could not choose photo.');
+      AppAlert.alert('Gallery Error', err?.message || 'Could not choose photo.');
     } finally {
       if (mountedRef.current) setPickingMedia(false);
     }
@@ -253,7 +253,7 @@ export const RaisePayQueryScreen: React.FC<RaisePayQueryScreenProps> = ({ naviga
 
   const handlePdf = async () => {
     if (attachments.length >= MAX_ATTACHMENTS) {
-      Alert.alert('Limit Reached', `Maximum ${MAX_ATTACHMENTS} attachments allowed.`);
+      AppAlert.alert('Limit Reached', `Maximum ${MAX_ATTACHMENTS} attachments allowed.`);
       return;
     }
     setPickingMedia(true);
@@ -267,7 +267,7 @@ export const RaisePayQueryScreen: React.FC<RaisePayQueryScreenProps> = ({ naviga
         await validateAndAddAsset(doc.uri, doc.name, doc.mimeType, doc.size);
       }
     } catch (err: any) {
-      Alert.alert('Document Error', err?.message || 'Could not attach document.');
+      AppAlert.alert('Document Error', err?.message || 'Could not attach document.');
     } finally {
       if (mountedRef.current) setPickingMedia(false);
     }
@@ -307,7 +307,7 @@ export const RaisePayQueryScreen: React.FC<RaisePayQueryScreenProps> = ({ naviga
       emitPayrollDataChanged();
       if (!mountedRef.current) return;
 
-      Alert.alert('Query Sent', 'Your pay query has been sent to the payroll team.', [
+      AppAlert.alert('Query Sent', 'Your pay query has been sent to the payroll team.', [
         {
           text: 'View Query',
           onPress: () =>
@@ -343,7 +343,7 @@ export const RaisePayQueryScreen: React.FC<RaisePayQueryScreenProps> = ({ naviga
           emitPayrollDataChanged();
         }
 
-        Alert.alert(
+        AppAlert.alert(
           'Saved Offline (Pending upload)',
           'Offline. Query saved as Pending upload and will send when connection returns.',
           [

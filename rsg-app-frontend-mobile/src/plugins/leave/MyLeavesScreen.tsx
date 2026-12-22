@@ -7,8 +7,8 @@ import {
   RefreshControl,
   TouchableOpacity,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -141,11 +141,11 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
     const isPastOrToday = req.start_date <= todayStr;
 
     if (isApproved && isPastOrToday) {
-      Alert.alert('Cannot Cancel', 'Approved leave cannot be cancelled once the start date has arrived.');
+      AppAlert.alert('Cannot Cancel', 'Approved leave cannot be cancelled once the start date has arrived.');
       return;
     }
 
-    Alert.alert(
+    AppAlert.alert(
       'Cancel Leave Request',
       `Cancel leave request #${req.request_number} (${req.start_date} to ${req.end_date})? Deducted days will be refunded.`,
       [
@@ -157,14 +157,14 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
             setCancellingId(req.id);
             try {
               await leaveApi.cancelLeaveRequest(req.id, 'Cancelled by employee');
-              Alert.alert('Success', 'Leave request cancelled.');
+              AppAlert.alert('Success', 'Leave request cancelled.');
               await loadData();
             } catch (err: any) {
               const msg =
                 err?.response?.data?.error?.message ||
                 err?.message ||
                 'Failed to cancel leave request.';
-              Alert.alert('Cancellation Error', msg);
+              AppAlert.alert('Cancellation Error', msg);
             } finally {
               setCancellingId(null);
             }
@@ -179,10 +179,10 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
     try {
       const res = await leaveSyncManager.syncItem(id, true);
       if (res.success) {
-        Alert.alert('Synced', 'Leave request uploaded successfully.');
+        AppAlert.alert('Synced', 'Leave request uploaded successfully.');
         await loadData();
       } else {
-        Alert.alert('Upload Error', res.error || 'Retry failed.');
+        AppAlert.alert('Upload Error', res.error || 'Retry failed.');
       }
     } finally {
       setRetryingId(null);
@@ -204,7 +204,7 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
         ? `You will be assigned to cover ${item.guard_name} on ${item.permission_date} (${item.start_time}–${item.end_time}).`
         : 'If all notified guards decline, this will be escalated to Admin to assign another guard.';
 
-    Alert.alert(title, msg, [
+    AppAlert.alert(title, msg, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: action === 'accept' ? 'Accept & Assign Me' : 'Decline',
@@ -214,14 +214,14 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
           try {
             await permissionsApi.respondToRequest(item.id, action);
             await loadData();
-            Alert.alert(
+            AppAlert.alert(
               action === 'accept' ? 'Assigned' : 'Declined',
               action === 'accept'
                 ? 'You are now assigned to cover this permission.'
                 : 'Your response has been recorded.'
             );
           } catch (err: any) {
-            Alert.alert('Error', err?.message || 'Action failed');
+            AppAlert.alert('Error', err?.message || 'Action failed');
           } finally {
             setActingPermId(null);
           }
@@ -231,7 +231,7 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
   };
 
   const handleCancelPermission = (item: PermissionRequest) => {
-    Alert.alert('Cancel Permission?', 'Cancel this permission request?', [
+    AppAlert.alert('Cancel Permission?', 'Cancel this permission request?', [
       { text: 'No', style: 'cancel' },
       {
         text: 'Yes, Cancel',
@@ -242,7 +242,7 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
             await permissionsApi.cancelRequest(item.id);
             await loadData();
           } catch (err: any) {
-            Alert.alert('Error', err?.message || 'Failed to cancel');
+            AppAlert.alert('Error', err?.message || 'Failed to cancel');
           } finally {
             setActingPermId(null);
           }

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  AppState,
   Linking,
   Platform,
   Pressable,
@@ -11,12 +11,16 @@ import {
   Text,
   View,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { theme } from '../../theme';
 import {
   getPermissionSummary,
+  openAccessibilitySettings,
+  openBatterySettings,
   openDeviceSettings,
+  openOverlaySettings,
   requestRequiredPermissions,
 } from './permissions';
 import { sosShortcutStorage } from './storage';
@@ -30,7 +34,7 @@ import {
 
 function renderBadgeText(status: PermissionState | 'not_applicable'): string {
   if (status === 'granted') return 'Granted';
-  if (status === 'denied') return 'Denied';
+  if (status === 'denied') return 'Required';
   if (status === 'not_applicable') return 'N/A';
   return 'Not Set';
 }
@@ -58,6 +62,14 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
 
   useEffect(() => {
     refreshState();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        refreshState();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
   }, [refreshState]);
 
   const handleToggleEnabled = async (nextEnabled: boolean) => {
@@ -65,7 +77,7 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
       const { summary, minimumGranted } = await requestRequiredPermissions();
       setPermissions(summary);
       if (!minimumGranted) {
-        Alert.alert(
+        AppAlert.alert(
           'Location Permission Required',
           'Location permission is required so shortcut SOS alerts include your GPS location.',
           [
@@ -75,7 +87,10 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
         );
         return;
       }
-      const updated = await sosShortcutStorage.updateSettings({ enabled: true });
+      const updated = await sosShortcutStorage.updateSettings({
+        enabled: true,
+        holdDurationMs: 3000,
+      });
       setSettings(updated);
       return;
     }
@@ -105,16 +120,16 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
 
   const handleTestShortcut = async () => {
     if (!settings.enabled) {
-      Alert.alert(
+      AppAlert.alert(
         'Shortcut Disabled',
-        'Enable the SOS Power Shortcut toggle above before testing.'
+        'Enable the SOS Hardware Shortcut toggle above before testing.'
       );
       return;
     }
     try {
       await Linking.openURL(SOS_SHORTCUT_DEEP_LINK);
     } catch {
-      Alert.alert('Test Unavailable', 'Could not invoke deep link test.');
+      AppAlert.alert('Test Unavailable', 'Could not invoke deep link test.');
     }
   };
 
@@ -143,9 +158,9 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
           />
         </Pressable>
         <View style={styles.headerTextWrap}>
-          <Text style={styles.headerTitle}>3x Power SOS Shortcut</Text>
+          <Text style={styles.headerTitle}>3s Volume Hold SOS</Text>
           <Text style={styles.headerSubtitle}>
-            Device-level emergency trigger settings
+            Hold Volume Up or Down for 3 seconds to trigger SOS
           </Text>
         </View>
       </View>
@@ -157,16 +172,16 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
             <View style={styles.rowLeft}>
               <View style={styles.iconBox}>
                 <MaterialCommunityIcons
-                  name="power-standby"
+                  name="volume-high"
                   size={24}
                   color={theme.colors.primary}
                 />
               </View>
               <View style={styles.flexText}>
-                <Text style={styles.cardTitle}>Enable SOS Shortcut</Text>
+                <Text style={styles.cardTitle}>Enable 3s Volume Hold SOS</Text>
                 <Text style={styles.cardDesc}>
-                  Press power button 3 times rapidly to trigger SOS on this
-                  device.
+                  Hold Volume Up or Volume Down continuously for 3 seconds to
+                  trigger SOS on this device.
                 </Text>
               </View>
             </View>
@@ -181,6 +196,20 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
             />
           </View>
         </View>
+
+        {Platform.OS === 'android' && !permissions?.nativeModuleAvailable && (
+          <View style={styles.warningCard}>
+            <MaterialCommunityIcons
+              name="alert-outline"
+              size={20}
+              color={theme.colors.warning}
+            />
+            <Text style={styles.warningText}>
+              Native Volume-hold service is not available in Expo Go. Rebuild and
+              install the Android APK for hardware Volume button hold detection.
+            </Text>
+          </View>
+        )}
 
         {/* Permissions Card (iOS & Android) */}
         <View style={styles.card}>
@@ -219,21 +248,118 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
           </View>
 
           {Platform.OS === 'android' && (
-            <View style={styles.permRow}>
-              <Text style={styles.permName}>Background Service Notification</Text>
-              <Text
-                style={[
-                  styles.permBadge,
-                  permissions?.androidNotifications === 'granted'
-                    ? styles.permGranted
-                    : styles.permPending,
-                ]}
-              >
-                {renderBadgeText(
-                  permissions?.androidNotifications || 'undetermined'
-                )}
-              </Text>
-            </View>
+            <>
+              <View style={styles.permRow}>
+                <Text style={styles.permName}>Notifications</Text>
+                <Text
+                  style={[
+                    styles.permBadge,
+                    permissions?.androidNotifications === 'granted'
+                      ? styles.permGranted
+                      : styles.permPending,
+                  ]}
+                >
+                  {renderBadgeText(
+                    permissions?.androidNotifications || 'undetermined'
+                  )}
+                </Text>
+              </View>
+
+              <View style={styles.permRow}>
+                <View style={styles.flexText}>
+                  <Text style={styles.permName}>
+                    Volume Hold Service (Accessibility)
+                  </Text>
+                  <Text style={styles.permHint}>
+                    Downloaded apps → RSG GAURD → Enable
+                  </Text>
+                </View>
+                <View style={styles.permRightGroup}>
+                  <Text
+                    style={[
+                      styles.permBadge,
+                      permissions?.androidAccessibility === 'granted'
+                        ? styles.permGranted
+                        : styles.permPending,
+                    ]}
+                  >
+                    {renderBadgeText(
+                      permissions?.androidAccessibility || 'undetermined'
+                    )}
+                  </Text>
+                  {permissions?.androidAccessibility !== 'granted' && (
+                    <Pressable
+                      style={styles.miniEnableBtn}
+                      onPress={openAccessibilitySettings}
+                    >
+                      <Text style={styles.miniEnableBtnText}>Enable</Text>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+
+              <View style={styles.permRow}>
+                <View style={styles.flexText}>
+                  <Text style={styles.permName}>Display Over Other Apps</Text>
+                  <Text style={styles.permHint}>
+                    Lets SOS countdown pop up over lock/home screen
+                  </Text>
+                </View>
+                <View style={styles.permRightGroup}>
+                  <Text
+                    style={[
+                      styles.permBadge,
+                      permissions?.androidOverlay === 'granted'
+                        ? styles.permGranted
+                        : styles.permPending,
+                    ]}
+                  >
+                    {renderBadgeText(
+                      permissions?.androidOverlay || 'undetermined'
+                    )}
+                  </Text>
+                  {permissions?.androidOverlay !== 'granted' && (
+                    <Pressable
+                      style={styles.miniEnableBtn}
+                      onPress={openOverlaySettings}
+                    >
+                      <Text style={styles.miniEnableBtnText}>Enable</Text>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+
+              <View style={styles.permRow}>
+                <View style={styles.flexText}>
+                  <Text style={styles.permName}>Battery Unrestricted</Text>
+                  <Text style={styles.permHint}>
+                    Prevents OS from pausing shortcut when screen is off
+                  </Text>
+                </View>
+                <View style={styles.permRightGroup}>
+                  <Text
+                    style={[
+                      styles.permBadge,
+                      permissions?.androidBatteryUnrestricted === 'granted'
+                        ? styles.permGranted
+                        : styles.permPending,
+                    ]}
+                  >
+                    {renderBadgeText(
+                      permissions?.androidBatteryUnrestricted || 'undetermined'
+                    )}
+                  </Text>
+                  {permissions?.androidBatteryUnrestricted !== 'granted' && (
+                    <Pressable
+                      style={styles.miniEnableBtn}
+                      onPress={openBatterySettings}
+                    >
+                      <Text style={styles.miniEnableBtnText}>Enable</Text>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            </>
           )}
 
           <View style={styles.permActions}>
@@ -244,7 +370,7 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
               <Text style={styles.secondaryBtnText}>Request Permissions</Text>
             </Pressable>
             <Pressable style={styles.outlineBtn} onPress={openDeviceSettings}>
-              <Text style={styles.outlineBtnText}>OS Settings</Text>
+              <Text style={styles.outlineBtnText}>App Info</Text>
             </Pressable>
           </View>
         </View>
@@ -257,8 +383,8 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
             <View style={styles.flexText}>
               <Text style={styles.optionTitle}>3-Second Safety Countdown</Text>
               <Text style={styles.cardDesc}>
-                Allows cancelling accidental pocket presses before alerting
-                Control Room.
+                Allows cancelling accidental pocket holds before alerting Control
+                Room.
               </Text>
             </View>
             <Switch
@@ -276,7 +402,7 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
             <View style={styles.flexText}>
               <Text style={styles.optionTitle}>Vibrate on Trigger</Text>
               <Text style={styles.cardDesc}>
-                Tactile confirmation when the 3x shortcut fires.
+                Tactile confirmation when the 3-second Volume hold fires.
               </Text>
             </View>
             <Switch
@@ -296,16 +422,19 @@ export const SosPowerShortcutScreen: React.FC<{ navigation: any }> = ({
           <Text style={styles.sectionLabel}>HOW IT WORKS ON THIS DEVICE</Text>
           {Platform.OS === 'android' ? (
             <Text style={styles.guideText}>
-              {permissions?.nativeModuleAvailable
-                ? 'Power-button shortcut active. Press Power 3 times within 2.5s to trigger SOS, even with screen off.'
-                : 'Dev mode: press lock/unlock 3x while app is open to trigger SOS. Native build required for screen-off detection.'}
+              1. Tap Enable next to Volume Hold Service (Accessibility) above and
+              turn on RSG GAURD.{'\n'}
+              2. Enable Display Over Other Apps and Battery Unrestricted.{'\n'}
+              3. Press and hold Volume Up or Volume Down continuously for 3
+              seconds to trigger SOS (short presses still change volume
+              normally).
             </Text>
           ) : (
             <Text style={styles.guideText}>
-              Apple iOS reserves the physical Side button for Apple Pay and
-              built-in Emergency SOS. On iPhone, rapid lock/unlock toggles while
-              the app is open trigger SOS, AND you can bind iPhone Back Tap
-              (Triple Tap) or the Action Button via Apple Shortcuts to open:{'\n'}
+              Apple iOS reserves physical Side/Volume buttons for system
+              controls. On iPhone, rapid lock/unlock toggles while the app is
+              open trigger SOS, AND you can bind iPhone Back Tap (Triple Tap) or
+              the Action Button via Apple Shortcuts to open:{'\n'}
               {SOS_SHORTCUT_DEEP_LINK}
             </Text>
           )}
@@ -373,6 +502,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.border,
   },
+  warningCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: theme.colors.warningBg,
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: theme.colors.warning,
+  },
+  warningText: {
+    flex: 1,
+    fontSize: 12,
+    color: theme.colors.warning,
+    fontWeight: '600',
+    lineHeight: 17,
+  },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -418,7 +564,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 8,
+    paddingVertical: 10,
+    gap: 8,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
   },
@@ -426,7 +573,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: theme.colors.text,
-    flex: 1,
+  },
+  permHint: {
+    fontSize: 11,
+    color: theme.colors.textMuted,
+    marginTop: 2,
+  },
+  permRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   permBadge: {
     fontSize: 12,
@@ -443,6 +599,17 @@ const styles = StyleSheet.create({
   permPending: {
     backgroundColor: theme.colors.warningBg,
     color: theme.colors.warning,
+  },
+  miniEnableBtn: {
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  miniEnableBtnText: {
+    color: theme.colors.textOnPrimary,
+    fontSize: 11,
+    fontWeight: '800',
   },
   permActions: {
     flexDirection: 'row',

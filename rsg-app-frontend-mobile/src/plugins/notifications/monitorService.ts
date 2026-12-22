@@ -91,17 +91,19 @@ class NotificationMonitorService {
         knownHandoverIds: [...baseline.knownHandoverIds],
         knownShiftKeys: [...baseline.knownShiftKeys],
         knownLeaveStatuses: { ...baseline.knownLeaveStatuses },
+        knownCheckoutIds: [...baseline.knownCheckoutIds],
       };
 
       const newlyAdded: NotificationItem[] = [];
       const nowIso = new Date().toISOString();
 
-      // Run all 4 documented API checks in parallel; failures in one never block others
-      const [welfareRes, handoverRes, rotaRes, leaveRes] = await Promise.allSettled([
+      // Run all 5 documented API checks in parallel; failures in one never block others
+      const [welfareRes, handoverRes, rotaRes, leaveRes, attendanceRes] = await Promise.allSettled([
         apiClient.get('/welfare-check/active'),
         apiFetch<{ handovers: any[] }>('/occurrence-book/handovers?status=pending&limit=20'),
         apiFetch<{ rota: any[] }>('/me/rota'),
         apiFetch<any[]>('/leave/my-requests'),
+        apiFetch<{ items?: any[] }>(`/attendance?user_id=${encodeURIComponent(uid)}&limit=10`),
       ]);
 
       // 1. Welfare Alert Notification (always alert if active & pending & not yet notified)
@@ -254,6 +256,45 @@ class NotificationMonitorService {
         }
       }
 
+      // 5. Auto Check-Out & Force Check-Out Notification
+      if (attendanceRes.status === 'fulfilled') {
+        const records = Array.isArray(attendanceRes.value?.items)
+          ? attendanceRes.value.items
+          : [];
+        const knownSet = new Set(nextBaseline.knownCheckoutIds);
+
+        for (const rec of records) {
+          if (!rec?.id || !rec.check_out_at) continue;
+          const id = String(rec.id);
+          const notesLower = String(rec.notes || '').toLowerCase();
+          const isAuto =
+            Boolean(rec.system_generated) || notesLower.includes('auto check-out');
+          const isForce = notesLower.includes('force checked-out');
+          if (!isAuto && !isForce) continue;
+
+          if (!knownSet.has(id)) {
+            knownSet.add(id);
+            nextBaseline.knownCheckoutIds.push(id);
+
+            if (baseline.initialized && prefs.shiftEnabled) {
+              const shiftName = rec.shift?.name ? ` (${rec.shift.name})` : '';
+              newlyAdded.push({
+                id: `checkout_${isAuto ? 'auto' : 'force'}_${id}`,
+                category: 'shift',
+                title: isAuto ? 'Shift Auto Checked Out' : 'Shift Force Checked Out',
+                body: isAuto
+                  ? `Your shift${shiftName} ended and you were automatically checked out. Please submit your shift handover.`
+                  : `An administrator checked you out of your shift${shiftName}. Please submit your shift handover.`,
+                createdAt: nowIso,
+                read: false,
+                targetScreen: 'Home',
+                entityId: id,
+              });
+            }
+          }
+        }
+      }
+
       nextBaseline.initialized = true;
       await notificationStorage.saveBaseline(uid, nextBaseline);
 
@@ -262,9 +303,11 @@ class NotificationMonitorService {
         newlyAdded
       );
 
-      // OS notifications for welfare, handover, shift, and leave events are delivered
-      // via remote push (FCM/Expo Push). Polling only updates in-app history & banner.
+      // Deliver local OS notifications as fallback alongside in-app banner & history
       if (newlyAdded.length > 0) {
+        for (const item of newlyAdded) {
+          await pushService.sendLocalPush(item, prefs);
+        }
         this.emit(updatedHistory, newlyAdded);
       }
 

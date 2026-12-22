@@ -5,12 +5,11 @@ import {
   StyleSheet,
   ScrollView,
   Image,
-  Switch,
   TouchableOpacity,
-  Alert,
   Modal,
   Platform,
 } from 'react-native';
+import { AppAlert } from '../components/common/AppAlertModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -22,6 +21,7 @@ import { theme } from '../theme';
 import { resolvePhotoUri, API_URL } from '../config';
 import { authStorage } from '../services/storage';
 import { getPluginButtons, getPluginProfileCards } from '../plugins';
+import { AppLockScreen } from './AppLockScreen';
 
 export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { isUnfolded, horizontalPadding, maxContentWidth } = useResponsiveLayout();
@@ -30,14 +30,12 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     token,
     logout,
     refreshUser,
-    biometricsEnabled,
-    toggleBiometrics,
-    biometricStatus,
   } = useAuth();
 
   const { queueItems } = useOffline();
 
   const [profileModalVisible, setProfileModalVisible] = useState<boolean>(false);
+  const [pinModalVisible, setPinModalVisible] = useState<boolean>(false);
   const [serverBaseUrl, setServerBaseUrl] = useState<string | null>(() =>
     authStorage.getCachedServerUrl()
   );
@@ -74,41 +72,8 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     setHeroPhotoError(false);
   }, [photoUri]);
 
-  const handleToggleBiometrics = async (value: boolean) => {
-    if (value) {
-      if (!biometricStatus.hasHardware) {
-        Alert.alert(
-          'Biometrics Unavailable',
-          'This device does not have biometric hardware.'
-        );
-        return;
-      }
-      if (!biometricStatus.isEnrolled) {
-        Alert.alert(
-          'Biometrics Not Set Up',
-          'Please set up Face ID or Fingerprint in your device Settings first.'
-        );
-        return;
-      }
-
-      const enabled = await toggleBiometrics(true);
-      if (enabled) {
-        Alert.alert(
-          'Biometric Login Enabled',
-          'You can now sign in using your device Face ID or Fingerprint.'
-        );
-      }
-    } else {
-      await toggleBiometrics(false);
-      Alert.alert(
-        'Biometric Login Disabled',
-        'Biometric Login disabled. Sign in with your email and password.'
-      );
-    }
-  };
-
   const handleLogout = () => {
-    Alert.alert(
+    AppAlert.alert(
       'Confirm Sign Out',
       'Are you sure you want to log out of the RSG Guard Terminal?',
       [
@@ -272,8 +237,10 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           {/* Licence Details Breakdown Grid on Banner */}
           <View style={styles.bannerDetailsGrid}>
             <View style={styles.bannerDetailItem}>
-              <Text style={styles.bannerDetailLabel}>Licence Number</Text>
-              <Text style={styles.bannerDetailValue} numberOfLines={1}>
+              <Text style={styles.bannerDetailLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                Licence Number
+              </Text>
+              <Text style={styles.bannerDetailValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
                 {licenceNo}
               </Text>
             </View>
@@ -281,8 +248,10 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             <View style={styles.bannerDetailDivider} />
 
             <View style={styles.bannerDetailItem}>
-              <Text style={styles.bannerDetailLabel}>Licence Expiry Date</Text>
-              <Text style={styles.bannerDetailValue} numberOfLines={1}>
+              <Text style={styles.bannerDetailLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                Licence Expiry Date
+              </Text>
+              <Text style={styles.bannerDetailValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
                 {licenceExpiry}
               </Text>
             </View>
@@ -290,8 +259,10 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             <View style={styles.bannerDetailDivider} />
 
             <View style={styles.bannerDetailItem}>
-              <Text style={styles.bannerDetailLabel}>BRP Expiry Date</Text>
-              <Text style={styles.bannerDetailValue} numberOfLines={1}>
+              <Text style={styles.bannerDetailLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                BRP Expiry Date
+              </Text>
+              <Text style={styles.bannerDetailValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
                 {brpExpiry}
               </Text>
             </View>
@@ -311,7 +282,7 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
               <View style={[styles.pillBadge, styles.pillNeutral]}>
                 <Text style={styles.pillBadgeText}>BRANCH</Text>
               </View>
-              <MaterialCommunityIcons name="office-building-marker" size={18} color={theme.colors.primary} />
+              <MaterialCommunityIcons name="office-building-marker" size={18} color={theme.colors.textDim} />
             </View>
             <Text style={styles.gridCardTitle} numberOfLines={1}>
               {user?.branch?.name || user?.branch_name || 'Central London Hub'}
@@ -333,7 +304,7 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             <TouchableOpacity
               activeOpacity={0.7}
               onPress={() => {
-                Alert.alert('Notifications', 'Shift reminders and emergency broadcast alerts are active.');
+                AppAlert.alert('Notifications', 'Shift reminders and emergency broadcast alerts are active.');
               }}
               style={styles.listRow}
             >
@@ -349,38 +320,21 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
             <View style={styles.rowDivider} />
 
-            {/* Security & Biometrics */}
-            <View style={styles.listRow}>
+            {/* Reset Unique App PIN */}
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => setPinModalVisible(true)}
+              style={styles.listRow}
+            >
               <View style={styles.rowIconContainer}>
-                <MaterialCommunityIcons
-                  name={
-                    biometricStatus.biometryType === 'FaceID'
-                      ? 'face-recognition'
-                      : 'fingerprint'
-                  }
-                  size={20}
-                  color={theme.colors.ink}
-                />
+                <MaterialCommunityIcons name="lock-reset" size={20} color={theme.colors.ink} />
               </View>
               <View style={styles.rowTextCol}>
-                <Text style={styles.rowTitle}>Security & Biometrics</Text>
-                <Text style={styles.rowSubtitle}>
-                  {!biometricStatus.hasHardware
-                    ? 'Biometrics not supported on this device'
-                    : !biometricStatus.isEnrolled
-                      ? 'Set up Face ID or Fingerprint in device Settings'
-                      : biometricsEnabled
-                        ? 'Device Face ID / Fingerprint active for login'
-                        : 'Use device Face ID or Fingerprint to sign in'}
-                </Text>
+                <Text style={styles.rowTitle}>Reset PIN</Text>
+                <Text style={styles.rowSubtitle}>Reset your 4-digit unlock PIN</Text>
               </View>
-              <Switch
-                value={biometricsEnabled}
-                onValueChange={handleToggleBiometrics}
-                trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
-                thumbColor={Platform.OS === 'android' ? '#ffffff' : undefined}
-              />
-            </View>
+              <MaterialCommunityIcons name="chevron-right" size={22} color={theme.colors.borderLight} />
+            </TouchableOpacity>
 
             {/* Plugin shortcut buttons (e.g. 3x Power SOS Shortcut, Help & Support) */}
             {getPluginButtons()
@@ -689,9 +643,39 @@ export const MoreScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
               <Text style={styles.modalCloseBtnText}>Done</Text>
             </TouchableOpacity>
           </ScrollView>
-        </SafeAreaView>
+          {/* ─── Change App PIN Modal ─────────────────────────────────── */}
+      <Modal
+        visible={pinModalVisible}
+        animationType="slide"
+        onRequestClose={() => setPinModalVisible(false)}
+      >
+        <AppLockScreen
+          mode="change"
+          onComplete={() => {
+            setPinModalVisible(false);
+            AppAlert.alert('App PIN Updated', 'Your unique 4-digit App PIN has been updated.');
+          }}
+          onCancel={() => setPinModalVisible(false)}
+        />
+      </Modal>
+    </SafeAreaView>
       </Modal>
 
+      {/* ─── Change App PIN Modal ─────────────────────────────────── */}
+      <Modal
+        visible={pinModalVisible}
+        animationType="slide"
+        onRequestClose={() => setPinModalVisible(false)}
+      >
+        <AppLockScreen
+          mode="change"
+          onComplete={() => {
+            setPinModalVisible(false);
+            AppAlert.alert('App PIN Updated', 'Your unique 4-digit App PIN has been updated.');
+          }}
+          onCancel={() => setPinModalVisible(false)}
+        />
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -899,20 +883,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#f8fafc',
     borderRadius: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
     borderWidth: 1,
     borderColor: '#edf2f7',
   },
   bannerDetailItem: {
     flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
   },
   bannerDetailLabel: {
     fontSize: 9.5,
     fontWeight: '600',
     color: '#71717a',
-    marginBottom: 3,
+    marginBottom: 4,
     textAlign: 'center',
     textTransform: 'uppercase',
   },
@@ -924,7 +910,7 @@ const styles = StyleSheet.create({
   },
   bannerDetailDivider: {
     width: 1,
-    height: 24,
+    height: 28,
     backgroundColor: '#e2e8f0',
   },
 
@@ -938,7 +924,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#ffffff',
     borderRadius: 16,
-    padding: 12,
+    padding: 14,
     shadowColor: '#0f172a',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.03,
@@ -982,7 +968,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#111111',
-    marginBottom: 2,
+    marginBottom: 4,
   },
   gridCardSub: {
     fontSize: 11,

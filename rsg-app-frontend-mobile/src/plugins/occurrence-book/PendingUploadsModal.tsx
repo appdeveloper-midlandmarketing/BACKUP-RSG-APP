@@ -7,8 +7,8 @@ import {
   FlatList,
   TouchableOpacity,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
+import { AppAlert } from '../../components/common/AppAlertModal';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { theme } from '../../theme';
 import { Button } from '../../components/common/Button';
@@ -50,10 +50,10 @@ export const PendingUploadsModal: React.FC<PendingUploadsModalProps> = ({
     try {
       const res = await occurrenceSyncManager.syncItem(item.id, true);
       if (res.success) {
-        Alert.alert('Synced', 'Item successfully uploaded to the server.');
+        AppAlert.alert('Synced', 'Item successfully uploaded to the server.');
         onSynced();
       } else {
-        Alert.alert('Upload Failed', res.error || 'Server rejected the upload.');
+        AppAlert.alert('Upload Failed', res.error || 'Server rejected the upload.');
       }
     } finally {
       setRetryingId(null);
@@ -68,7 +68,7 @@ export const PendingUploadsModal: React.FC<PendingUploadsModalProps> = ({
   };
 
   const handleDiscard = (item: OccurrencePendingUpload) => {
-    Alert.alert(
+    AppAlert.alert(
       'Discard Pending Item',
       'Are you sure you want to remove this pending upload from your phone?',
       [
