@@ -13,13 +13,17 @@ const VIRTUAL_OVERSCAN = 4;
  * Isolated memoized 1-second timer — ONLY this tiny text span updates each second
  * via the shared singleton Dashboard clock.
  */
-const TickingDutyTimer: React.FC<{ checkInAt?: string | null }> = React.memo(({ checkInAt }) => {
+const TickingDutyTimer: React.FC<{
+  checkInAt?: string | null;
+  priorWorkedSeconds?: number;
+}> = React.memo(({ checkInAt, priorWorkedSeconds = 0 }) => {
   const nowMs = useSecondTick();
-  if (!checkInAt) {
+  if (!checkInAt && priorWorkedSeconds <= 0) {
     return <span className="dash-duration-cell dash-num">00:00:00</span>;
   }
-  const inMs = new Date(checkInAt).getTime();
-  const elapsedSec = Number.isNaN(inMs) ? 0 : Math.max(0, Math.floor((nowMs - inMs) / 1000));
+  const inMs = checkInAt ? new Date(checkInAt).getTime() : NaN;
+  const activeSec = Number.isNaN(inMs) ? 0 : Math.max(0, Math.floor((nowMs - inMs) / 1000));
+  const elapsedSec = activeSec + Math.max(0, Math.round(priorWorkedSeconds));
 
   return (
     <span className="dash-duration-cell dash-num" aria-label={`Time on duty ${formatHms(elapsedSec)}`}>
@@ -34,7 +38,8 @@ TickingDutyTimer.displayName = 'TickingDutyTimer';
 function computeShiftProgress(
   checkInAt?: string | null,
   startTime?: string | null,
-  endTime?: string | null
+  endTime?: string | null,
+  priorWorkedSeconds = 0
 ): number {
   if (!startTime || !endTime) return 50;
   const parseHm = (hm: string): number | null => {
@@ -52,7 +57,7 @@ function computeShiftProgress(
 
   const refDate = checkInAt ? new Date(checkInAt) : new Date();
   const inMs = Number.isNaN(refDate.getTime()) ? Date.now() : refDate.getTime();
-  const elapsedMin = Math.max(0, (Date.now() - inMs) / 60000);
+  const elapsedMin = Math.max(0, (Date.now() - inMs) / 60000) + Math.max(0, priorWorkedSeconds) / 60;
   return Math.max(4, Math.min(100, Math.round((elapsedMin / durationMin) * 100)));
 }
 
@@ -116,11 +121,17 @@ const RosterRow: React.FC<{
   const officerName = row.user?.name || 'Security Officer';
   const branchName = row.shift?.branch?.name || 'Main Branch';
   const locationLabel = clientName ? `${clientName} • ${branchName}` : branchName;
-  const isLate = isCheckInLate(row.status, row.check_in_at, row.shift?.start_time);
+  const priorWorkedSeconds = Number(row.prior_worked_seconds ?? 0);
+  const isLate = isCheckInLate(
+    row.status,
+    row.first_check_in_at || row.check_in_at,
+    row.shift?.start_time
+  );
   const progressPct = computeShiftProgress(
     row.check_in_at,
     row.shift?.start_time,
-    row.shift?.end_time
+    row.shift?.end_time,
+    priorWorkedSeconds
   );
 
   const welfareColor =
@@ -186,7 +197,7 @@ const RosterRow: React.FC<{
         </div>
       </div>
 
-      <TickingDutyTimer checkInAt={row.check_in_at} />
+      <TickingDutyTimer checkInAt={row.check_in_at} priorWorkedSeconds={priorWorkedSeconds} />
 
       <span
         className={`badge ${isLate ? 'badge-warning' : 'badge-success'}`}

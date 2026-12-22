@@ -1,6 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Mail, Lock, ArrowRight, CheckCircle2, KeyRound } from 'lucide-react';
+import {
+  Mail,
+  Lock,
+  ArrowRight,
+  CheckCircle2,
+  KeyRound,
+  AlertCircle,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { clientApi } from '../api/client';
 import { Button } from '../components/common/Button';
@@ -8,6 +19,7 @@ import { Input } from '../components/common/Input';
 import { Logo } from '../components/common/Logo';
 import { Modal } from '../components/common/Modal';
 import { ErrorBanner } from '../components/common/ErrorBanner';
+import './login.css';
 
 export const Login: React.FC = () => {
   const { login } = useAuth();
@@ -16,6 +28,7 @@ export const Login: React.FC = () => {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -87,7 +100,9 @@ export const Login: React.FC = () => {
     setForgotLoading(true);
     try {
       const res = await clientApi.forgotPassword(forgotEmail.trim());
-      setForgotSuccess(res.message || 'If an account matches this email, reset instructions have been sent.');
+      setForgotSuccess(
+        res.message || 'If an account matches this email, reset instructions have been sent.'
+      );
     } catch (err: any) {
       setForgotError(err.message || 'Unable to process reset request at this time.');
     } finally {
@@ -116,7 +131,9 @@ export const Login: React.FC = () => {
     setResetLoading(true);
     try {
       const res = await clientApi.resetPassword(resetToken.trim(), resetPasswordVal);
-      setResetSuccess(res.message || 'Password has been reset successfully. You may now sign in.');
+      setResetSuccess(
+        res.message || 'Password has been reset successfully. You may now sign in.'
+      );
       setResetPasswordVal('');
       setResetConfirmVal('');
       setSearchParams({}, { replace: true });
@@ -128,151 +145,187 @@ export const Login: React.FC = () => {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'var(--color-bg)',
-        padding: '1.5rem',
-      }}
-    >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '440px',
-          backgroundColor: 'var(--color-surface)',
-          border: '1px solid var(--color-border)',
-          borderRadius: 'var(--radius-xl)',
-          padding: '2.5rem 2rem',
-          boxShadow: 'var(--shadow-lg)',
-        }}
-      >
-        {/* RSG Logo and Branding */}
-        <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: '1rem',
-            }}
-          >
-            <Logo size={64} alt="RSG Portal" />
-          </div>
-          <h1
-            style={{
-              fontSize: '1.5rem',
-              fontWeight: 800,
-              color: 'var(--color-text)',
-              margin: '0 0 0.375rem 0',
-              letterSpacing: '-0.02em',
-            }}
-          >
-            Region Security Guarding
-          </h1>
-          <p
-            style={{
-              fontSize: '0.875rem',
-              color: 'var(--color-text-muted)',
-              margin: 0,
-            }}
-          >
-            Client Portal - Secure Partner Access
-          </p>
-        </div>
-
-        {errorMessage && (
-          <ErrorBanner
-            message={errorMessage}
-            type="error"
-            onDismiss={() => setErrorMessage(null)}
-          />
-        )}
-
-        {/* Login Form */}
-        <form onSubmit={handleSubmit}>
-          <Input
-            label="Contact Email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="client@company.com"
-            icon={<Mail size={16} />}
-            autoComplete="email"
-            required
-          />
-
-          <Input
-            label="Password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Enter your password"
-            icon={<Lock size={16} />}
-            autoComplete="current-password"
-            required
-          />
-
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'flex-end',
-              marginBottom: '1.5rem',
-              marginTop: '-0.25rem',
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setForgotEmail(email);
-                setForgotError(null);
-                setForgotSuccess(null);
-                setIsForgotModalOpen(true);
-              }}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'var(--color-primary)',
-                fontSize: '0.8125rem',
-                cursor: 'pointer',
-                fontWeight: 600,
-                padding: 0,
-              }}
-            >
-              Forgot password?
-            </button>
-          </div>
-
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            loading={loading}
-            icon={<ArrowRight size={18} />}
-            style={{ width: '100%' }}
-          >
-            Sign In to Portal
-          </Button>
-        </form>
-
-        <div
-          style={{
-            marginTop: '2rem',
-            paddingTop: '1.25rem',
-            borderTop: '1px solid var(--color-border)',
-            textAlign: 'center',
-            fontSize: '0.75rem',
-            color: 'var(--color-text-dim)',
-            lineHeight: 1.5,
-          }}
-        >
-          Protected by Region Security Guarding Access Control.
-          <br />
-          Strict client data isolation is enforced.
-        </div>
+    <div className="rsg-login-page" data-theme="light">
+      {/* Ambient animated white architectural background */}
+      <div className="rsg-login-backdrop" aria-hidden="true">
+        <div className="rsg-login-grid" />
+        <div className="rsg-login-orb rsg-login-orb--primary" />
+        <div className="rsg-login-orb rsg-login-orb--secondary" />
+        <div className="rsg-login-orb rsg-login-orb--neutral" />
+        <div className="rsg-login-orbit-ring rsg-login-orbit-ring--outer" />
+        <div className="rsg-login-orbit-ring rsg-login-orbit-ring--inner" />
       </div>
+
+      <main className="rsg-login-shell">
+        {/* Brand Header */}
+        <div className="rsg-login-brand">
+          <div className="rsg-login-logo-stage">
+            <span className="rsg-login-logo-pulse" aria-hidden="true" />
+            <span
+              className="rsg-login-logo-pulse rsg-login-logo-pulse--delayed"
+              aria-hidden="true"
+            />
+            <div className="rsg-login-logo-frame">
+              <Logo size={52} alt="Region Security Guarding" className="rsg-login-logo-img" />
+            </div>
+          </div>
+
+          <div className="rsg-login-portal-pill">
+            <span className="rsg-login-status-dot" aria-hidden="true" />
+            <span>Client Portal</span>
+          </div>
+
+          <h1 className="rsg-login-title">REGION SECURITY GUARDING</h1>
+          <p className="rsg-login-subtitle">Client Portal — Secure Partner Access</p>
+        </div>
+
+        {/* Sign-In Card */}
+        <section className="rsg-login-card" aria-label="Client partner sign in">
+          <div className="rsg-login-accent-bar" aria-hidden="true" />
+
+          <div className="rsg-login-card-body">
+            <div className="rsg-login-card-header">
+              <h2 className="rsg-login-card-heading">Welcome back</h2>
+              <p className="rsg-login-card-desc">
+                Sign in with your partner credentials to view live site security.
+              </p>
+            </div>
+
+            <form onSubmit={handleSubmit} className="rsg-login-form">
+              {errorMessage && (
+                <div className="rsg-login-alert" role="alert" aria-live="polite">
+                  <div className="rsg-login-alert-icon" aria-hidden="true">
+                    <AlertCircle size={18} />
+                  </div>
+                  <div className="rsg-login-alert-content">
+                    <span className="rsg-login-alert-title">Sign In Failed</span>
+                    <span className="rsg-login-alert-msg">{errorMessage}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="rsg-login-alert-close"
+                    onClick={() => setErrorMessage(null)}
+                    aria-label="Dismiss error"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              )}
+
+              <div className="rsg-login-field rsg-login-field--1">
+                <div className="rsg-login-label-row">
+                  <label htmlFor="client-login-email" className="rsg-login-label">
+                    Contact Email
+                  </label>
+                </div>
+                <div className="rsg-login-input-wrap">
+                  <span className="rsg-login-input-icon" aria-hidden="true">
+                    <Mail size={17} />
+                  </span>
+                  <input
+                    id="client-login-email"
+                    type="email"
+                    className="rsg-login-input"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="client@company.com"
+                    autoComplete="email"
+                    disabled={loading}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="rsg-login-field rsg-login-field--2">
+                <div className="rsg-login-label-row">
+                  <label htmlFor="client-login-password" className="rsg-login-label">
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    className="rsg-login-link-btn"
+                    onClick={() => {
+                      setForgotEmail(email);
+                      setForgotError(null);
+                      setForgotSuccess(null);
+                      setIsForgotModalOpen(true);
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <div className="rsg-login-input-wrap">
+                  <span className="rsg-login-input-icon" aria-hidden="true">
+                    <Lock size={17} />
+                  </span>
+                  <input
+                    id="client-login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    className="rsg-login-input rsg-login-input--with-toggle"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    autoComplete="current-password"
+                    disabled={loading}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="rsg-login-toggle-pw"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    tabIndex={0}
+                  >
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="rsg-login-submit"
+                disabled={loading}
+              >
+                {loading ? (
+                  <>
+                    <span className="rsg-login-spinner" aria-hidden="true" />
+                    <span>Signing In...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Sign In to Client Portal</span>
+                    <span className="rsg-login-submit-arrow" aria-hidden="true">
+                      <ArrowRight size={18} />
+                    </span>
+                  </>
+                )}
+              </button>
+            </form>
+
+            <div className="rsg-login-card-footer">
+              <ShieldCheck
+                size={15}
+                className="rsg-login-card-footer-icon"
+                aria-hidden="true"
+              />
+              <span>
+                Protected by Region Security Guarding Access Control.
+                <br />
+                Strict client data isolation is enforced.
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* Bottom Trust Indicators */}
+        <footer className="rsg-login-trust-strip" aria-label="Security highlights">
+          <span className="rsg-login-trust-item">Encrypted Session</span>
+          <span className="rsg-login-trust-sep" aria-hidden="true" />
+          <span className="rsg-login-trust-item">Isolated Partner Data</span>
+          <span className="rsg-login-trust-sep" aria-hidden="true" />
+          <span className="rsg-login-trust-item">24/7 Operations</span>
+        </footer>
+      </main>
 
       {/* Forgot Password Modal */}
       <Modal
@@ -317,7 +370,8 @@ export const Login: React.FC = () => {
                 lineHeight: 1.5,
               }}
             >
-              Enter the primary contact email registered with your client account. If portal access is active, password reset guidance will be provided.
+              Enter the primary contact email registered with your client account. If portal access
+              is active, password reset guidance will be provided.
             </p>
 
             {forgotError && (

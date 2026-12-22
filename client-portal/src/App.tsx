@@ -5,12 +5,14 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { getAccessToken } from './api/client';
 import { AppLayout } from './components/layout/AppLayout';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { Branches } from './pages/Branches';
 import { Attendance } from './pages/Attendance';
 import { Incidents } from './pages/Incidents';
 import { Reports } from './pages/Reports';
+import { Profile } from './pages/Profile';
 import { Requests } from './pages/Requests';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -80,7 +82,8 @@ const appQueryClient = new QueryClient({
 
 export const App: React.FC = () => {
   return (
-    <QueryClientProvider client={appQueryClient}>
+    <ErrorBoundary scope="root">
+      <QueryClientProvider client={appQueryClient}>
       <ThemeProvider>
         <AuthProvider>
           <BrowserRouter>
@@ -120,6 +123,7 @@ export const App: React.FC = () => {
               <Route path="patrols/*" element={<Navigate to="/dashboard" replace />} />
               <Route path="incidents" element={<Incidents />} />
               <Route path="reports" element={<Reports />} />
+              <Route path="profile" element={<Profile />} />
               <Route path="requests" element={<Requests />} />
             </Route>
 
@@ -130,6 +134,7 @@ export const App: React.FC = () => {
         </AuthProvider>
       </ThemeProvider>
     </QueryClientProvider>
+    </ErrorBoundary>
   );
 };
 

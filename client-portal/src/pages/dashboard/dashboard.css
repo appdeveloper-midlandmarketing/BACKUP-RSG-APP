@@ -484,15 +484,15 @@
 
 .cp-select {
   height: 40px;
-  padding: 0 12px;
+  padding: 0 38px 0 12px;
   box-sizing: border-box;
   border-radius: 10px;
   border: 1px solid var(--dash-inner-border);
-  background: var(--dash-control-bg);
+  background-color: var(--dash-control-bg);
   color: var(--dash-text);
   font-size: 12.5px;
   font-weight: 600;
-  max-width: 196px;
+  max-width: 204px;
   cursor: pointer;
 }
 
@@ -936,38 +936,6 @@
   background: var(--dash-control-hover);
   color: var(--dash-text);
   border-color: var(--dash-card-border-hover);
-}
-
-.cp-quality-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  min-height: 28px;
-  border-radius: 9px;
-  background: var(--dash-inner-bg);
-  border: 1px solid var(--dash-inner-border);
-  font-size: 11.5px;
-  color: var(--dash-text-muted);
-}
-
-.cp-quality-lbl {
-  font-weight: 600;
-}
-
-.cp-quality-select {
-  background: transparent;
-  border: none;
-  color: var(--dash-text);
-  font-size: 11.5px;
-  font-weight: 700;
-  cursor: pointer;
-  padding: 0 2px;
-}
-
-.cp-quality-select option {
-  background: var(--color-surface);
-  color: var(--color-text);
 }
 
 .cp-globe-filter-bar {
@@ -1714,33 +1682,7 @@
   white-space: nowrap;
 }
 
-/* Dev-Only Simulate Exception & Data Check */
-.cp-dev-sim-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 8px 10px;
-  border-radius: 12px;
-  background: var(--dash-inner-bg);
-  border: 1px solid var(--dash-inner-border);
-}
-
-.cp-dev-sim-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 34px;
-  padding: 0 11px;
-  border-radius: 9px;
-  background: var(--color-primary);
-  color: var(--color-text-on-primary);
-  border: none;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
+/* Dev-Only Data Check */
 .cp-dev-check-panel {
   display: flex;
   flex-direction: column;

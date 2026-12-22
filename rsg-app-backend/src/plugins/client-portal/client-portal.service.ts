@@ -11,6 +11,8 @@ import {
   ClientAuthPayload,
   ClientRefreshPayload,
   ClientSession,
+  ClientProfileResponse,
+  ClientProfileStatus,
   ClientDashboardData,
   ClientBranchItem,
   ClientBranchDailyHours,
@@ -34,14 +36,21 @@ import {
   ManagerReplyRequestInput,
 } from './client-portal.validation';
 import {
+  generateClientDailyReportExcel,
+  generateClientMonthlyOperationalExcel,
   generateClientMonthlyReportExcel,
+  generateClientWeeklyReportExcel,
   MonthlyReportExportData,
 } from './client-portal.excel';
 import {
-  generateClientMonthlyReportPdf,
+  generateClientDailyReportPdf,
   generateClientIncidentPdf,
+  generateClientMonthlyOperationalReportPdf,
+  generateClientMonthlyReportPdf,
+  generateClientWeeklyReportPdf,
 } from './client-portal.pdf';
 import { assertClientBranchScope } from './client-portal.middleware';
+import { clientPortalReportsService } from './client-portal.reports.service';
 
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -63,6 +72,66 @@ function getLocalDateStr(date: Date, timeZone?: string | null): string {
   } catch {
     return date.toISOString().slice(0, 10);
   }
+}
+
+function toNullableString(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = String(value).trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function toPlainDateString(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
+  }
+  const trimmed = String(value).trim();
+  if (!trimmed) return null;
+  const isoDateMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoDateMatch) return isoDateMatch[1];
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+}
+
+function toIsoDateTime(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const parsed = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+function normalizeClientProfileStatus(value: unknown): ClientProfileStatus | null {
+  const str = toNullableString(value);
+  if (!str) return null;
+  const upper = str.toUpperCase();
+  if (upper === 'ACTIVE' || upper === 'INACTIVE' || upper === 'ARCHIVED') {
+    return upper;
+  }
+  return null;
+}
+
+function resolveSafePhotoUrl(value: unknown): string | null {
+  const raw = toNullableString(value);
+  if (!raw) return null;
+
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? raw : null;
+    } catch {
+      return null;
+    }
+  }
+
+  if (
+    raw.startsWith('//') ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) ||
+    raw.includes('..') ||
+    raw.includes('\\')
+  ) {
+    return null;
+  }
+
+  return raw.startsWith('/') ? raw : `/${raw}`;
 }
 
 export class ClientPortalService {
@@ -854,6 +923,91 @@ export class ClientPortalService {
   }
 
   /**
+   * Read-only client profile for the authenticated client token only.
+   * Uses an explicit column allowlist and never exposes credentials, reset tokens,
+   * portal_access flag, access logs, internal notes, rates, pay, or other clients' data.
+   */
+  async getProfile(clientId: string): Promise<ClientProfileResponse> {
+    const rows: any[] = await prisma.$queryRawUnsafe(
+      `SELECT name, code, website, industry, client_since, updated_at,
+              contact_name, contact_email, contact_phone, status, contact_photo,
+              billing_address, billing_city, billing_state, billing_country,
+              billing_zip, billing_phone, billing_email
+       FROM clients
+       WHERE id = ?
+       LIMIT 1`,
+      clientId
+    );
+
+    if (!rows || rows.length === 0) {
+      throw new AppError('NOT_FOUND', 'Client account not found', 404);
+    }
+
+    const c = rows[0];
+
+    const [activeBranches, totalBranches, activeProjects] = await Promise.all([
+      prisma.branch.count({
+        where: { client_id: clientId, is_active: true, deleted_at: null },
+      }),
+      prisma.branch.count({
+        where: { client_id: clientId, deleted_at: null },
+      }),
+      prisma.project
+        .count({
+          where: { client_id: clientId, status: 'active' },
+        })
+        .catch(() => 0),
+    ]);
+
+    let openRequests = 0;
+    try {
+      const reqRows: any[] = await prisma.$queryRawUnsafe(
+        `SELECT COUNT(*) AS cnt
+         FROM client_requests
+         WHERE client_id = ? AND status IN ('open', 'in_progress')`,
+        clientId
+      );
+      openRequests = Number(reqRows?.[0]?.cnt || 0);
+    } catch {
+      openRequests = 0;
+    }
+
+    return {
+      company: {
+        name: toNullableString(c.name),
+        code: toNullableString(c.code),
+        website: toNullableString(c.website),
+        industry: toNullableString(c.industry),
+        clientSince: toPlainDateString(c.client_since),
+        updatedAt: toIsoDateTime(c.updated_at),
+      },
+      contact: {
+        name: toNullableString(c.contact_name),
+        email: toNullableString(c.contact_email),
+        phone: toNullableString(c.contact_phone),
+        status: normalizeClientProfileStatus(c.status),
+        photoUrl: resolveSafePhotoUrl(c.contact_photo),
+      },
+      billing: {
+        address: toNullableString(c.billing_address),
+        city: toNullableString(c.billing_city),
+        state: toNullableString(c.billing_state),
+        country: toNullableString(c.billing_country),
+        zip: toNullableString(c.billing_zip),
+        phone: toNullableString(c.billing_phone),
+        email: toNullableString(c.billing_email),
+      },
+      summary: {
+        activeBranches,
+        totalBranches,
+        activeProjects,
+        openRequests,
+      },
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  /**
    * Read-only Dashboard metrics.
    * Hours delivered come strictly from approved or locked timesheets;
    * unapproved hours are surfaced separately as pending_approval_hours.
@@ -1489,7 +1643,8 @@ export class ClientPortalService {
   }
 
   /**
-   * Monthly report downloads (PDF and Excel).
+   * Monthly report downloads (PDF and Excel) — legacy endpoint preserved without patrol content,
+   * backed by the new monthly report generator for incidents/scope & approved-hours-only sheets.
    * Saves access log: REPORT_DOWNLOAD_PDF or REPORT_DOWNLOAD_EXCEL.
    */
   async getMonthlyReport(
@@ -1498,20 +1653,27 @@ export class ClientPortalService {
     req: Request
   ): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
     const client = await this.getMe(clientId);
+    const branchId = input.branchId || input.branch_id;
+    if (branchId) {
+      await assertClientBranchScope(clientId, branchId);
+    }
 
-    const now = new Date();
-    const periodStr = input.month || `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+    const { report: generatedMonthly } = await clientPortalReportsService.getMonthlyReportJson(
+      clientId,
+      { month: input.month, branchId }
+    );
+
+    const periodStr = generatedMonthly.month;
     const [year, month] = periodStr.split('-').map(Number);
 
-    const startDate = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0));
-    const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
-
-    // Client branches
     const branches = await prisma.branch.findMany({
-      where: { client_id: clientId, deleted_at: null },
+      where: {
+        client_id: clientId,
+        deleted_at: null,
+        ...(branchId ? { id: branchId } : {}),
+      },
       select: { id: true, name: true, address: true, timezone: true },
     });
-    const branchIds = branches.map((b) => b.id);
 
     const monthStartStr = `${periodStr}-01`;
     const lastDayNum = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -1524,9 +1686,9 @@ export class ClientPortalService {
     );
 
     const totalHours = hoursBreakdown.approvedHours;
-    const branchStats = new Map<string, { hours: number; shifts: number; patrols: number; incidents: number }>();
+    const branchStats = new Map<string, { hours: number; shifts: number; incidents: number }>();
     branches.forEach((b) => {
-      branchStats.set(b.id, { hours: 0, shifts: 0, patrols: 0, incidents: 0 });
+      branchStats.set(b.id, { hours: 0, shifts: 0, incidents: 0 });
     });
 
     const exportAttendances = hoursBreakdown.approvedItems.map((item) => {
@@ -1553,80 +1715,28 @@ export class ClientPortalService {
       };
     });
 
-    // Patrol Scans
-    const patrolScans =
-      branchIds.length > 0
-        ? await prisma.patrolScan.findMany({
-            where: {
-              qr: { branch_id: { in: branchIds } },
-              server_time: { gte: startDate, lte: endDate },
-            },
-            select: {
-              server_time: true,
-              is_anomaly: true,
-              qr: { select: { name: true, branch_id: true, branch: { select: { name: true } } } },
-              user: { select: { name: true } },
-            },
-          })
-        : [];
-
-    const exportPatrols = patrolScans.map((p) => {
-      const st = branchStats.get(p.qr.branch_id);
-      if (st) st.patrols += 1;
-      return {
-        branch: p.qr.branch.name,
-        checkpoint: p.qr.name,
-        guard: p.user.name,
-        scanTime: p.server_time.toISOString().replace('T', ' ').substring(0, 19),
-        verified: !p.is_anomaly ? 'Verified' : 'Unverified',
-      };
-    });
-
-    // Submitted / Reviewed / Approved / Closed Incidents
-    const incRows: any[] =
-      branchIds.length > 0
-        ? await prisma.$queryRawUnsafe(
-            `SELECT i.incident_number, i.severity, i.title, i.time_of_event, i.approved_at,
-                    b.name as branch_name, b.id as branch_id,
-                    COALESCE(c.name, 'General Security Incident') as category_name,
-                    COALESCE(u.name, 'Security Officer') as guard_name
-             FROM incidents i
-             LEFT JOIN incident_categories c ON i.category_id = c.id
-             JOIN branches b ON i.branch_id = b.id
-             LEFT JOIN users u ON i.guard_id = u.id
-             WHERE i.status IN ('submitted', 'reviewed', 'approved', 'closed')
-               AND i.branch_id IN (${branchIds.map(() => '?').join(',')})
-               AND i.time_of_event >= ? AND i.time_of_event <= ?
-             ORDER BY i.time_of_event DESC`,
-            ...branchIds,
-            startDate,
-            endDate
-          )
-        : [];
-
-    const exportIncidents = (incRows || []).map((i) => {
+    const exportIncidents = generatedMonthly.incidents.map((i) => {
       const st = branchStats.get(i.branch_id);
       if (st) st.incidents += 1;
       return {
         reference: i.incident_number,
-        category: i.category_name,
+        category: i.category,
         severity: i.severity,
         title: i.title,
         branch: i.branch_name,
-        guard: i.guard_name,
-        date: new Date(i.time_of_event).toISOString().replace('T', ' ').substring(0, 19),
-        approvedAt: i.approved_at ? new Date(i.approved_at).toISOString().replace('T', ' ').substring(0, 19) : null,
+        guard: 'Security Officer',
+        date: i.time.replace('T', ' ').substring(0, 19),
+        approvedAt: null,
       };
     });
 
     const branchBreakdown = branches.map((b) => {
-      const st = branchStats.get(b.id) || { hours: 0, shifts: 0, patrols: 0, incidents: 0 };
+      const st = branchStats.get(b.id) || { hours: 0, shifts: 0, incidents: 0 };
       return {
         name: b.name,
         address: b.address,
         hours: st.hours,
         shifts: st.shifts,
-        patrols: st.patrols,
         incidents: st.incidents,
       };
     });
@@ -1637,17 +1747,27 @@ export class ClientPortalService {
       month: periodStr,
       totalHours,
       totalShifts: exportAttendances.length,
-      totalPatrolScans: exportPatrols.length,
       totalIncidents: exportIncidents.length,
       branches: branchBreakdown,
       attendances: exportAttendances,
-      patrolScans: exportPatrols,
       incidents: exportIncidents,
     };
 
-    if (input.format === 'excel') {
+    const who = client.contact_email
+      ? `${client.contact_name} (${client.contact_email})`
+      : client.contact_name;
+    const when = new Date().toISOString();
+
+    if (input.format === 'excel' || input.format === 'xlsx') {
       const buffer = generateClientMonthlyReportExcel(exportData);
-      await this.recordAccessLog(clientId, 'REPORT_DOWNLOAD_EXCEL', req, { period: periodStr });
+      await this.recordAccessLog(clientId, 'REPORT_DOWNLOAD_EXCEL', req, {
+        who,
+        when,
+        report: 'monthly',
+        period: periodStr,
+        format: input.format,
+        branchId: branchId || null,
+      });
       return {
         buffer,
         filename: `RSG-Client-Report-${client.code}-${periodStr}.xlsx`,
@@ -1656,11 +1776,112 @@ export class ClientPortalService {
     }
 
     const buffer = await generateClientMonthlyReportPdf(exportData);
-    await this.recordAccessLog(clientId, 'REPORT_DOWNLOAD_PDF', req, { period: periodStr });
+    await this.recordAccessLog(clientId, 'REPORT_DOWNLOAD_PDF', req, {
+      who,
+      when,
+      report: 'monthly',
+      period: periodStr,
+      format: 'pdf',
+      branchId: branchId || null,
+    });
     return {
       buffer,
       filename: `RSG-Client-Report-${client.code}-${periodStr}.pdf`,
       contentType: 'application/pdf',
+    };
+  }
+
+  /**
+   * Exports Daily, Weekly, or Monthly Operational Report in PDF or XLSX format.
+   * Records every export in client_access_logs (who, when, report, period, format).
+   */
+  async exportOperationalReport(
+    clientId: string,
+    reportType: 'daily' | 'weekly' | 'monthly',
+    params: {
+      date?: string;
+      weekStart?: string;
+      month?: string;
+      branchId?: string;
+      format: 'pdf' | 'xlsx' | 'excel';
+    },
+    req: Request
+  ): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
+    const client = await clientPortalReportsService.getClientInfoForReport(clientId);
+    const normalizedFormat: 'pdf' | 'xlsx' = params.format === 'pdf' ? 'pdf' : 'xlsx';
+    const who = client.contact_email
+      ? `${client.contact_name} (${client.contact_email})`
+      : client.contact_name;
+    const when = new Date().toISOString();
+
+    let buffer: Buffer;
+    let periodLabel: string;
+
+    if (reportType === 'daily') {
+      const report = await clientPortalReportsService.getDailyReport(clientId, {
+        date: params.date,
+        branchId: params.branchId,
+      });
+      periodLabel = report.date;
+      if (normalizedFormat === 'xlsx') {
+        buffer = generateClientDailyReportExcel(client, report);
+      } else {
+        const attachmentIds = report.security_log.entries.flatMap((e) =>
+          e.attachments.map((a) => a.id)
+        );
+        const diskPaths = await clientPortalReportsService.getObAttachmentDiskPaths(attachmentIds);
+        buffer = await generateClientDailyReportPdf(client, report, diskPaths);
+      }
+    } else if (reportType === 'weekly') {
+      const { report, dailyReports } = await clientPortalReportsService.getWeeklyReport(
+        clientId,
+        {
+          weekStart: params.weekStart,
+          branchId: params.branchId,
+        }
+      );
+      periodLabel = `${report.week_start}_to_${report.week_end}`;
+      buffer =
+        normalizedFormat === 'xlsx'
+          ? generateClientWeeklyReportExcel(client, report, dailyReports)
+          : await generateClientWeeklyReportPdf(client, report);
+    } else {
+      const { report, dailyReports } = await clientPortalReportsService.getMonthlyReportJson(
+        clientId,
+        {
+          month: params.month,
+          branchId: params.branchId,
+        }
+      );
+      periodLabel = report.month;
+      buffer =
+        normalizedFormat === 'xlsx'
+          ? generateClientMonthlyOperationalExcel(client, report, dailyReports)
+          : await generateClientMonthlyOperationalReportPdf(client, report);
+    }
+
+    const logAction =
+      normalizedFormat === 'xlsx' ? 'REPORT_DOWNLOAD_EXCEL' : 'REPORT_DOWNLOAD_PDF';
+
+    await this.recordAccessLog(clientId, logAction, req, {
+      who,
+      when,
+      report: reportType,
+      period: periodLabel,
+      format: normalizedFormat,
+      branchId: params.branchId || null,
+    });
+
+    const ext = normalizedFormat === 'xlsx' ? 'xlsx' : 'pdf';
+    const contentType =
+      normalizedFormat === 'xlsx'
+        ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        : 'application/pdf';
+
+    return {
+      buffer,
+      filename: `RSG-${reportType}-report-${client.code}-${periodLabel}.${ext}`,
+      contentType,
     };
   }
 

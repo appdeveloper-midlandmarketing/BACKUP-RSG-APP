@@ -6,6 +6,7 @@ import {
   CalendarCheck,
   ShieldAlert,
   FileText,
+  UserCircle,
   MessageSquareText,
   X,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ const navItems = [
   { path: '/attendance', label: 'Attendance', icon: CalendarCheck },
   { path: '/incidents', label: 'Incidents', icon: ShieldAlert },
   { path: '/reports', label: 'Reports', icon: FileText },
+  { path: '/profile', label: 'Profile', icon: UserCircle },
   { path: '/requests', label: 'Requests & Support', icon: MessageSquareText },
 ];
 

@@ -3,8 +3,8 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
-  Crosshair,
   HeartPulse,
+  MapPin,
   MapPinOff,
   QrCode,
   RefreshCw,
@@ -212,7 +212,7 @@ export const UrgentAlertsCard: React.FC<UrgentAlertsCardProps> = React.memo(
                   <div className="dash-alert-actions">
                     <button
                       type="button"
-                      className="dash-alert-icon-btn"
+                      className="dash-alert-icon-btn is-ack"
                       disabled={ackingId === alert.id}
                       onClick={() => handleAck(alert)}
                       title={ackingId === alert.id ? 'Acknowledging alert…' : 'Acknowledge alert'}
@@ -223,12 +223,13 @@ export const UrgentAlertsCard: React.FC<UrgentAlertsCardProps> = React.memo(
                     {branchId && (
                       <button
                         type="button"
-                        className={`dash-alert-icon-btn${isLocated ? ' is-active' : ''}`}
+                        className={`dash-alert-icon-btn is-locate${isLocated ? ' is-active' : ''}`}
+                        aria-pressed={isLocated}
                         onClick={() => onLocateBranch(branchId)}
                         title="Locate site on globe"
                         aria-label={`Locate ${branchLabel} on globe`}
                       >
-                        <Crosshair size={14} />
+                        <MapPin size={14} />
                       </button>
                     )}
                   </div>

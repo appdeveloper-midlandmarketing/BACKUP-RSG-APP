@@ -23,6 +23,7 @@ import {
   History,
   X,
   HeartPulse,
+  Edit2,
 } from 'lucide-react';
 import { api, apiFetch } from '../api/client';
 import { Card } from '../components/common/Card';
@@ -71,6 +72,7 @@ export const Shifts: React.FC = () => {
   const [weekStartDate, setWeekStartDate] = useState<Date>(() => getMondayOfWeek(new Date()));
 
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [editModalShift, setEditModalShift] = useState<any | null>(null);
   const [assignModalShift, setAssignModalShift] = useState<any | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
 
@@ -83,6 +85,16 @@ export const Shifts: React.FC = () => {
   const [overtimeLimit, setOvertimeLimit] = useState('4');
   const [lunchDeduction, setLunchDeduction] = useState('30');
   const [shiftFormError, setShiftFormError] = useState<string | null>(null);
+
+  // Form states for Shift Editing
+  const [editName, setEditName] = useState('');
+  const [editBranchId, setEditBranchId] = useState('');
+  const [editStartTime, setEditStartTime] = useState('08:00');
+  const [editEndTime, setEditEndTime] = useState('16:00');
+  const [editOvertimeEnabled, setEditOvertimeEnabled] = useState(false);
+  const [editOvertimeLimit, setEditOvertimeLimit] = useState('4');
+  const [editLunchDeduction, setEditLunchDeduction] = useState('0');
+  const [editFormError, setEditFormError] = useState<string | null>(null);
 
   // Welfare Check form states
   const [welfareEnabled, setWelfareEnabled] = useState(false);
@@ -243,6 +255,16 @@ export const Shifts: React.FC = () => {
     onError: (err: any) => setShiftFormError(err.message),
   });
 
+  const updateShiftMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: any }) => api.updateShift(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['shifts'] });
+      setEditModalShift(null);
+      setEditFormError(null);
+    },
+    onError: (err: any) => setEditFormError(err.message || 'Failed to update shift'),
+  });
+
   const assignMutation = useMutation({
     mutationFn: ({ shiftId, data }: { shiftId: string; data: any }) =>
       api.assignShift(shiftId, data),
@@ -359,6 +381,49 @@ export const Shifts: React.FC = () => {
       overtime_limit_hours: overtimeEnabled ? Number(overtimeLimit) : 0,
       lunch_deduction_minutes: Number(lunchDeduction),
       is_active: true,
+    });
+  };
+
+  const openEditModal = (shift: any) => {
+    setEditModalShift(shift);
+    setEditName(shift.name || '');
+    setEditBranchId(shift.branch_id || shift.branch?.id || '');
+    setEditStartTime(shift.start_time || '08:00');
+    setEditEndTime(shift.end_time || '16:00');
+    setEditLunchDeduction(String(shift.lunch_deduction_minutes ?? 0));
+    setEditOvertimeEnabled(Boolean(shift.overtime_enabled));
+    setEditOvertimeLimit(
+      shift.overtime_limit_hours && shift.overtime_limit_hours > 0
+        ? String(shift.overtime_limit_hours)
+        : '4'
+    );
+    setEditFormError(null);
+  };
+
+  const handleEditSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editModalShift) return;
+    if (!editBranchId) {
+      setEditFormError('Please select an operational branch');
+      return;
+    }
+    const lunchMins = Number(editLunchDeduction);
+    if (!Number.isInteger(lunchMins) || lunchMins < 0 || lunchMins > 180) {
+      setEditFormError('Lunch deduction must be a whole number between 0 and 180 minutes');
+      return;
+    }
+    setEditFormError(null);
+    updateShiftMutation.mutate({
+      id: editModalShift.id,
+      data: {
+        name: editName,
+        branch_id: editBranchId,
+        start_time: editStartTime,
+        end_time: editEndTime,
+        overtime_enabled: editOvertimeEnabled,
+        overtime_limit_hours: editOvertimeEnabled ? Number(editOvertimeLimit) : 0,
+        lunch_deduction_minutes: lunchMins,
+      },
     });
   };
 
@@ -600,6 +665,15 @@ export const Shifts: React.FC = () => {
             leftIcon={<UserCheck size={14} />}
           >
             Assign
+          </Button>
+
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => openEditModal(row)}
+            leftIcon={<Edit2 size={13} />}
+          >
+            Edit
           </Button>
 
           {row.is_active ? (
@@ -960,6 +1034,27 @@ export const Shifts: React.FC = () => {
                           >
                             <Plus size={11} />
                             Assign Guard
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(shift)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '3px 8px',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              borderRadius: 'var(--radius-sm)',
+                              border: '1px solid var(--color-border)',
+                              backgroundColor: 'var(--color-surface)',
+                              color: 'var(--color-text)',
+                              cursor: 'pointer',
+                            }}
+                            title="Edit shift"
+                          >
+                            <Edit2 size={11} />
+                            Edit
                           </button>
                           <button
                             type="button"
@@ -1442,6 +1537,118 @@ export const Shifts: React.FC = () => {
             </Button>
             <Button type="submit" variant="primary" isLoading={createShiftMutation.isPending}>
               Create Shift
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Shift Modal */}
+      <Modal
+        isOpen={!!editModalShift}
+        onClose={() => setEditModalShift(null)}
+        title={`Edit Shift: ${editModalShift?.name || ''}`}
+      >
+        <form onSubmit={handleEditSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {editFormError && (
+            <div style={{ padding: '10px', backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)', borderRadius: 'var(--radius-md)', fontSize: '13px' }}>
+              {editFormError}
+            </div>
+          )}
+
+          <Input
+            label="Shift Name"
+            placeholder="e.g. Night Gate Patrol 8h"
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+            required
+          />
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--color-text-muted)' }}>
+              Operational Branch
+            </label>
+            <select
+              value={editBranchId}
+              onChange={(e) => setEditBranchId(e.target.value)}
+              required
+              style={{
+                width: '100%',
+                height: '40px',
+                backgroundColor: 'var(--color-bg-darker)',
+                border: '1px solid var(--color-border)',
+                borderRadius: 'var(--radius-md)',
+                color: 'var(--color-text)',
+                padding: '0 12px',
+                fontSize: '14px',
+              }}
+            >
+              <option value="">Select Branch...</option>
+              {allBranches.map((b: any) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <Input
+              label="Start Time (HH:mm)"
+              type="time"
+              value={editStartTime}
+              onChange={(e) => setEditStartTime(e.target.value)}
+              required
+            />
+            <Input
+              label="End Time (HH:mm)"
+              type="time"
+              value={editEndTime}
+              onChange={(e) => setEditEndTime(e.target.value)}
+              required
+            />
+          </div>
+
+          <Input
+            label="Lunch Deduction (min)"
+            type="number"
+            min="0"
+            max="180"
+            value={editLunchDeduction}
+            onChange={(e) => setEditLunchDeduction(e.target.value)}
+            required
+          />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <input
+              type="checkbox"
+              id="editOtEnabled"
+              checked={editOvertimeEnabled}
+              onChange={(e) => setEditOvertimeEnabled(e.target.checked)}
+              style={{ width: '16px', height: '16px', accentColor: 'var(--color-primary)' }}
+            />
+            <label htmlFor="editOtEnabled" style={{ fontSize: '13px', color: 'var(--color-text)' }}>
+              Overtime Enabled
+            </label>
+          </div>
+
+          {editOvertimeEnabled && (
+            <Input
+              label="Overtime Limit (1-50 Hours)"
+              type="number"
+              min="1"
+              max="50"
+              value={editOvertimeLimit}
+              onChange={(e) => setEditOvertimeLimit(e.target.value)}
+              required
+            />
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
+            <Button type="button" variant="secondary" onClick={() => setEditModalShift(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" isLoading={updateShiftMutation.isPending}>
+              Save Changes
             </Button>
           </div>
         </form>

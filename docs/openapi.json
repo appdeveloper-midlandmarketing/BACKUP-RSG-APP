@@ -81,6 +81,10 @@
       "description": "Weekly guard timesheets built from attendance, DST-safe branch timezones, corrections, approvals, locking, history, and CSV/Excel exports"
     },
     {
+      "name": "Push Notifications",
+      "description": "Device push token registration and remote push delivery for closed/backgrounded mobile apps."
+    },
+    {
       "name": "Permissions",
       "description": "Guard hourly & half-day permission workflow with same-branch peer cover and admin fallback assignment"
     },
@@ -297,91 +301,6 @@
         }
       }
     },
-    "/shifts/import": {
-      "post": {
-        "tags": [
-          "Shifts"
-        ],
-        "summary": "Bulk import shifts from an Excel (.xlsx) file",
-        "description": "Imports shifts from an Excel workbook. Every imported shift automatically defaults to check_type = gps. If a legacy file includes a check_type or check_in_type column, the column is ignored and warnings includes \"Ignored columns: check_in_type\".",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "file"
-                ],
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  }
-                }
-              },
-              "example": {
-                "file": "(binary file data)"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Shift import summary and row-by-row error report",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse"
-                },
-                "example": {
-                  "success": true,
-                  "message": "Shift import summary and row-by-row error report"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid Excel file or parsing error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - Manager role required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        }
-      }
-    },
     "/shifts/rota": {
       "get": {
         "tags": [
@@ -473,7 +392,7 @@
                       "manual"
                     ],
                     "default": "gps",
-                    "description": "Optional. Automatically defaults to gps when omitted (the web portal does not send this field). Legacy values remain accepted for backward compatibility."
+                    "description": "Optional. Automatically defaults to gps when omitted (the web portal no longer sends this field). Existing values remain accepted for backward compatibility with other clients."
                   },
                   "overtime_enabled": {
                     "type": "boolean",
@@ -500,6 +419,7 @@
                 "name": "Day Guard Shift",
                 "start_time": "08:00",
                 "end_time": "16:00",
+                "check_type": "gps",
                 "overtime_enabled": false,
                 "overtime_limit_hours": 4,
                 "lunch_deduction_minutes": 30,
@@ -884,7 +804,7 @@
                       "face",
                       "manual"
                     ],
-                    "description": "Optional. Preserves the existing shift check_type when omitted (the web portal does not send this field). Legacy values remain accepted for backward compatibility."
+                    "description": "Optional. Preserves the existing shift check_type when omitted (the web portal no longer sends this field). Legacy values remain accepted for backward compatibility."
                   },
                   "overtime_enabled": {
                     "type": "boolean"
@@ -901,6 +821,7 @@
                 "name": "Night Guard Shift",
                 "start_time": "22:00",
                 "end_time": "06:00",
+                "check_type": "sample_string",
                 "overtime_enabled": true,
                 "overtime_limit_hours": 1,
                 "lunch_deduction_minutes": 1
@@ -3861,6 +3782,60 @@
         }
       }
     },
+    "/employees/{id}/unlock": {
+      "post": {
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Unlock a locked employee account (Manager only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Employee account unlocked successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Employee account unlocked successfully"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden - Manager role required"
+          },
+          "404": {
+            "description": "Employee not found"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
     "/employees/{id}/photo": {
       "post": {
         "tags": [
@@ -5666,8 +5641,18 @@
               }
             }
           },
+          "423": {
+            "description": "Account locked after too many failed login attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
-            "description": "Rate limit exceeded",
+            "description": "Temporary login cooldown (5 minutes after 3 failed attempts) or rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -5970,8 +5955,18 @@
               }
             }
           },
+          "423": {
+            "description": "Account locked after too many failed login attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
-            "description": "Rate limit exceeded",
+            "description": "Temporary login cooldown (5 minutes after 3 failed attempts) or rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -6435,7 +6430,7 @@
             }
           },
           "403": {
-            "description": "Outside geofence, unassigned shift, or early start restricted",
+            "description": "Outside geofence, unassigned shift, early start restricted, or max check-outs reached (marked absent)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6551,7 +6546,7 @@
           "Attendance"
         ],
         "summary": "Employee shift check-out",
-        "description": "Clocks out of active shift, calculates gross and net duration, deducts lunch, and credits overtime according to shift rules. Idempotent via request_id.",
+        "description": "Clocks out of active shift, calculates gross and net duration, deducts lunch, and credits overtime according to shift rules. On the 3rd check-out within the same shift occurrence, marks the attendance status as absent and blocks further check-ins for that shift. Idempotent via request_id.",
         "security": [
           {
             "bearerAuth": []
@@ -7047,6 +7042,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "group_by_day",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "When true, aggregates multiple check-ins/outs per employee per UTC day into a single daily record"
           }
         ],
         "responses": {
@@ -7293,6 +7296,60 @@
                 }
               }
             }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/attendance/{id}/unlock-checkin": {
+      "post": {
+        "tags": [
+          "Attendance"
+        ],
+        "summary": "Unlock a guard's check-in after reaching max check-outs (Manager only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Check-in unlocked successfully for this shift",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Check-in unlocked successfully for this shift"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden - Manager role required"
+          },
+          "404": {
+            "description": "Attendance record not found"
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
@@ -9819,6 +9876,210 @@
           },
           "404": {
             "description": "SOS alert not found"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/push-notifications/register": {
+      "post": {
+        "tags": [
+          "Push Notifications"
+        ],
+        "summary": "Register or refresh an Expo push token for the authenticated user",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "example": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]"
+                  },
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "android",
+                      "ios",
+                      "web"
+                    ]
+                  },
+                  "device_name": {
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "token": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]",
+                "platform": "sample_string",
+                "device_name": "sample_string",
+                "request_id": "sample_string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Push token registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Push token registered"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/push-notifications/unregister": {
+      "post": {
+        "tags": [
+          "Push Notifications"
+        ],
+        "summary": "Unregister a device push token on logout",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "token": "sample_string",
+                "request_id": "sample_string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Push token unregistered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Push token unregistered"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/push-notifications/test": {
+      "post": {
+        "tags": [
+          "Push Notifications"
+        ],
+        "summary": "Send a test remote push notification to the authenticated user's registered devices",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "title": "sample_string",
+                "body": "sample_string",
+                "request_id": "sample_string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Test push dispatched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Test push dispatched"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Unauthorized"
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
@@ -19339,6 +19600,349 @@
         }
       }
     },
+    "/help-support/public/login-unlock": {
+      "post": {
+        "tags": [
+          "Help & Support"
+        ],
+        "summary": "Submit a login unlock request from the login page (no auth required)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "reason"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "email": "sample_string",
+                "reason": "sample_string",
+                "request_id": "sample_string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Login unlock request submitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Login unlock request submitted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/help-support/requests": {
+      "post": {
+        "tags": [
+          "Help & Support"
+        ],
+        "summary": "Submit a support request (check-in unlock or general) as an authenticated user",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "request_type",
+                  "reason"
+                ],
+                "properties": {
+                  "request_type": {
+                    "type": "string",
+                    "enum": [
+                      "login_unlock",
+                      "checkin_unlock",
+                      "general"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "attendance_id": {
+                    "type": "string"
+                  },
+                  "shift_id": {
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "request_type": "sample_string",
+                "reason": "sample_string",
+                "attendance_id": "sample_string",
+                "shift_id": "sample_string",
+                "request_id": "sample_string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Support request created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Support request created"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Help & Support"
+        ],
+        "summary": "List all Help & Support requests (Manager/Admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "in_progress",
+                "resolved",
+                "rejected"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_type",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "login_unlock",
+                "checkin_unlock",
+                "general"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated list of support requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Paginated list of support requests"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/help-support/my-requests": {
+      "get": {
+        "tags": [
+          "Help & Support"
+        ],
+        "summary": "Get support requests submitted by the current user",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of user support requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "List of user support requests"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/help-support/requests/{id}/resolve": {
+      "patch": {
+        "tags": [
+          "Help & Support"
+        ],
+        "summary": "Update status of a Help & Support request (Manager/Admin only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "in_progress",
+                      "resolved",
+                      "rejected"
+                    ]
+                  },
+                  "admin_notes": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "status": "sample_string",
+                "admin_notes": "sample_string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Request updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Request updated"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
     "/client/auth/login": {
       "post": {
         "tags": [
@@ -19655,6 +20259,77 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/client/profile": {
+      "get": {
+        "tags": [
+          "Client Portal"
+        ],
+        "summary": "Get read-only Client Profile & Billing Details (client token only)",
+        "description": "Returns the complete read-only profile and billing details for the client identified by the Bearer token, along with non-sensitive account summary counts (active/total branches, active projects, and open requests). Admin, manager, and employee tokens receive 403 Forbidden; missing or invalid tokens receive 401 Unauthorized. Never exposes passwords, password hashes, reset tokens, portal_access, access logs, internal notes, rates, pay, billing rates, other clients' data, or admin-only fields.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only client profile and billing details",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "company": {
+                      "name": "Acme Security Ltd",
+                      "code": "ACME",
+                      "website": "https://acme.example.com",
+                      "industry": "Retail",
+                      "clientSince": "2024-03-15",
+                      "updatedAt": "2026-12-10T11:30:00.000Z"
+                    },
+                    "contact": {
+                      "name": "Jane Doe",
+                      "email": "contact@acme.example.com",
+                      "phone": "+44 20 7946 0199",
+                      "status": "ACTIVE",
+                      "photoUrl": "/uploads/clients/acme-contact.png"
+                    },
+                    "billing": {
+                      "address": "10 High Street",
+                      "city": "London",
+                      "state": "Greater London",
+                      "country": "United Kingdom",
+                      "zip": "EC1A 1BB",
+                      "phone": "+44 20 7946 0200",
+                      "email": "accounts@acme.example.com"
+                    },
+                    "summary": {
+                      "activeBranches": 3,
+                      "totalBranches": 4,
+                      "activeProjects": 2,
+                      "openRequests": 1
+                    },
+                    "generatedAt": "2026-12-19T09:40:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
@@ -20038,13 +20713,211 @@
         }
       }
     },
+    "/client/reports/daily": {
+      "get": {
+        "tags": [
+          "Client Portal"
+        ],
+        "summary": "Get Daily Operational Report (client token only)",
+        "description": "Returns daily operational metrics per branch in the branch's timezone (Europe/London default; overnight shifts belong to the day they start). Includes summary, working time rows, 24-hour coverage ranges, security log (marked unavailable if Occurrence Book plugin is off), approved/closed incidents, and late/not-worked exceptions. Never returns pay, rates, PII, leave/sickness reasons, SOS, welfare, or patrol data. Today is allowed and marked isPartial: true. Future dates and dates older than 24 months are rejected. Admin/manager/employee tokens receive 403.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "example": "2026-12-18"
+            },
+            "description": "Calendar date in YYYY-MM-DD format (defaults to today in branch timezone)."
+          },
+          {
+            "in": "query",
+            "name": "branchId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Optional branch ID (omit for all branches belonging to this client)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daily operational report",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "report_type": "daily",
+                    "date": "2026-12-18",
+                    "branch_id": null,
+                    "branch_name": "All Branches",
+                    "isPartial": true,
+                    "generatedAt": "2026-12-18T12:00:00.000Z",
+                    "summary": {
+                      "shifts_planned": 4,
+                      "shifts_delivered": 3,
+                      "hours_on_site": 24.5,
+                      "guards_on_duty": 1,
+                      "late_count": 1,
+                      "absent_count": 1,
+                      "log_entries": 5,
+                      "incidents": 1
+                    },
+                    "security_log_available": true
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid date, future date, or date older than 24 months",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "FUTURE_DATE_NOT_ALLOWED",
+                    "message": "Reports cannot be generated for future dates (2027-01-01)."
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden - Non-client token or branch belongs to another client",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Access denied: this branch does not belong to your organisation."
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/client/reports/weekly": {
+      "get": {
+        "tags": [
+          "Client Portal"
+        ],
+        "summary": "Get Weekly Operational Report (Monday to Sunday, client token only)",
+        "description": "Aggregates the 7 daily reports (Monday to Sunday) with exact reconciliation. Includes summary, day-by-day list, hours per guard, security log counts by type, approved/closed incidents, and late/not-worked exceptions. weekStart must be a Monday.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "weekStart",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "example": "2026-12-14"
+            },
+            "description": "Monday start date in YYYY-MM-DD format."
+          },
+          {
+            "in": "query",
+            "name": "branchId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Optional branch ID (omit for all client branches)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Weekly operational report",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "report_type": "weekly",
+                    "week_start": "2026-12-14",
+                    "week_end": "2026-12-20",
+                    "branch_id": null,
+                    "branch_name": "All Branches",
+                    "isPartial": true,
+                    "generatedAt": "2026-12-18T12:00:00.000Z",
+                    "summary": {
+                      "shifts_planned": 28,
+                      "shifts_delivered": 26,
+                      "hours_on_site": 208,
+                      "guards_on_duty": 2,
+                      "late_count": 2,
+                      "absent_count": 2,
+                      "log_entries": 18,
+                      "incidents": 1
+                    },
+                    "hours_per_guard": [
+                      {
+                        "guard_name": "John Smith",
+                        "hours_on_site": 40
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "weekStart is not a Monday, future week, or older than 24 months",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "INVALID_WEEK_START",
+                    "message": "weekStart must be a Monday (YYYY-MM-DD)."
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
     "/client/reports/monthly": {
       "get": {
         "tags": [
           "Client Portal"
         ],
-        "summary": "Download executive monthly report (PDF or Excel)",
-        "description": "Generates executive monthly report for client branches using approved or locked timesheet hours only (labeled \"Approved hours only\"). Saves access log. Omits all pay rates, correction reasons, leave/sick details, phone numbers, IDs, and licence details.\n",
+        "summary": "Get Monthly Operational Report (JSON) or download legacy Monthly Report (when format=pdf|excel)",
+        "description": "When `format` is omitted, returns the JSON Monthly Operational Report: summary, weeks clipped to the month (marking partial weeks), day-by-day list for calendar rendering, hours per guard, log counts by type, approved/closed incidents, exceptions, and previous month comparison. When `format=pdf` or `format=excel` is supplied, streams the legacy monthly report (Approved hours only, patrol content removed) for backwards compatibility.\n",
         "security": [
           {
             "bearerAuth": []
@@ -20056,8 +20929,18 @@
             "name": "month",
             "schema": {
               "type": "string",
-              "example": "2026-11"
-            }
+              "example": "2026-12"
+            },
+            "description": "Month in YYYY-MM format (defaults to current month)."
+          },
+          {
+            "in": "query",
+            "name": "branchId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Optional branch ID (omit for all client branches)."
           },
           {
             "in": "query",
@@ -20066,15 +20949,245 @@
               "type": "string",
               "enum": [
                 "pdf",
-                "excel"
+                "excel",
+                "xlsx"
+              ]
+            },
+            "description": "Optional legacy export format; omit to receive JSON report."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Monthly operational JSON report, or PDF/XLSX stream when legacy format parameter is specified",
+            "content": {
+              "application/json": {
+                "example": {
+                  "success": true,
+                  "data": {
+                    "report_type": "monthly",
+                    "month": "2026-12",
+                    "start_date": "2026-12-01",
+                    "end_date": "2026-12-31",
+                    "isPartial": true,
+                    "generatedAt": "2026-12-18T12:00:00.000Z",
+                    "summary": {
+                      "shifts_planned": 90,
+                      "shifts_delivered": 86,
+                      "hours_on_site": 688,
+                      "guards_on_duty": 2,
+                      "late_count": 3,
+                      "absent_count": 4,
+                      "log_entries": 62,
+                      "incidents": 2
+                    },
+                    "previous_month_comparison": {
+                      "previous_month": "2026-11",
+                      "hours_on_site": {
+                        "current": 688,
+                        "previous": 640,
+                        "delta": 48,
+                        "percent_change": 7.5
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/client/reports/{period}/export": {
+      "get": {
+        "tags": [
+          "Client Portal"
+        ],
+        "summary": "Export Daily, Weekly, or Monthly Operational Report as PDF or Excel (.xlsx)",
+        "description": "Generates and streams a PDF or Excel (.xlsx) operational report matching the JSON report numbers exactly. Every download is recorded in client_access_logs. Excel exports contain real numbers and dates, frozen header rows, sensible column widths, and formula-injection protection. PDF exports carry the RSG logo, company name, client, branch, period, Generated at, and footer \"Operational report, not an invoice\".\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "weekly",
+                "monthly"
               ],
-              "default": "pdf"
+              "example": "daily"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "example": "2026-12-18"
+            },
+            "description": "Used when period is daily."
+          },
+          {
+            "in": "query",
+            "name": "weekStart",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "example": "2026-12-14"
+            },
+            "description": "Monday start date used when period is weekly."
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "schema": {
+              "type": "string",
+              "example": "2026-12"
+            },
+            "description": "YYYY-MM used when period is monthly."
+          },
+          {
+            "in": "query",
+            "name": "branchId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Optional branch ID (omit for all client branches)."
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pdf",
+                "xlsx"
+              ],
+              "example": "pdf"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Report file stream (PDF or XLSX, Approved hours only)",
+            "description": "Binary PDF or XLSX report stream",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/client/reports/attachments/{kind}/{attachmentId}": {
+      "get": {
+        "tags": [
+          "Client Portal"
+        ],
+        "summary": "Download signed, time-limited report attachment (JPG, PNG, or PDF)",
+        "description": "Serves an occurrence book attachment or approved/closed incident photo using a signed, time-limited HMAC URL restricted strictly to the owning client. If an Authorization Bearer header is supplied, it must belong to that exact client (403 otherwise). Hidden occurrence entries and non-approved/non-closed incidents are denied.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ob",
+                "incident"
+              ]
+            }
+          },
+          {
+            "in": "path",
+            "name": "attachmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exp",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sig",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Binary attachment stream (JPG, PNG, or PDF)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20082,13 +21195,22 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "Report file stream (PDF or XLSX, Approved hours only)"
+                  "message": "Binary attachment stream (JPG, PNG, or PDF)"
                 }
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"

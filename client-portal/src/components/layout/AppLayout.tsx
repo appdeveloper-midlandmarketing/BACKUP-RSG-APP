@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
+import { ErrorBoundary } from '../common/ErrorBoundary';
 import { pluginOverlays } from '../../plugins/plugin.list';
 
 export const AppLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
 
   // Auto-close drawer on route navigation on smaller screens
   useEffect(() => {
@@ -156,8 +158,14 @@ export const AppLayout: React.FC = () => {
             boxSizing: 'border-box',
           }}
         >
-          <Outlet />
-          {pluginOverlays.map(({ name, Component }) => <Component key={name} />)}
+          <ErrorBoundary
+            scope="page"
+            resetKey={location.pathname}
+            onNavigateDashboard={() => navigate('/dashboard')}
+          >
+            <Outlet />
+            {pluginOverlays.map(({ name, Component }) => <Component key={name} />)}
+          </ErrorBoundary>
         </main>
       </div>
     </div>

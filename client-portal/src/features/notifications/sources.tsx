@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { MessageSquareText, ShieldAlert } from 'lucide-react';
+import { FileText, MessageSquareText, ShieldAlert } from 'lucide-react';
 import { clientApi } from '../../api/client';
 import { isApprovedClientIncident } from '../../pages/dashboard/dashboardTypes';
 import { registerNotificationSource } from './registry';
@@ -39,7 +39,7 @@ const requestsSource: NotificationSourceDefinition = {
     const items = useMemo<NotificationItem[]>(() => {
       const list = Array.isArray(query.data) ? query.data : [];
       return list
-        .filter((r) => Boolean(r.reply) || r.status === 'in_progress' || r.status === 'done')
+        .filter((r) => Boolean(r && typeof r === 'object') && (Boolean(r.reply) || r.status === 'in_progress' || r.status === 'done'))
         .map((r): NotificationItem => {
           const statusLabel =
             r.status === 'done'
@@ -99,7 +99,9 @@ const incidentsSource: NotificationSourceDefinition = {
 
     const items = useMemo<NotificationItem[]>(() => {
       const list = Array.isArray(query.data) ? query.data : [];
-      return list.filter(isApprovedClientIncident).map((inc): NotificationItem => {
+      return list
+        .filter((inc) => Boolean(inc && typeof inc === 'object') && isApprovedClientIncident(inc))
+        .map((inc): NotificationItem => {
         const sev = (inc.severity || 'medium').toLowerCase();
         const mappedSev =
           sev === 'critical'
@@ -142,26 +144,83 @@ const incidentsSource: NotificationSourceDefinition = {
 
 /**
  * (c) Newly available monthly reports.
- * The existing /client/... Swagger API only provides /client/reports/monthly for
- * generating a PDF/Excel download for a chosen month — there is no list endpoint for
- * newly published monthly reports, so this source cleanly displays "Not available yet".
+ * Uses GET /client/reports/monthly?month=YYYY-MM for the latest completed month
+ * and opens the Reports page directly on that month (Monthly view).
  */
 const reportsSource: NotificationSourceDefinition = {
   id: 'reports',
   tabLabel: 'Reports',
   order: 3,
-  emptyTitle: 'Not available yet',
-  emptyDescription: 'A feed of newly published monthly reports is not available in the client API yet.',
-  useSourceData: () => ({
-    items: [],
-    totalCount: 0,
-    isLoading: false,
-    isFetching: false,
-    error: null,
-    isUnavailable: true,
-    retry: () => {},
-    footerLink: { label: 'Generate Monthly Report', to: '/reports' },
-  }),
+  emptyTitle: 'No monthly report ready',
+  emptyDescription: 'Completed monthly operational reports will appear here once a month closes.',
+  useSourceData: (ctx) => {
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const prevMonth = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+    const prevMonthLabel = prevDate.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+
+    const query = useQuery({
+      queryKey: ['clientNotificationsMonthlyReport', prevMonth],
+      queryFn: () => clientApi.getMonthlyReport({ month: prevMonth }),
+      refetchInterval: ctx.isTabVisible ? 60_000 : false,
+      refetchIntervalInBackground: false,
+      placeholderData: keepPreviousData,
+      staleTime: 60_000,
+    });
+
+    const items = useMemo<NotificationItem[]>(() => {
+      const rep = query.data;
+      if (!rep || typeof rep !== 'object' || rep instanceof Blob || rep.isPartial) {
+        return [];
+      }
+      const summary = rep.summary;
+      if (!summary || typeof summary !== 'object') {
+        return [];
+      }
+      const shiftsPlanned = Number(summary.shifts_planned ?? 0) || 0;
+      const shiftsDelivered = Number(summary.shifts_delivered ?? 0) || 0;
+      const hoursOnSite = Number(summary.hours_on_site ?? 0) || 0;
+      const logEntries = Number(summary.log_entries ?? 0) || 0;
+      const incidentsCount = Number(summary.incidents ?? 0) || 0;
+      const hasActivity =
+        shiftsPlanned > 0 ||
+        shiftsDelivered > 0 ||
+        hoursOnSite > 0 ||
+        logEntries > 0 ||
+        incidentsCount > 0;
+      if (!hasActivity || typeof rep.month !== 'string') return [];
+
+      const endDate = typeof rep.end_date === 'string' && rep.end_date ? rep.end_date : `${rep.month}-28`;
+      return [
+        {
+          id: `monthly-report:${rep.month}`,
+          rawId: rep.month,
+          sourceId: 'reports',
+          title: `Monthly report ready — ${prevMonthLabel}`,
+          subtitle: `${hoursOnSite.toFixed(1)}h delivered • ${shiftsDelivered}/${shiftsPlanned} shifts`,
+          preview: `${logEntries} security logs • ${incidentsCount} incidents`,
+          timestamp: `${endDate}T23:59:59.000Z`,
+          severity: 'info',
+          statusBadge: 'READY',
+          icon: <FileText size={15} />,
+          navigateTo: `/reports#monthly=${rep.month}`,
+        },
+      ];
+    }, [query.data, prevMonthLabel]);
+
+    return {
+      items,
+      totalCount: items.length,
+      isLoading: query.isLoading && !query.data,
+      isFetching: query.isFetching,
+      error: query.isError ? getErrorMsg(query.error, 'Could not check monthly report availability.') : null,
+      retry: () => {
+        if (!query.isFetching) query.refetch();
+      },
+      footerLink: { label: 'Open Monthly Report', to: `/reports#monthly=${currentMonth}` },
+    };
+  },
 };
 
 let initialized = false;

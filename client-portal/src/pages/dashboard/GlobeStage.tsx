@@ -39,7 +39,6 @@ import { WidgetErrorBoundary } from './WidgetErrorBoundary';
 const LazyGlobeCanvas3D = lazy(() => import('./GlobeCanvas3D'));
 
 export type GlobeLegendFilter = 'all' | 'idle' | 'duty' | 'exceptions';
-export type GlobeQualityChoice = 'auto' | 'high' | 'eco';
 
 export interface GlobeStageProps {
   branches: ClientBranchItem[];
@@ -52,18 +51,6 @@ export interface GlobeStageProps {
   onRetry?: () => void;
   onNavigate?: (path: string) => void;
   onOpenNewRequest?: (branchId?: string) => void;
-}
-
-const QUALITY_STORAGE_KEY = 'rsg_client_globe_quality';
-
-function readStoredQuality(): GlobeQualityChoice {
-  try {
-    const val = localStorage.getItem(QUALITY_STORAGE_KEY);
-    if (val === 'auto' || val === 'high' || val === 'eco') return val;
-  } catch {
-    // Ignore storage errors
-  }
-  return 'auto';
 }
 
 function detectAutoEco(): boolean {
@@ -112,19 +99,8 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
     const [inViewport, setInViewport] = useState(true);
     const [webglUnavailable, setWebglUnavailable] = useState(false);
 
-    // Quality selector persisted in localStorage
-    const [qualityChoice, setQualityChoice] = useState<GlobeQualityChoice>(readStoredQuality);
-    const [autoEco] = useState<boolean>(detectAutoEco);
-    const ecoMode = qualityChoice === 'eco' || (qualityChoice === 'auto' && autoEco);
-
-    const handleQualityChange = (next: GlobeQualityChoice) => {
-      setQualityChoice(next);
-      try {
-        localStorage.setItem(QUALITY_STORAGE_KEY, next);
-      } catch {
-        // Ignore storage errors
-      }
-    };
+    // Globe quality defaults to automatic detection (eco mode on low-core / reduced-motion devices)
+    const [ecoMode] = useState<boolean>(detectAutoEco);
 
     // UI states
     const [legendFilter, setLegendFilter] = useState<GlobeLegendFilter>('all');
@@ -153,11 +129,6 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
     const hadOpenExceptionsRef = useRef(false);
     const prevSelectedIdRef = useRef<string | null>(null);
 
-    // Dev-only simulated exceptions (never calls backend)
-    const [simulatedExceptions, setSimulatedExceptions] = useState<ClientOpenExceptionItem[]>([]);
-    const [simMenuOpen, setSimMenuOpen] = useState(false);
-    const [simBranchId, setSimBranchId] = useState<string>('');
-
     // IntersectionObserver to pause WebGL rendering when scrolled out of view
     useEffect(() => {
       const el = stageRef.current;
@@ -181,10 +152,9 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
       };
     }, []);
 
-    // Merge real + dev-simulated exceptions, filtering out unsafe/patrol items, sorted by severity then newest
+    // Filter out unsafe/patrol items and sort open exceptions by severity then newest
     const allOpenExceptions = useMemo(() => {
-      const merged = import.meta.env.DEV ? [...simulatedExceptions, ...exceptions] : exceptions;
-      return merged
+      return exceptions
         .filter(isSafeClientException)
         .sort((a, b) => {
           const rankDiff = getSeverityRank(b) - getSeverityRank(a);
@@ -193,7 +163,7 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
           const ta = new Date(a.created_at).getTime() || 0;
           return tb - ta;
         });
-    }, [exceptions, simulatedExceptions]);
+    }, [exceptions]);
 
     const exceptionsByBranch = useMemo(() => {
       const map = new Map<string, ClientOpenExceptionItem[]>();
@@ -522,24 +492,6 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
       }
     };
 
-    const handleSimulateException = () => {
-      if (!import.meta.env.DEV || branches.length === 0) return;
-      const targetBranch =
-        branches.find((b) => b.id === (simBranchId || branches[0].id)) || branches[0];
-      const simEx: ClientOpenExceptionItem = {
-        id: `sim-ex-${Date.now()}`,
-        branch_id: targetBranch.id,
-        branch_name: targetBranch.name,
-        type: 'late_arrival',
-        severity: 'high',
-        status: 'open',
-        message: 'Simulated late guard check-in (dev test)',
-        created_at: new Date().toISOString(),
-      };
-      setSimulatedExceptions((prev) => [simEx, ...prev]);
-      setSimMenuOpen(false);
-    };
-
     const activeFloatPin = useMemo(() => {
       const targetId = clickedPinBranchId || selectedBranch?.id || null;
       if (!targetId) return null;
@@ -641,20 +593,6 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
           </div>
 
           <div className="cp-globe-head-actions">
-            <label className="cp-quality-wrap" title="Globe rendering quality">
-              <span className="cp-quality-lbl">Quality:</span>
-              <select
-                className="cp-quality-select"
-                aria-label="Globe rendering quality"
-                value={qualityChoice}
-                onChange={(e) => handleQualityChange(e.target.value as GlobeQualityChoice)}
-              >
-                <option value="auto">Auto</option>
-                <option value="high">High</option>
-                <option value="eco">Eco</option>
-              </select>
-            </label>
-
             <button
               type="button"
               className="cp-link-btn"
@@ -684,17 +622,6 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
               >
                 <Database size={13} />
                 <span>Data check</span>
-              </button>
-            )}
-
-            {import.meta.env.DEV && branches.length > 0 && (
-              <button
-                type="button"
-                className="cp-link-btn"
-                onClick={() => setSimMenuOpen((v) => !v)}
-              >
-                <AlertTriangle size={13} />
-                <span>Simulate exception</span>
               </button>
             )}
 
@@ -770,40 +697,6 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
             <span className="cp-legend-note">A branch can be in both</span>
           </div>
         </div>
-
-        {/* Dev-Only Simulate Exception Bar */}
-        {import.meta.env.DEV && simMenuOpen && branches.length > 0 && (
-          <div className="cp-dev-sim-bar">
-            <select
-              className="cp-select"
-              aria-label="Choose branch for simulated exception"
-              value={simBranchId || branches[0].id}
-              onChange={(e) => setSimBranchId(e.target.value)}
-            >
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="cp-dev-sim-btn"
-              onClick={handleSimulateException}
-            >
-              Trigger Dev Exception
-            </button>
-            {simulatedExceptions.length > 0 && (
-              <button
-                type="button"
-                className="cp-link-btn"
-                onClick={() => setSimulatedExceptions([])}
-              >
-                Clear simulated
-              </button>
-            )}
-          </div>
-        )}
 
         {/* Dev-Only Data Check Panel */}
         {import.meta.env.DEV && dataCheckOpen && (

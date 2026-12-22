@@ -109,6 +109,78 @@
   --dash-unread-dot: #eb0505;
   --dash-avatar-bg: #eb0505;
   --dash-modal-backdrop: rgba(0, 0, 0, 0.68);
+
+  /* Unified Select Dropdown Chevron Tokens (Dark Mode) */
+  --select-chevron-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23d4d4d8' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --select-chevron-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%231f1f1f' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --select-chevron: var(--select-chevron-light);
+  --select-chevron-position: right 14px center;
+  --select-chevron-size: 14px 14px;
+  --select-padding-right: 38px;
+
+  /* Unified Modern White Login Screen Tokens (Always Crisp White) */
+  --login-bg: #ffffff;
+  --login-bg-subtle: #f8f9fb;
+  --login-grid-dot: rgba(15, 23, 42, 0.065);
+  --login-orb-primary: rgba(235, 5, 5, 0.11);
+  --login-orb-secondary: rgba(235, 5, 5, 0.06);
+  --login-orb-neutral: rgba(15, 23, 42, 0.045);
+  --login-ring-border: rgba(235, 5, 5, 0.16);
+  --login-ring-border-soft: rgba(15, 23, 42, 0.06);
+  --login-surface: rgba(255, 255, 255, 0.92);
+  --login-surface-solid: #ffffff;
+  --login-card-border: rgba(15, 23, 42, 0.08);
+  --login-card-border-hover: rgba(235, 5, 5, 0.22);
+  --login-card-shadow:
+    0 24px 48px -12px rgba(15, 23, 42, 0.08),
+    0 4px 16px -2px rgba(15, 23, 42, 0.04),
+    0 0 0 1px rgba(255, 255, 255, 0.8) inset;
+  --login-accent-bar-start: #eb0505;
+  --login-accent-bar-mid: #ff4d4d;
+  --login-accent-bar-end: #b80404;
+  --login-logo-bg: #ffffff;
+  --login-logo-border: rgba(15, 23, 42, 0.08);
+  --login-logo-shadow:
+    0 12px 28px -6px rgba(235, 5, 5, 0.22),
+    0 4px 10px -2px rgba(15, 23, 42, 0.06);
+  --login-badge-bg: rgba(235, 5, 5, 0.06);
+  --login-badge-border: rgba(235, 5, 5, 0.18);
+  --login-badge-text: #b90404;
+  --login-text: #111318;
+  --login-text-secondary: #4b5563;
+  --login-text-muted: #6b7280;
+  --login-input-bg: #f9fafb;
+  --login-input-bg-focus: #ffffff;
+  --login-input-border: #e2e5ec;
+  --login-input-border-hover: #cbd2df;
+  --login-input-border-focus: #eb0505;
+  --login-input-ring: rgba(235, 5, 5, 0.12);
+  --login-input-placeholder: #9ca3af;
+  --login-icon-color: #6b7280;
+  --login-icon-focus: #eb0505;
+  --login-btn-bg: linear-gradient(135deg, #eb0505 0%, #c80404 100%);
+  --login-btn-bg-hover: linear-gradient(135deg, #f51414 0%, #d40505 100%);
+  --login-btn-shadow:
+    0 10px 22px -6px rgba(235, 5, 5, 0.45),
+    0 2px 6px -1px rgba(235, 5, 5, 0.25);
+  --login-btn-shadow-hover:
+    0 14px 28px -6px rgba(235, 5, 5, 0.55),
+    0 4px 10px -2px rgba(235, 5, 5, 0.3);
+  --login-btn-sheen: rgba(255, 255, 255, 0.28);
+  --login-btn-text: #ffffff;
+  --login-link: #c80404;
+  --login-link-hover: #eb0505;
+  --login-divider: rgba(15, 23, 42, 0.08);
+  --login-error-bg: rgba(235, 5, 5, 0.06);
+  --login-error-border: rgba(235, 5, 5, 0.28);
+  --login-error-text: #991b1b;
+  --login-error-muted: #7f1d1d;
+  --login-hint-bg: rgba(15, 23, 42, 0.04);
+  --login-hint-border: rgba(15, 23, 42, 0.12);
+  --login-hint-text: #b45309;
+  --login-trust-icon: #15803d;
+  --login-status-dot: #10b981;
+  --login-status-ring: rgba(16, 185, 129, 0.3);
 }
 
 [data-theme="light"] {
@@ -203,6 +275,9 @@
   --dash-unread-dot: #eb0505;
   --dash-avatar-bg: #eb0505;
   --dash-modal-backdrop: rgba(15, 23, 42, 0.45);
+
+  /* Unified Select Dropdown Chevron Token (Light Mode) */
+  --select-chevron: var(--select-chevron-dark);
 }
 
 * {
@@ -219,6 +294,23 @@ body {
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
   transition: background-color 220ms ease, color 200ms ease;
+}
+
+/* Consistent Dropdown Arrow Placement across all native <select> fields */
+select:not([multiple]):not([size]) {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: var(--select-chevron) !important;
+  background-repeat: no-repeat !important;
+  background-position: var(--select-chevron-position) !important;
+  background-size: var(--select-chevron-size) !important;
+  padding-right: var(--select-padding-right) !important;
+  text-overflow: ellipsis;
+}
+
+select::-ms-expand {
+  display: none;
 }
 
 /* Badges */

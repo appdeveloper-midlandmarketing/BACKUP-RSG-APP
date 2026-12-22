@@ -1,6 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { clientPortalService } from './client-portal.service';
-import { authenticateClient } from './client-portal.middleware';
+import { clientPortalReportsService } from './client-portal.reports.service';
+import {
+  authenticateClient,
+  authenticateClientOnly,
+  authenticateClientReports,
+} from './client-portal.middleware';
 import { authenticate, requireRole } from '../../middleware/auth';
 import { sendSuccess, sendError } from '../../utils/response';
 import {
@@ -15,6 +20,10 @@ import {
   clientDateFilterSchema,
   clientIncidentFilterSchema,
   clientMonthlyReportSchema,
+  clientDailyReportQuerySchema,
+  clientWeeklyReportQuerySchema,
+  clientMonthlyReportQuerySchema,
+  clientReportExportQuerySchema,
 } from './client-portal.validation';
 
 export const clientPortalRouter = Router();
@@ -236,6 +245,75 @@ clientPortalRouter.post('/auth/reset-password', async (req: Request, res: Respon
 clientPortalRouter.get('/auth/me', authenticateClient, async (req: Request, res: Response) => {
   try {
     const data = await clientPortalService.getMe(req.client!.id);
+    return sendSuccess(res, data);
+  } catch (error: any) {
+    return sendError(res, error.code || 'INTERNAL_ERROR', error.message, error.statusCode || 500);
+  }
+});
+
+/**
+ * @openapi
+ * /client/profile:
+ *   get:
+ *     tags:
+ *       - Client Portal
+ *     summary: Get read-only Client Profile & Billing Details (client token only)
+ *     description: >
+ *       Returns the complete read-only profile and billing details for the client identified
+ *       by the Bearer token, along with non-sensitive account summary counts (active/total
+ *       branches, active projects, and open requests). Admin, manager, and employee tokens
+ *       receive 403 Forbidden; missing or invalid tokens receive 401 Unauthorized.
+ *       Never exposes passwords, password hashes, reset tokens, portal_access, access logs,
+ *       internal notes, rates, pay, billing rates, other clients' data, or admin-only fields.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Read-only client profile and billing details
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               data:
+ *                 company:
+ *                   name: "Acme Security Ltd"
+ *                   code: "ACME"
+ *                   website: "https://acme.example.com"
+ *                   industry: "Retail"
+ *                   clientSince: "2024-03-15"
+ *                   updatedAt: "2026-12-10T11:30:00.000Z"
+ *                 contact:
+ *                   name: "Jane Doe"
+ *                   email: "contact@acme.example.com"
+ *                   phone: "+44 20 7946 0199"
+ *                   status: "ACTIVE"
+ *                   photoUrl: "/uploads/clients/acme-contact.png"
+ *                 billing:
+ *                   address: "10 High Street"
+ *                   city: "London"
+ *                   state: "Greater London"
+ *                   country: "United Kingdom"
+ *                   zip: "EC1A 1BB"
+ *                   phone: "+44 20 7946 0200"
+ *                   email: "accounts@acme.example.com"
+ *                 summary:
+ *                   activeBranches: 3
+ *                   totalBranches: 4
+ *                   activeProjects: 2
+ *                   openRequests: 1
+ *                 generatedAt: "2026-12-19T09:40:00.000Z"
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
+ *       500:
+ *         $ref: '#/components/responses/InternalServerError'
+ */
+clientPortalRouter.get('/profile', authenticateClientOnly, async (req: Request, res: Response) => {
+  try {
+    const data = await clientPortalService.getProfile(req.client!.id);
     return sendSuccess(res, data);
   } catch (error: any) {
     return sendError(res, error.code || 'INTERNAL_ERROR', error.message, error.statusCode || 500);
@@ -504,15 +582,199 @@ clientPortalRouter.get('/incidents/:id/pdf', authenticateClient, async (req: Req
 
 /**
  * @openapi
+ * /client/reports/daily:
+ *   get:
+ *     tags:
+ *       - Client Portal
+ *     summary: Get Daily Operational Report (client token only)
+ *     description: >
+ *       Returns daily operational metrics per branch in the branch's timezone (Europe/London default;
+ *       overnight shifts belong to the day they start). Includes summary, working time rows,
+ *       24-hour coverage ranges, security log (marked unavailable if Occurrence Book plugin is off),
+ *       approved/closed incidents, and late/not-worked exceptions. Never returns pay, rates, PII,
+ *       leave/sickness reasons, SOS, welfare, or patrol data. Today is allowed and marked isPartial: true.
+ *       Future dates and dates older than 24 months are rejected. Admin/manager/employee tokens receive 403.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: date
+ *         schema:
+ *           type: string
+ *           format: date
+ *           example: "2026-12-18"
+ *         description: Calendar date in YYYY-MM-DD format (defaults to today in branch timezone).
+ *       - in: query
+ *         name: branchId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: Optional branch ID (omit for all branches belonging to this client).
+ *     responses:
+ *       200:
+ *         description: Daily operational report
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               data:
+ *                 report_type: "daily"
+ *                 date: "2026-12-18"
+ *                 branch_id: null
+ *                 branch_name: "All Branches"
+ *                 isPartial: true
+ *                 generatedAt: "2026-12-18T12:00:00.000Z"
+ *                 summary:
+ *                   shifts_planned: 4
+ *                   shifts_delivered: 3
+ *                   hours_on_site: 24.5
+ *                   guards_on_duty: 1
+ *                   late_count: 1
+ *                   absent_count: 1
+ *                   log_entries: 5
+ *                   incidents: 1
+ *                 security_log_available: true
+ *       400:
+ *         description: Invalid date, future date, or date older than 24 months
+ *         content:
+ *           application/json:
+ *             example:
+ *               error:
+ *                 code: "FUTURE_DATE_NOT_ALLOWED"
+ *                 message: "Reports cannot be generated for future dates (2027-01-01)."
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         description: Forbidden - Non-client token or branch belongs to another client
+ *         content:
+ *           application/json:
+ *             example:
+ *               error:
+ *                 code: "FORBIDDEN"
+ *                 message: "Access denied: this branch does not belong to your organisation."
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
+ *       500:
+ *         $ref: '#/components/responses/InternalServerError'
+ */
+clientPortalRouter.get('/reports/daily', authenticateClientReports, async (req: Request, res: Response) => {
+  try {
+    const query = clientDailyReportQuerySchema.parse(req.query);
+    const branchId = query.branchId || query.branch_id;
+    const data = await clientPortalReportsService.getDailyReport(req.client!.id, {
+      date: query.date,
+      branchId,
+    });
+    return sendSuccess(res, data);
+  } catch (error: any) {
+    if (error.name === 'ZodError') {
+      return sendError(res, 'VALIDATION_ERROR', error.errors[0]?.message || 'Invalid parameters', 400);
+    }
+    return sendError(res, error.code || 'INTERNAL_ERROR', error.message, error.statusCode || 500);
+  }
+});
+
+/**
+ * @openapi
+ * /client/reports/weekly:
+ *   get:
+ *     tags:
+ *       - Client Portal
+ *     summary: Get Weekly Operational Report (Monday to Sunday, client token only)
+ *     description: >
+ *       Aggregates the 7 daily reports (Monday to Sunday) with exact reconciliation.
+ *       Includes summary, day-by-day list, hours per guard, security log counts by type,
+ *       approved/closed incidents, and late/not-worked exceptions. weekStart must be a Monday.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: weekStart
+ *         schema:
+ *           type: string
+ *           format: date
+ *           example: "2026-12-14"
+ *         description: Monday start date in YYYY-MM-DD format.
+ *       - in: query
+ *         name: branchId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: Optional branch ID (omit for all client branches).
+ *     responses:
+ *       200:
+ *         description: Weekly operational report
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               data:
+ *                 report_type: "weekly"
+ *                 week_start: "2026-12-14"
+ *                 week_end: "2026-12-20"
+ *                 branch_id: null
+ *                 branch_name: "All Branches"
+ *                 isPartial: true
+ *                 generatedAt: "2026-12-18T12:00:00.000Z"
+ *                 summary:
+ *                   shifts_planned: 28
+ *                   shifts_delivered: 26
+ *                   hours_on_site: 208
+ *                   guards_on_duty: 2
+ *                   late_count: 2
+ *                   absent_count: 2
+ *                   log_entries: 18
+ *                   incidents: 1
+ *                 hours_per_guard:
+ *                   - guard_name: "John Smith"
+ *                     hours_on_site: 40
+ *       400:
+ *         description: weekStart is not a Monday, future week, or older than 24 months
+ *         content:
+ *           application/json:
+ *             example:
+ *               error:
+ *                 code: "INVALID_WEEK_START"
+ *                 message: "weekStart must be a Monday (YYYY-MM-DD)."
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
+ *       500:
+ *         $ref: '#/components/responses/InternalServerError'
+ */
+clientPortalRouter.get('/reports/weekly', authenticateClientReports, async (req: Request, res: Response) => {
+  try {
+    const query = clientWeeklyReportQuerySchema.parse(req.query);
+    const branchId = query.branchId || query.branch_id;
+    const { report } = await clientPortalReportsService.getWeeklyReport(req.client!.id, {
+      weekStart: query.weekStart,
+      branchId,
+    });
+    return sendSuccess(res, report);
+  } catch (error: any) {
+    if (error.name === 'ZodError') {
+      return sendError(res, 'VALIDATION_ERROR', error.errors[0]?.message || 'Invalid parameters', 400);
+    }
+    return sendError(res, error.code || 'INTERNAL_ERROR', error.message, error.statusCode || 500);
+  }
+});
+
+/**
+ * @openapi
  * /client/reports/monthly:
  *   get:
  *     tags:
  *       - Client Portal
- *     summary: Download executive monthly report (PDF or Excel)
+ *     summary: Get Monthly Operational Report (JSON) or download legacy Monthly Report (when format=pdf|excel)
  *     description: >
- *       Generates executive monthly report for client branches using approved or locked
- *       timesheet hours only (labeled "Approved hours only"). Saves access log.
- *       Omits all pay rates, correction reasons, leave/sick details, phone numbers, IDs, and licence details.
+ *       When `format` is omitted, returns the JSON Monthly Operational Report: summary, weeks clipped
+ *       to the month (marking partial weeks), day-by-day list for calendar rendering, hours per guard,
+ *       log counts by type, approved/closed incidents, exceptions, and previous month comparison.
+ *       When `format=pdf` or `format=excel` is supplied, streams the legacy monthly report (Approved hours only,
+ *       patrol content removed) for backwards compatibility.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -520,23 +782,193 @@ clientPortalRouter.get('/incidents/:id/pdf', authenticateClient, async (req: Req
  *         name: month
  *         schema:
  *           type: string
- *           example: "2026-11"
+ *           example: "2026-12"
+ *         description: Month in YYYY-MM format (defaults to current month).
+ *       - in: query
+ *         name: branchId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: Optional branch ID (omit for all client branches).
  *       - in: query
  *         name: format
  *         schema:
  *           type: string
- *           enum: [pdf, excel]
- *           default: pdf
+ *           enum: [pdf, excel, xlsx]
+ *         description: Optional legacy export format; omit to receive JSON report.
  *     responses:
  *       200:
- *         description: Report file stream (PDF or XLSX, Approved hours only)
+ *         description: Monthly operational JSON report, or PDF/XLSX stream when legacy format parameter is specified
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               data:
+ *                 report_type: "monthly"
+ *                 month: "2026-12"
+ *                 start_date: "2026-12-01"
+ *                 end_date: "2026-12-31"
+ *                 isPartial: true
+ *                 generatedAt: "2026-12-18T12:00:00.000Z"
+ *                 summary:
+ *                   shifts_planned: 90
+ *                   shifts_delivered: 86
+ *                   hours_on_site: 688
+ *                   guards_on_duty: 2
+ *                   late_count: 3
+ *                   absent_count: 4
+ *                   log_entries: 62
+ *                   incidents: 2
+ *                 previous_month_comparison:
+ *                   previous_month: "2026-11"
+ *                   hours_on_site:
+ *                     current: 688
+ *                     previous: 640
+ *                     delta: 48
+ *                     percent_change: 7.5
+ *       400:
+ *         $ref: '#/components/responses/BadRequest'
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
+ *       500:
+ *         $ref: '#/components/responses/InternalServerError'
  */
-clientPortalRouter.get('/reports/monthly', authenticateClient, async (req: Request, res: Response) => {
+clientPortalRouter.get('/reports/monthly', authenticateClientReports, async (req: Request, res: Response) => {
   try {
-    const input = clientMonthlyReportSchema.parse(req.query);
-    const { buffer, filename, contentType } = await clientPortalService.getMonthlyReport(
+    if (req.query.format !== undefined) {
+      const input = clientMonthlyReportSchema.parse(req.query);
+      const { buffer, filename, contentType } = await clientPortalService.getMonthlyReport(
+        req.client!.id,
+        input,
+        req
+      );
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      return res.send(buffer);
+    }
+
+    const query = clientMonthlyReportQuerySchema.parse(req.query);
+    const branchId = query.branchId || query.branch_id;
+    const { report } = await clientPortalReportsService.getMonthlyReportJson(req.client!.id, {
+      month: query.month,
+      branchId,
+    });
+    return sendSuccess(res, report);
+  } catch (error: any) {
+    if (error.name === 'ZodError') {
+      return sendError(res, 'VALIDATION_ERROR', error.errors[0]?.message || 'Invalid parameters', 400);
+    }
+    return sendError(res, error.code || 'INTERNAL_ERROR', error.message, error.statusCode || 500);
+  }
+});
+
+/**
+ * @openapi
+ * /client/reports/{period}/export:
+ *   get:
+ *     tags:
+ *       - Client Portal
+ *     summary: Export Daily, Weekly, or Monthly Operational Report as PDF or Excel (.xlsx)
+ *     description: >
+ *       Generates and streams a PDF or Excel (.xlsx) operational report matching the JSON report numbers
+ *       exactly. Every download is recorded in client_access_logs. Excel exports contain real numbers
+ *       and dates, frozen header rows, sensible column widths, and formula-injection protection.
+ *       PDF exports carry the RSG logo, company name, client, branch, period, Generated at, and footer
+ *       "Operational report, not an invoice".
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: period
+ *         required: true
+ *         schema:
+ *           type: string
+ *           enum: [daily, weekly, monthly]
+ *           example: daily
+ *       - in: query
+ *         name: date
+ *         schema:
+ *           type: string
+ *           format: date
+ *           example: "2026-12-18"
+ *         description: Used when period is daily.
+ *       - in: query
+ *         name: weekStart
+ *         schema:
+ *           type: string
+ *           format: date
+ *           example: "2026-12-14"
+ *         description: Monday start date used when period is weekly.
+ *       - in: query
+ *         name: month
+ *         schema:
+ *           type: string
+ *           example: "2026-12"
+ *         description: YYYY-MM used when period is monthly.
+ *       - in: query
+ *         name: branchId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: Optional branch ID (omit for all client branches).
+ *       - in: query
+ *         name: format
+ *         required: true
+ *         schema:
+ *           type: string
+ *           enum: [pdf, xlsx]
+ *           example: pdf
+ *     responses:
+ *       200:
+ *         description: Binary PDF or XLSX report stream
+ *         content:
+ *           application/pdf:
+ *             schema:
+ *               type: string
+ *               format: binary
+ *           application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+ *             schema:
+ *               type: string
+ *               format: binary
+ *       400:
+ *         $ref: '#/components/responses/BadRequest'
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
+ *       500:
+ *         $ref: '#/components/responses/InternalServerError'
+ */
+clientPortalRouter.get('/reports/:period/export', authenticateClientReports, async (req: Request, res: Response) => {
+  try {
+    const period = req.params.period;
+    if (period !== 'daily' && period !== 'weekly' && period !== 'monthly') {
+      return sendError(
+        res,
+        'VALIDATION_ERROR',
+        'Report period must be one of: daily, weekly, monthly',
+        400
+      );
+    }
+
+    const query = clientReportExportQuerySchema.parse(req.query);
+    const branchId = query.branchId || query.branch_id;
+    const { buffer, filename, contentType } = await clientPortalService.exportOperationalReport(
       req.client!.id,
-      input,
+      period,
+      {
+        date: query.date,
+        weekStart: query.weekStart,
+        month: query.month,
+        branchId,
+        format: query.format,
+      },
       req
     );
 
@@ -547,6 +979,82 @@ clientPortalRouter.get('/reports/monthly', authenticateClient, async (req: Reque
     if (error.name === 'ZodError') {
       return sendError(res, 'VALIDATION_ERROR', error.errors[0]?.message || 'Invalid parameters', 400);
     }
+    return sendError(res, error.code || 'INTERNAL_ERROR', error.message, error.statusCode || 500);
+  }
+});
+
+/**
+ * @openapi
+ * /client/reports/attachments/{kind}/{attachmentId}:
+ *   get:
+ *     tags:
+ *       - Client Portal
+ *     summary: Download signed, time-limited report attachment (JPG, PNG, or PDF)
+ *     description: >
+ *       Serves an occurrence book attachment or approved/closed incident photo using a signed,
+ *       time-limited HMAC URL restricted strictly to the owning client. If an Authorization Bearer
+ *       header is supplied, it must belong to that exact client (403 otherwise). Hidden occurrence
+ *       entries and non-approved/non-closed incidents are denied.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: kind
+ *         required: true
+ *         schema:
+ *           type: string
+ *           enum: [ob, incident]
+ *       - in: path
+ *         name: attachmentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: clientId
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: exp
+ *         required: true
+ *         schema:
+ *           type: integer
+ *       - in: query
+ *         name: sig
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Binary attachment stream (JPG, PNG, or PDF)
+ *       400:
+ *         $ref: '#/components/responses/BadRequest'
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
+ *       500:
+ *         $ref: '#/components/responses/InternalServerError'
+ */
+clientPortalRouter.get('/reports/attachments/:kind/:attachmentId', async (req: Request, res: Response) => {
+  try {
+    const { absPath, fileName, mimeType } =
+      await clientPortalReportsService.resolveSignedAttachmentDownload({
+        kind: req.params.kind,
+        attachmentId: req.params.attachmentId,
+        clientId: String(req.query.clientId || ''),
+        exp: String(req.query.exp || ''),
+        sig: String(req.query.sig || ''),
+        authHeader: req.headers.authorization,
+      });
+
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `inline; filename="${fileName.replace(/"/g, '')}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.sendFile(absPath);
+  } catch (error: any) {
     return sendError(res, error.code || 'INTERNAL_ERROR', error.message, error.statusCode || 500);
   }
 });

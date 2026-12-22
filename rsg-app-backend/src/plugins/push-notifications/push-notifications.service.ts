@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { prisma } from '../../config/prisma';
-import type { PushNotificationEvent } from '../types';
+import type { AttendanceLifecycleEvent, PushNotificationEvent } from '../types';
 import type {
   RegisterPushTokenInput,
   TestPushNotificationInput,
@@ -166,6 +166,31 @@ export class PushNotificationsService {
     }));
 
     await this.dispatchExpoMessages(messages);
+  }
+
+  /**
+   * Sends a push notification to the guard when auto check-out or force check-out occurs.
+   */
+  async handleAttendanceCompleted(event: AttendanceLifecycleEvent): Promise<void> {
+    if (event.action !== 'auto_checkout' && event.action !== 'force_checkout') {
+      return;
+    }
+
+    const isAuto = event.action === 'auto_checkout';
+    await this.handlePushEvent({
+      userIds: [event.userId],
+      category: 'shift',
+      title: isAuto ? 'Shift Auto Checked Out' : 'Shift Force Checked Out',
+      body: isAuto
+        ? 'Your shift has ended and you were automatically checked out. Please submit your shift handover.'
+        : 'An administrator has checked you out of your shift. Please submit your shift handover.',
+      data: {
+        notificationId: `checkout_${event.action}_${event.attendanceId}`,
+        category: 'shift',
+        targetScreen: 'Home',
+        entityId: event.attendanceId,
+      },
+    });
   }
 
   private async getActiveBranchEmployeeIds(

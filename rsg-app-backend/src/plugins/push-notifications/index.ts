@@ -11,5 +11,6 @@ export const pushNotificationsPlugin: BackendPlugin = {
     router: pushNotificationsRouter,
   },
   initDb: initPushNotificationsDb,
+  onAttendanceCompleted: (event) => pushNotificationsService.handleAttendanceCompleted(event),
   onPushEvent: (event) => pushNotificationsService.handlePushEvent(event),
 };

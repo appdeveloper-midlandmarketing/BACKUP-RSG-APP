@@ -57,8 +57,62 @@ Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$ro
 Write-Host "`n4. Launching Client Portal in a new window..." -ForegroundColor Blue
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$rootDir\client-portal'; npm run dev"
 
+if (Get-Command cloudflared -ErrorAction SilentlyContinue) {
+    Write-Host "`n5. Launching Cloudflare Tunnels (API, Web Portal, Client Portal)..." -ForegroundColor Cyan
+    $cfLogDir = Join-Path $env:TEMP "rsg-cloudflared"
+    New-Item -ItemType Directory -Path $cfLogDir -Force | Out-Null
+    $apiLog    = Join-Path $cfLogDir "cf-api.log"
+    $webLog    = Join-Path $cfLogDir "cf-web.log"
+    $clientLog = Join-Path $cfLogDir "cf-client.log"
+    Remove-Item $apiLog, $webLog, $clientLog -ErrorAction SilentlyContinue
+
+    Start-Process powershell -ArgumentList "-NoExit", "-Command", "Write-Host 'Cloudflare Tunnel - Backend API (4000)' -ForegroundColor Cyan; cloudflared tunnel --url http://127.0.0.1:4000 2>&1 | ForEach-Object { `$_.ToString() } | Tee-Object -FilePath '$apiLog'"
+    Start-Process powershell -ArgumentList "-NoExit", "-Command", "Write-Host 'Cloudflare Tunnel - Web Portal (5173)' -ForegroundColor Green; cloudflared tunnel --url http://127.0.0.1:5173 2>&1 | ForEach-Object { `$_.ToString() } | Tee-Object -FilePath '$webLog'"
+    Start-Process powershell -ArgumentList "-NoExit", "-Command", "Write-Host 'Cloudflare Tunnel - Client Portal (5174)' -ForegroundColor Blue; cloudflared tunnel --url http://127.0.0.1:5174 2>&1 | ForEach-Object { `$_.ToString() } | Tee-Object -FilePath '$clientLog'"
+
+    Write-Host "   Waiting for Cloudflare Tunnel URLs..." -ForegroundColor Yellow
+    $apiUrl = $null; $webUrl = $null; $clientUrl = $null
+    $pattern = 'https://[a-zA-Z0-9-]+\.trycloudflare\.com'
+    for ($i = 0; $i -lt 30; $i++) {
+        Start-Sleep -Seconds 1
+        if (-not $apiUrl -and (Test-Path $apiLog)) {
+            $m = Select-String -Path $apiLog -Pattern $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($m) { $apiUrl = $m.Matches[0].Value }
+        }
+        if (-not $webUrl -and (Test-Path $webLog)) {
+            $m = Select-String -Path $webLog -Pattern $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($m) { $webUrl = $m.Matches[0].Value }
+        }
+        if (-not $clientUrl -and (Test-Path $clientLog)) {
+            $m = Select-String -Path $clientLog -Pattern $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($m) { $clientUrl = $m.Matches[0].Value }
+        }
+        if ($apiUrl -and $webUrl -and $clientUrl) { break }
+    }
+
+    $urlLogPath = Join-Path $rootDir "tunnel-urls.txt"
+    $timestamp  = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    $logEntry   = @"
+==========================================
+RSG App - Cloudflare Tunnel URLs ($timestamp)
+==========================================
+Admin (Web Portal): $(if ($webUrl) { $webUrl } else { 'Pending - check Web Portal tunnel window' })
+Client Portal:      $(if ($clientUrl) { $clientUrl } else { 'Pending - check Client Portal tunnel window' })
+Backend API:        $(if ($apiUrl) { $apiUrl } else { 'Pending - check Backend API tunnel window' })
+
+Mobile .env (rsg-app-frontend-mobile/.env):
+EXPO_PUBLIC_API_URL=$(if ($apiUrl) { $apiUrl } else { 'https://...' })
+
+"@
+    Add-Content -Path $urlLogPath -Value $logEntry -Encoding UTF8
+    Start-Process notepad.exe $urlLogPath
+} else {
+    Write-Warning "`ncloudflared not found. Skipping Cloudflare Tunnels."
+}
+
 Write-Host "`nAll services initiated!" -ForegroundColor Magenta
 Write-Host "- Web:    http://localhost:5173"
 Write-Host "- Client: http://localhost:5174"
 Write-Host "- Mobile: http://localhost:8082"
 Write-Host "- API:    http://localhost:4000/health"
+Write-Host "- Public: Check the 3 Cloudflare Tunnel windows for your https://*.trycloudflare.com URLs"

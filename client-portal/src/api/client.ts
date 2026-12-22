@@ -1,29 +1,37 @@
 import {
   ClientUser,
+  ClientProfileResponse,
   ClientDashboardData,
   ClientBranchItem,
   ClientAttendanceResponse,
   ClientApprovedIncidentItem,
   ClientRequestItem,
   ClientAccessLogItem,
+  DailyReportResponse,
+  WeeklyReportResponse,
+  MonthlyReportResponse,
+  ReportPeriodType,
 } from '../types';
 
 export class ApiClientError extends Error {
   status?: number;
   code?: string;
   isNetworkError: boolean;
+  path?: string;
 
   constructor(
     message: string,
     status?: number,
     code?: string,
-    isNetworkError: boolean = false
+    isNetworkError: boolean = false,
+    path?: string
   ) {
     super(message);
     this.name = 'ApiClientError';
     this.status = status;
     this.code = code;
     this.isNetworkError = isNetworkError;
+    this.path = path;
     Object.setPrototypeOf(this, ApiClientError.prototype);
   }
 }
@@ -133,7 +141,8 @@ export async function apiFetch<T>(
       'Unable to connect to the server. Please check your connection and try again.',
       0,
       'NETWORK_ERROR',
-      true
+      true,
+      fullUrl
     );
   }
 
@@ -234,7 +243,7 @@ export async function apiFetch<T>(
     } catch {
       // non-JSON error
     }
-    throw new ApiClientError(errorMsg, response.status, errorCode, false);
+    throw new ApiClientError(errorMsg, response.status, errorCode, false, fullUrl);
   }
 
   // Binary downloads
@@ -249,6 +258,19 @@ export async function apiFetch<T>(
 
   const json = await response.json();
   return json.data !== undefined ? json.data : json;
+}
+
+function ensureJsonReportPayload<T>(res: unknown, requestPath?: string): T {
+  if (!res || typeof res !== 'object' || Array.isArray(res) || res instanceof Blob) {
+    throw new ApiClientError(
+      'The report service returned an unexpected format instead of JSON.',
+      502,
+      'UNEXPECTED_REPORT_RESPONSE',
+      false,
+      requestPath
+    );
+  }
+  return res as T;
 }
 
 // ─── Client Portal API Client ────────────────────────────────────────────────
@@ -309,6 +331,10 @@ export const clientApi = {
   },
 
   // 2. Read-Only APIs
+  getProfile: async () => {
+    return apiFetch<ClientProfileResponse>('/client/profile');
+  },
+
   getDashboard: async () => {
     return apiFetch<ClientDashboardData>('/client/dashboard');
   },
@@ -356,6 +382,104 @@ export const clientApi = {
     if (month) q.append('month', month);
     q.append('format', format);
     return apiFetch<Blob>(`/client/reports/monthly?${q.toString()}`);
+  },
+
+  // 2b. Operational Reports (Daily / Weekly / Monthly + Export)
+  getDailyReport: async (params: { date?: string; branchId?: string }) => {
+    const q = new URLSearchParams();
+    if (params.date) q.append('date', params.date);
+    if (params.branchId) q.append('branchId', params.branchId);
+    const qs = q.toString() ? `?${q.toString()}` : '';
+    const endpoint = `/client/reports/daily${qs}`;
+    const res = await apiFetch<unknown>(endpoint);
+    return ensureJsonReportPayload<DailyReportResponse>(res, `${API_BASE}${endpoint}`);
+  },
+
+  getWeeklyReport: async (params: { weekStart?: string; branchId?: string }) => {
+    const q = new URLSearchParams();
+    if (params.weekStart) q.append('weekStart', params.weekStart);
+    if (params.branchId) q.append('branchId', params.branchId);
+    const qs = q.toString() ? `?${q.toString()}` : '';
+    const endpoint = `/client/reports/weekly${qs}`;
+    const res = await apiFetch<unknown>(endpoint);
+    return ensureJsonReportPayload<WeeklyReportResponse>(res, `${API_BASE}${endpoint}`);
+  },
+
+  getMonthlyReport: async (params: { month?: string; branchId?: string }) => {
+    const q = new URLSearchParams();
+    if (params.month) q.append('month', params.month);
+    if (params.branchId) q.append('branchId', params.branchId);
+    const qs = q.toString() ? `?${q.toString()}` : '';
+    const endpoint = `/client/reports/monthly${qs}`;
+    const res = await apiFetch<unknown>(endpoint);
+    return ensureJsonReportPayload<MonthlyReportResponse>(res, `${API_BASE}${endpoint}`);
+  },
+
+  exportOperationalReport: async (params: {
+    period: ReportPeriodType;
+    date?: string;
+    weekStart?: string;
+    month?: string;
+    branchId?: string;
+    format: 'pdf' | 'xlsx';
+  }): Promise<{ blob: Blob; serverFilename: string | null }> => {
+    const q = new URLSearchParams();
+    if (params.period === 'daily' && params.date) q.append('date', params.date);
+    if (params.period === 'weekly' && params.weekStart) q.append('weekStart', params.weekStart);
+    if (params.period === 'monthly' && params.month) q.append('month', params.month);
+    if (params.branchId) q.append('branchId', params.branchId);
+    q.append('format', params.format);
+
+    const endpoint = `/client/reports/${params.period}/export?${q.toString()}`;
+    const fullUrl = `${API_BASE}${endpoint}`;
+
+    const doRequest = (token: string | null) => {
+      const headers = new Headers();
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      return fetch(fullUrl, { headers });
+    };
+
+    let response: Response;
+    try {
+      response = await doRequest(getAccessToken());
+    } catch {
+      throw new ApiClientError(
+        'Unable to connect to the server. Please check your connection and try again.',
+        0,
+        'NETWORK_ERROR',
+        true,
+        fullUrl
+      );
+    }
+
+    if (response.status === 401) {
+      // Delegate token refresh to apiFetch cleanly so refresh queue & session expiry work identically
+      const blob = await apiFetch<Blob>(endpoint);
+      return { blob, serverFilename: null };
+    }
+
+    if (!response.ok) {
+      let errorMsg = `Download failed (${response.status})`;
+      let errorCode = `HTTP_${response.status}`;
+      try {
+        const errJson = await response.json();
+        if (errJson.error?.message) {
+          errorMsg = errJson.error.message;
+          errorCode = errJson.error.code || errorCode;
+        } else if (errJson.message) {
+          errorMsg = errJson.message;
+        }
+      } catch {
+        // non-JSON error
+      }
+      throw new ApiClientError(errorMsg, response.status, errorCode, false, fullUrl);
+    }
+
+    const disp = response.headers.get('content-disposition') || '';
+    const match = disp.match(/filename="?([^"]+)"?/i);
+    const serverFilename = match ? match[1] : null;
+    const blob = await response.blob();
+    return { blob, serverFilename };
   },
 
   // 3. Requests

@@ -23,6 +23,50 @@ export interface ClientSession {
   portal_access: boolean;
 }
 
+export type ClientProfileStatus = 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
+
+export interface ClientProfileCompany {
+  name: string | null;
+  code: string | null;
+  website: string | null;
+  industry: string | null;
+  clientSince: string | null; // YYYY-MM-DD or null
+  updatedAt: string | null;   // ISO UTC or null
+}
+
+export interface ClientProfileContact {
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  status: ClientProfileStatus | null;
+  photoUrl: string | null;
+}
+
+export interface ClientProfileBilling {
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  country: string | null;
+  zip: string | null;
+  phone: string | null;
+  email: string | null;
+}
+
+export interface ClientProfileSummary {
+  activeBranches: number;
+  totalBranches: number;
+  activeProjects: number;
+  openRequests: number;
+}
+
+export interface ClientProfileResponse {
+  company: ClientProfileCompany;
+  contact: ClientProfileContact;
+  billing: ClientProfileBilling;
+  summary: ClientProfileSummary;
+  generatedAt: string;
+}
+
 export type ClientRequestType = 'comment' | 'action_request';
 export type ClientRequestStatus = 'open' | 'in_progress' | 'done';
 
@@ -175,4 +219,236 @@ export interface ClientApprovedIncidentItem {
   approved_by_name: string | null;
   approval_notes?: string | null;
   photos: ClientIncidentPhoto[];
+}
+
+// ============================================================================
+// OPERATIONAL REPORTS (DAILY / WEEKLY / MONTHLY)
+// ============================================================================
+
+export type WorkingTimeStatus =
+  | 'ON_TIME'
+  | 'LATE'
+  | 'LEFT_EARLY'
+  | 'NOT_WORKED'
+  | 'NO_CLOCK_OUT'
+  | 'ON_DUTY';
+
+export interface ReportSummary {
+  shifts_planned: number;
+  shifts_delivered: number;
+  hours_on_site: number;
+  guards_on_duty: number;
+  late_count: number;
+  absent_count: number;
+  log_entries: number;
+  incidents: number;
+}
+
+export interface WorkingTimeRow {
+  date: string; // YYYY-MM-DD
+  branch_id: string;
+  branch_name: string;
+  guard_name: string;
+  shift_name: string;
+  scheduled_start: string | null; // HH:mm
+  scheduled_end: string | null;   // HH:mm
+  actual_clock_in: string | null; // ISO UTC (stored rounded time)
+  actual_clock_out: string | null; // ISO UTC (stored rounded time)
+  local_clock_in: string | null;  // HH:mm in branch timezone
+  local_clock_out: string | null; // HH:mm in branch timezone
+  hours_on_site: number;
+  status: WorkingTimeStatus;
+  late_minutes: number | null;
+}
+
+export interface CoverageRange {
+  shift_name: string;
+  start: string;            // ISO UTC
+  end: string | null;       // ISO UTC (now if ON_DUTY, null if NO_CLOCK_OUT)
+  local_start: string;      // HH:mm in branch timezone
+  local_end: string | null; // HH:mm in branch timezone
+  start_minute: number;     // minutes from 00:00 of the shift date
+  end_minute: number | null; // can exceed 1440 for overnight shifts
+  is_ongoing: boolean;
+  status: WorkingTimeStatus;
+}
+
+export interface GuardCoverageTimeline {
+  guard_name: string;
+  ranges: CoverageRange[];
+}
+
+export interface SecurityLogAttachment {
+  id: string;
+  file_name: string;
+  file_type: string;
+  file_size: number;
+  download_url: string;
+}
+
+export interface SecurityLogEntry {
+  id: string;
+  entry_number: string;
+  branch_id: string;
+  branch_name: string;
+  time: string;       // ISO UTC
+  local_time: string; // HH:mm in branch timezone
+  type: string;
+  type_label: string;
+  narrative: string;
+  guard_name: string;
+  attachments: SecurityLogAttachment[];
+}
+
+export interface SecurityLogSection {
+  available: boolean;
+  unavailable_reason?: string;
+  entries: SecurityLogEntry[];
+}
+
+export interface ReportIncidentPhoto {
+  id: string;
+  file_name: string;
+  file_type: string;
+  download_url: string;
+}
+
+export interface ReportIncidentItem {
+  id: string;
+  incident_number: string;
+  branch_id: string;
+  branch_name: string;
+  category: string;
+  severity: string;
+  status: 'approved' | 'closed';
+  time: string;       // ISO UTC
+  local_time: string; // HH:mm in branch timezone
+  date: string;       // YYYY-MM-DD in branch timezone
+  title: string;
+  short_description: string;
+  photos: ReportIncidentPhoto[];
+  pdf_url: string;
+}
+
+export interface ReportExceptionItem {
+  type: 'LATE' | 'NOT_WORKED';
+  date: string; // YYYY-MM-DD
+  branch_id: string;
+  branch_name: string;
+  guard_name: string;
+  shift_name: string;
+  scheduled_start: string | null;
+  scheduled_end: string | null;
+  actual_clock_in: string | null;
+  late_minutes: number | null;
+}
+
+export interface DailyBranchReport {
+  branch_id: string;
+  branch_name: string;
+  timezone: string;
+  is_partial: boolean;
+  summary: ReportSummary;
+  working_time: WorkingTimeRow[];
+  coverage: GuardCoverageTimeline[];
+  security_log: SecurityLogSection;
+  incidents: ReportIncidentItem[];
+  exceptions: ReportExceptionItem[];
+}
+
+export interface DailyReportResponse {
+  report_type: 'daily';
+  date: string;
+  branch_id: string | null;
+  branch_name: string;
+  isPartial: boolean;
+  generatedAt: string;
+  summary: ReportSummary;
+  security_log_available: boolean;
+  security_log_unavailable_reason?: string;
+  branches: DailyBranchReport[];
+  working_time: WorkingTimeRow[];
+  coverage: GuardCoverageTimeline[];
+  security_log: SecurityLogSection;
+  incidents: ReportIncidentItem[];
+  exceptions: ReportExceptionItem[];
+}
+
+export interface GuardHoursItem {
+  guard_name: string;
+  hours_on_site: number;
+}
+
+export interface LogEntriesByType {
+  available: boolean;
+  unavailable_reason?: string;
+  total: number;
+  counts: Record<string, number>;
+}
+
+export interface ReportDaySummaryItem {
+  date: string;
+  isPartial: boolean;
+  summary: ReportSummary;
+}
+
+export interface WeeklyReportResponse {
+  report_type: 'weekly';
+  week_start: string;
+  week_end: string;
+  branch_id: string | null;
+  branch_name: string;
+  isPartial: boolean;
+  generatedAt: string;
+  summary: ReportSummary;
+  days: ReportDaySummaryItem[];
+  hours_per_guard: GuardHoursItem[];
+  log_entries_by_type: LogEntriesByType;
+  incidents: ReportIncidentItem[];
+  exceptions: ReportExceptionItem[];
+}
+
+export interface MonthlyWeekItem {
+  week_number: number;
+  start_date: string;
+  end_date: string;
+  days_count: number;
+  is_clipped: boolean;
+  isPartial: boolean;
+  partial_reasons: Array<'clipped_month_boundary' | 'current_period'>;
+  summary: ReportSummary;
+}
+
+export interface MonthComparisonMetric {
+  current: number;
+  previous: number;
+  delta: number;
+  percent_change: number | null;
+}
+
+export interface PreviousMonthComparison {
+  previous_month: string;
+  hours_on_site: MonthComparisonMetric;
+  late: MonthComparisonMetric;
+  absent: MonthComparisonMetric;
+  incidents: MonthComparisonMetric;
+}
+
+export interface MonthlyReportResponse {
+  report_type: 'monthly';
+  month: string;
+  start_date: string;
+  end_date: string;
+  branch_id: string | null;
+  branch_name: string;
+  isPartial: boolean;
+  generatedAt: string;
+  summary: ReportSummary;
+  weeks: MonthlyWeekItem[];
+  days: ReportDaySummaryItem[];
+  hours_per_guard: GuardHoursItem[];
+  log_entries_by_type: LogEntriesByType;
+  incidents: ReportIncidentItem[];
+  exceptions: ReportExceptionItem[];
+  previous_month_comparison: PreviousMonthComparison;
 }

@@ -355,12 +355,18 @@ export class WelfareCheckService {
       params.push(query.status);
     }
     if (query.start_date) {
+      const start = /^\d{4}-\d{2}-\d{2}$/.test(query.start_date)
+        ? new Date(`${query.start_date}T00:00:00.000Z`)
+        : new Date(query.start_date);
       conditions.push('wc.scheduled_time >= ?');
-      params.push(new Date(query.start_date));
+      params.push(start);
     }
     if (query.end_date) {
+      const end = /^\d{4}-\d{2}-\d{2}$/.test(query.end_date)
+        ? new Date(`${query.end_date}T23:59:59.999Z`)
+        : new Date(query.end_date);
       conditions.push('wc.scheduled_time <= ?');
-      params.push(new Date(query.end_date));
+      params.push(end);
     }
 
     const whereClause = conditions.join(' AND ');
@@ -410,9 +416,9 @@ export class WelfareCheckService {
       scheduled_time: new Date(r.scheduled_time),
       status: r.status,
       answered_at: r.answered_at ? new Date(r.answered_at) : null,
-      lat: r.lat ? Number(r.lat) : null,
-      lng: r.lng ? Number(r.lng) : null,
-      accuracy_m: r.accuracy_m ? Number(r.accuracy_m) : null,
+      lat: r.lat != null ? Number(r.lat) : null,
+      lng: r.lng != null ? Number(r.lng) : null,
+      accuracy_m: r.accuracy_m != null ? Number(r.accuracy_m) : null,
       device_time: r.device_time ? new Date(r.device_time) : null,
       server_time: new Date(r.server_time),
       reminder_sent: Boolean(r.reminder_sent),
@@ -477,9 +483,9 @@ export class WelfareCheckService {
       scheduled_time: new Date(r.scheduled_time),
       status: r.status,
       answered_at: r.answered_at ? new Date(r.answered_at) : null,
-      lat: r.lat ? Number(r.lat) : null,
-      lng: r.lng ? Number(r.lng) : null,
-      accuracy_m: r.accuracy_m ? Number(r.accuracy_m) : null,
+      lat: r.lat != null ? Number(r.lat) : null,
+      lng: r.lng != null ? Number(r.lng) : null,
+      accuracy_m: r.accuracy_m != null ? Number(r.accuracy_m) : null,
       device_time: r.device_time ? new Date(r.device_time) : null,
       server_time: new Date(r.server_time),
       reminder_sent: Boolean(r.reminder_sent),
@@ -647,10 +653,12 @@ export class WelfareCheckService {
         a.check_in_at,
         s.branch_id,
         s.name as shift_name,
+        b.name as branch_name,
         u.name as user_name,
         sws.interval_minutes
       FROM attendance a
       JOIN shifts s ON a.shift_id = s.id
+      JOIN branches b ON s.branch_id = b.id
       JOIN users u ON a.user_id = u.id
       JOIN shift_welfare_settings sws ON s.id = sws.shift_id
       WHERE a.check_out_at IS NULL
@@ -690,6 +698,13 @@ export class WelfareCheckService {
         );
 
         if (!hasPending || hasPending.length === 0) {
+          // If the target time is already >= 60s in the past (e.g. enabled mid-shift,
+          // server downtime, or <10m interval after a late response), anchor to `now`
+          // so the guard gets the full 10-minute response window instead of an
+          // immediate missed-check escalation.
+          const effectiveScheduledTime =
+            now.getTime() - targetScheduledTime.getTime() >= 60_000 ? now : targetScheduledTime;
+
           const newCheckId = crypto.randomUUID();
 
           await prisma.$executeRawUnsafe(
@@ -701,7 +716,7 @@ export class WelfareCheckService {
             session.user_id,
             session.shift_id,
             session.branch_id,
-            targetScheduledTime
+            effectiveScheduledTime
           );
 
           // Push in-app notification to the guard

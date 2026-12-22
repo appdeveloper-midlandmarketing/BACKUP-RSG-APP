@@ -1,0 +1,864 @@
+/* ==========================================================================
+   Region Security Guarding — Unified Modern White Animated Login UI
+   Shared design system for Admin Management Portal & Client Portal
+   All colors reference theme.css tokens (zero hardcoded hex values).
+   All animations are GPU-composited (transform / opacity only).
+   ========================================================================== */
+
+.rsg-login-page.rsg-login-page {
+  position: relative;
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 20px;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--login-bg) 0%, var(--login-bg-subtle) 100%) !important;
+  color: var(--login-text) !important;
+  font-family: var(--font-family);
+  isolation: isolate;
+}
+
+/* ---------- Ambient Animated Architectural Background ---------- */
+
+.rsg-login-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.rsg-login-grid {
+  position: absolute;
+  inset: -40px;
+  background-image: radial-gradient(var(--login-grid-dot) 1.25px, transparent 1.25px);
+  background-size: 28px 28px;
+  -webkit-mask-image: radial-gradient(ellipse 68% 62% at 50% 45%, black 18%, transparent 78%);
+  mask-image: radial-gradient(ellipse 68% 62% at 50% 45%, black 18%, transparent 78%);
+  opacity: 0.9;
+}
+
+.rsg-login-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(72px);
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.rsg-login-orb--primary {
+  width: 560px;
+  height: 560px;
+  top: -210px;
+  left: 50%;
+  margin-left: -280px;
+  background: radial-gradient(circle, var(--login-orb-primary) 0%, transparent 70%);
+  animation: rsgOrbDriftPrimary 18s ease-in-out infinite alternate;
+}
+
+.rsg-login-orb--secondary {
+  width: 440px;
+  height: 440px;
+  bottom: -170px;
+  right: -120px;
+  background: radial-gradient(circle, var(--login-orb-secondary) 0%, transparent 70%);
+  animation: rsgOrbDriftSecondary 22s ease-in-out infinite alternate;
+}
+
+.rsg-login-orb--neutral {
+  width: 420px;
+  height: 420px;
+  bottom: -140px;
+  left: -120px;
+  background: radial-gradient(circle, var(--login-orb-neutral) 0%, transparent 70%);
+  animation: rsgOrbDriftNeutral 25s ease-in-out infinite alternate;
+}
+
+.rsg-login-orbit-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border-radius: 50%;
+  border: 1px solid var(--login-ring-border-soft);
+  transform: translate3d(-50%, -50%, 0);
+  will-change: transform, opacity;
+}
+
+.rsg-login-orbit-ring--outer {
+  width: 780px;
+  height: 780px;
+  animation: rsgOrbitBreathe 14s ease-in-out infinite;
+}
+
+.rsg-login-orbit-ring--inner {
+  width: 540px;
+  height: 540px;
+  border-style: dashed;
+  border-color: var(--login-ring-border);
+  opacity: 0.45;
+  animation: rsgOrbitSpin 64s linear infinite;
+}
+
+/* ---------- Main Centered Container ---------- */
+
+.rsg-login-shell {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 448px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+/* ---------- Brand Header & Animated Logo ---------- */
+
+.rsg-login-page .rsg-login-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 24px;
+  background: transparent !important;
+  border: none !important;
+  animation: rsgFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rsg-login-logo-stage {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+
+.rsg-login-logo-pulse {
+  position: absolute;
+  inset: -10px;
+  border-radius: 26px;
+  border: 1.5px solid var(--login-ring-border);
+  opacity: 0;
+  pointer-events: none;
+  animation: rsgLogoPulse 3.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.rsg-login-logo-pulse--delayed {
+  animation-delay: 1.8s;
+}
+
+.rsg-login-logo-frame {
+  position: relative;
+  z-index: 1;
+  width: 76px;
+  height: 76px;
+  border-radius: 22px;
+  background: var(--login-logo-bg);
+  border: 1px solid var(--login-logo-border);
+  box-shadow: var(--login-logo-shadow);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+}
+
+.rsg-login-logo-frame:hover {
+  transform: translateY(-3px) scale(1.03);
+}
+
+.rsg-login-logo-img {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  display: block;
+}
+
+.rsg-login-portal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-full);
+  background: var(--login-badge-bg);
+  border: 1px solid var(--login-badge-border);
+  color: var(--login-badge-text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rsg-login-status-dot {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--login-status-dot);
+  flex-shrink: 0;
+}
+
+.rsg-login-status-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: var(--login-status-ring);
+  animation: rsgStatusPing 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.rsg-login-title {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--login-text);
+}
+
+.rsg-login-subtitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--login-text-muted);
+  line-height: 1.4;
+}
+
+/* ---------- Modern White Glass Card ---------- */
+
+.rsg-login-card {
+  position: relative;
+  background: var(--login-surface);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--login-card-border);
+  border-radius: 22px;
+  box-shadow: var(--login-card-shadow);
+  overflow: hidden;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  animation: rsgFadeUp 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+.rsg-login-card:hover {
+  border-color: var(--login-card-border-hover);
+}
+
+.rsg-login-accent-bar {
+  position: relative;
+  height: 3.5px;
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    var(--login-accent-bar-start) 0%,
+    var(--login-accent-bar-mid) 50%,
+    var(--login-accent-bar-end) 100%
+  );
+  overflow: hidden;
+}
+
+.rsg-login-accent-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--login-btn-sheen) 50%,
+    transparent 100%
+  );
+  transform: translateX(-120%);
+  animation: rsgAccentSweep 4.5s ease-in-out infinite;
+}
+
+.rsg-login-card-body {
+  padding: 30px 30px 26px;
+}
+
+.rsg-login-card-header {
+  margin-bottom: 22px;
+}
+
+.rsg-login-card-heading {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--login-text);
+}
+
+.rsg-login-card-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--login-text-muted);
+}
+
+/* ---------- Form & Interactive Inputs ---------- */
+
+.rsg-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.rsg-login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  animation: rsgFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rsg-login-field--1 {
+  animation-delay: 0.14s;
+}
+
+.rsg-login-field--2 {
+  animation-delay: 0.2s;
+}
+
+.rsg-login-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rsg-login-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--login-text-secondary);
+  letter-spacing: -0.005em;
+}
+
+.rsg-login-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.rsg-login-input-icon {
+  position: absolute;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--login-icon-color);
+  pointer-events: none;
+  transition: color 0.2s ease, transform 0.2s ease;
+  z-index: 1;
+}
+
+.rsg-login-input-wrap:focus-within .rsg-login-input-icon {
+  color: var(--login-icon-focus);
+  transform: scale(1.06);
+}
+
+.rsg-login-page .rsg-login-input-wrap input.rsg-login-input {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px 0 42px;
+  background-color: var(--login-input-bg) !important;
+  border: 1.5px solid var(--login-input-border) !important;
+  border-radius: 12px;
+  color: var(--login-text) !important;
+  font-size: 14px;
+  font-weight: 500;
+  outline: none;
+  box-shadow: none !important;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.rsg-login-page .rsg-login-input-wrap input.rsg-login-input--with-toggle {
+  padding-right: 44px;
+}
+
+.rsg-login-page .rsg-login-input-wrap input.rsg-login-input::placeholder {
+  color: var(--login-input-placeholder) !important;
+  font-weight: 400;
+}
+
+.rsg-login-page .rsg-login-input-wrap input.rsg-login-input:hover:not(:disabled):not(:focus) {
+  border-color: var(--login-input-border-hover) !important;
+}
+
+.rsg-login-page .rsg-login-input-wrap input.rsg-login-input:focus {
+  background-color: var(--login-input-bg-focus) !important;
+  border-color: var(--login-input-border-focus) !important;
+  box-shadow: 0 0 0 4px var(--login-input-ring) !important;
+  outline: none !important;
+}
+
+.rsg-login-page .rsg-login-input-wrap input.rsg-login-input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.rsg-login-page .rsg-login-input-wrap input.rsg-login-input:-webkit-autofill,
+.rsg-login-page .rsg-login-input-wrap input.rsg-login-input:-webkit-autofill:hover,
+.rsg-login-page .rsg-login-input-wrap input.rsg-login-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--login-text);
+  -webkit-box-shadow: 0 0 0 1000px var(--login-input-bg-focus) inset !important;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
+.rsg-login-toggle-pw {
+  position: absolute;
+  right: 8px;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--login-icon-color);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.18s ease, background-color 0.18s ease;
+}
+
+.rsg-login-toggle-pw:hover {
+  color: var(--login-text);
+  background-color: var(--login-hint-bg);
+}
+
+.rsg-login-toggle-pw:focus-visible {
+  outline: 2px solid var(--login-input-border-focus);
+  outline-offset: 1px;
+}
+
+/* ---------- Inline Action Link (e.g. Forgot Password) ---------- */
+
+.rsg-login-link-btn {
+  position: relative;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--login-link);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.18s ease;
+}
+
+.rsg-login-link-btn::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 1.5px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: right center;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rsg-login-link-btn:hover {
+  color: var(--login-link-hover);
+}
+
+.rsg-login-link-btn:hover::after,
+.rsg-login-link-btn:focus-visible::after {
+  transform: scaleX(1);
+  transform-origin: left center;
+}
+
+.rsg-login-link-btn:focus-visible {
+  outline: 2px solid var(--login-input-border-focus);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* ---------- Animated Primary Submit Button ---------- */
+
+.rsg-login-submit {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 50px;
+  margin-top: 4px;
+  padding: 0 20px;
+  border: none;
+  border-radius: 12px;
+  background: var(--login-btn-bg);
+  color: var(--login-btn-text);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  box-shadow: var(--login-btn-shadow);
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s ease,
+    filter 0.2s ease;
+  animation: rsgFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.26s both;
+}
+
+.rsg-login-submit::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--login-btn-sheen) 50%,
+    transparent 100%
+  );
+  transform: translateX(-160%) skewX(-22deg);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.rsg-login-submit:hover:not(:disabled) {
+  background: var(--login-btn-bg-hover);
+  transform: translateY(-1.5px);
+  box-shadow: var(--login-btn-shadow-hover);
+}
+
+.rsg-login-submit:hover:not(:disabled)::before {
+  transform: translateX(320%) skewX(-22deg);
+}
+
+.rsg-login-submit:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+.rsg-login-submit:focus-visible {
+  outline: 2px solid var(--login-input-border-focus);
+  outline-offset: 3px;
+}
+
+.rsg-login-submit:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.rsg-login-submit-arrow {
+  display: inline-flex;
+  align-items: center;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rsg-login-submit:hover:not(:disabled) .rsg-login-submit-arrow {
+  transform: translateX(4px);
+}
+
+.rsg-login-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2.25px solid var(--login-btn-sheen);
+  border-top-color: var(--login-btn-text);
+  border-radius: 50%;
+  animation: rsgLoginSpin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+/* ---------- Error Alert Banner ---------- */
+
+.rsg-login-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: var(--login-error-bg);
+  border: 1px solid var(--login-error-border);
+  color: var(--login-error-text);
+  font-size: 13px;
+  animation: rsgAlertEnter 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rsg-login-alert-icon {
+  color: var(--login-accent-bar-start);
+  margin-top: 1px;
+  flex-shrink: 0;
+  display: flex;
+}
+
+.rsg-login-alert-content {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.rsg-login-alert-title {
+  font-weight: 700;
+  color: var(--login-error-text);
+  line-height: 1.35;
+}
+
+.rsg-login-alert-msg {
+  color: var(--login-error-muted);
+  line-height: 1.45;
+}
+
+.rsg-login-alert-hint {
+  margin-top: 5px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--login-hint-bg);
+  border: 1px dashed var(--login-hint-border);
+  color: var(--login-hint-text);
+  font-size: 11.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.rsg-login-alert-close {
+  background: none;
+  border: none;
+  color: var(--login-error-muted);
+  padding: 2px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.rsg-login-alert-close:hover {
+  background: var(--login-hint-bg);
+  color: var(--login-error-text);
+}
+
+/* ---------- Card Footer & Bottom Trust Strip ---------- */
+
+.rsg-login-card-footer {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--login-divider);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--login-text-muted);
+  line-height: 1.5;
+}
+
+.rsg-login-card-footer-icon {
+  color: var(--login-trust-icon);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.rsg-login-trust-strip {
+  margin-top: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--login-text-muted);
+  animation: rsgFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.32s both;
+}
+
+.rsg-login-trust-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rsg-login-trust-sep {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--login-input-border-hover);
+}
+
+/* ---------- Keyframes (GPU-composited) ---------- */
+
+@keyframes rsgFadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes rsgOrbDriftPrimary {
+  0% {
+    transform: translate3d(-18px, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(22px, 24px, 0) scale(1.06);
+  }
+}
+
+@keyframes rsgOrbDriftSecondary {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-30px, -22px, 0) scale(1.08);
+  }
+}
+
+@keyframes rsgOrbDriftNeutral {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(26px, -20px, 0) scale(1.05);
+  }
+}
+
+@keyframes rsgOrbitBreathe {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: translate3d(-50%, -50%, 0) scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate3d(-50%, -50%, 0) scale(1.03);
+  }
+}
+
+@keyframes rsgOrbitSpin {
+  from {
+    transform: translate3d(-50%, -50%, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(-50%, -50%, 0) rotate(360deg);
+  }
+}
+
+@keyframes rsgLogoPulse {
+  0% {
+    opacity: 0.6;
+    transform: scale(0.95);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.36);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.36);
+  }
+}
+
+@keyframes rsgStatusPing {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.8);
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: scale(2.1);
+  }
+}
+
+@keyframes rsgAccentSweep {
+  0%,
+  60% {
+    transform: translateX(-140%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+
+@keyframes rsgAlertEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  45% {
+    opacity: 1;
+    transform: translate3d(-3px, 0, 0);
+  }
+  75% {
+    transform: translate3d(3px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes rsgLoginSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Responsive Tweaks ---------- */
+
+@media (max-width: 480px) {
+  .rsg-login-page {
+    padding: 24px 16px;
+  }
+
+  .rsg-login-card-body {
+    padding: 24px 20px 22px;
+  }
+
+  .rsg-login-title {
+    font-size: 20px;
+  }
+
+  .rsg-login-logo-frame {
+    width: 68px;
+    height: 68px;
+    border-radius: 18px;
+  }
+
+  .rsg-login-logo-img {
+    width: 46px;
+    height: 46px;
+  }
+
+  .rsg-login-trust-sep {
+    display: none;
+  }
+}
+
+/* ---------- Reduced Motion Accessibility ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .rsg-login-orb,
+  .rsg-login-orbit-ring,
+  .rsg-login-logo-pulse,
+  .rsg-login-status-dot::after,
+  .rsg-login-accent-bar::after,
+  .rsg-login-brand,
+  .rsg-login-card,
+  .rsg-login-field,
+  .rsg-login-submit,
+  .rsg-login-alert,
+  .rsg-login-trust-strip {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .rsg-login-submit::before {
+    display: none;
+  }
+}

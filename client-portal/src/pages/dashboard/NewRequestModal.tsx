@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Send } from 'lucide-react';
+import { CheckCircle2, Send } from 'lucide-react';
 import { clientApi } from '../../api/client';
 import type {
   ClientApprovedIncidentItem,
@@ -17,6 +17,12 @@ interface NewRequestModalProps {
   branches: ClientBranchItem[];
   incidents: ClientApprovedIncidentItem[];
   defaultBranchId?: string;
+  defaultType?: ClientRequestType;
+  defaultTitle?: string;
+  defaultMessage?: string;
+  modalTitle?: string;
+  showSuccessState?: boolean;
+  onViewRequests?: () => void;
   onSubmitted: () => void;
 }
 
@@ -26,22 +32,34 @@ export const NewRequestModal: React.FC<NewRequestModalProps> = ({
   branches,
   incidents,
   defaultBranchId = '',
+  defaultType = 'action_request',
+  defaultTitle = '',
+  defaultMessage = '',
+  modalTitle = 'New Request or Feedback',
+  showSuccessState = false,
+  onViewRequests,
   onSubmitted,
 }) => {
-  const [formType, setFormType] = useState<ClientRequestType>('action_request');
+  const [formType, setFormType] = useState<ClientRequestType>(defaultType);
   const [formBranchId, setFormBranchId] = useState<string>(defaultBranchId);
   const [formIncidentId, setFormIncidentId] = useState<string>('');
-  const [formTitle, setFormTitle] = useState<string>('');
-  const [formMessage, setFormMessage] = useState<string>('');
+  const [formTitle, setFormTitle] = useState<string>(defaultTitle);
+  const [formMessage, setFormMessage] = useState<string>(defaultMessage);
   const [submitting, setSubmitting] = useState(false);
+  const [submittedSuccess, setSubmittedSuccess] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
+      setFormType(defaultType);
       setFormBranchId(defaultBranchId);
+      setFormIncidentId('');
+      setFormTitle(defaultTitle);
+      setFormMessage(defaultMessage);
+      setSubmittedSuccess(false);
       setModalError(null);
     }
-  }, [isOpen, defaultBranchId]);
+  }, [isOpen, defaultBranchId, defaultType, defaultTitle, defaultMessage]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,7 +84,11 @@ export const NewRequestModal: React.FC<NewRequestModalProps> = ({
       setFormMessage('');
       setFormIncidentId('');
       onSubmitted();
-      onClose();
+      if (showSuccessState) {
+        setSubmittedSuccess(true);
+      } else {
+        onClose();
+      }
     } catch (err: any) {
       setModalError(err?.message || 'Failed to submit request. Please try again.');
     } finally {
@@ -78,9 +100,75 @@ export const NewRequestModal: React.FC<NewRequestModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="New Request or Feedback"
+      title={submittedSuccess ? 'Request Sent' : modalTitle}
       maxWidth="540px"
     >
+      {submittedSuccess ? (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            textAlign: 'center',
+            gap: '0.875rem',
+            padding: '1rem 0.5rem',
+          }}
+        >
+          <div
+            style={{
+              width: '52px',
+              height: '52px',
+              borderRadius: 'var(--radius-full)',
+              backgroundColor: 'var(--color-success-bg)',
+              color: 'var(--color-success)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <CheckCircle2 size={28} aria-hidden="true" />
+          </div>
+          <div>
+            <h3
+              style={{
+                margin: 0,
+                fontSize: '1.0625rem',
+                fontWeight: 700,
+                color: 'var(--color-text)',
+              }}
+            >
+              Update request submitted
+            </h3>
+            <p
+              style={{
+                margin: '0.375rem 0 0',
+                fontSize: '0.875rem',
+                color: 'var(--color-text-muted)',
+                lineHeight: 1.5,
+              }}
+            >
+              Your RSG account team has received your request and will review it shortly.
+            </p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.5rem' }}>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Done
+            </Button>
+            {onViewRequests && (
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  onClose();
+                  onViewRequests();
+                }}
+              >
+                View request
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : (
       <form onSubmit={handleSubmit}>
         {modalError && (
           <ErrorBanner message={modalError} type="error" onDismiss={() => setModalError(null)} />
@@ -267,6 +355,7 @@ export const NewRequestModal: React.FC<NewRequestModalProps> = ({
           </Button>
         </div>
       </form>
+      )}
     </Modal>
   );
 };

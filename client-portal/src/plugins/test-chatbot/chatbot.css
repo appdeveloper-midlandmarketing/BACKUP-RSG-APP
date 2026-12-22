@@ -228,6 +228,7 @@ section.test-chatbot-panel > header.test-chatbot-header {
   text-overflow: ellipsis;
   border-color: var(--chat-border);
   font-size: 0.85rem;
+  --select-chevron: var(--select-chevron-dark);
 }
 
 .test-chatbot-body {

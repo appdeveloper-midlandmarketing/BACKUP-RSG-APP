@@ -1364,7 +1364,77 @@ export class AttendanceService {
       },
     });
 
-    return activeList;
+    if (activeList.length === 0) {
+      return activeList;
+    }
+
+    const userIds = Array.from(new Set(activeList.map((a) => a.user_id)));
+    const dateKeys = Array.from(new Set(activeList.map((a) => getAttendanceDateKey(a))));
+    const minDate = dateKeys.reduce((min, d) => (d < min ? d : min), dateKeys[0]);
+    const maxDate = dateKeys.reduce((max, d) => (d > max ? d : max), dateKeys[0]);
+
+    const sameDayRecords = await prisma.attendance.findMany({
+      where: {
+        user_id: { in: userIds },
+        OR: [
+          {
+            check_in_at: {
+              gte: new Date(`${minDate}T00:00:00.000Z`),
+              lte: new Date(`${maxDate}T23:59:59.999Z`),
+            },
+          },
+          {
+            check_in_at: null,
+            device_time: {
+              gte: new Date(`${minDate}T00:00:00.000Z`),
+              lte: new Date(`${maxDate}T23:59:59.999Z`),
+            },
+          },
+        ],
+      },
+      select: {
+        id: true,
+        user_id: true,
+        check_in_at: true,
+        check_out_at: true,
+        device_time: true,
+        created_at: true,
+        hours_worked: true,
+      },
+    });
+
+    const dayRecordsMap = new Map<string, typeof sameDayRecords>();
+    for (const rec of sameDayRecords) {
+      const key = `${rec.user_id}:${getAttendanceDateKey(rec)}`;
+      const list = dayRecordsMap.get(key);
+      if (list) {
+        list.push(rec);
+      } else {
+        dayRecordsMap.set(key, [rec]);
+      }
+    }
+
+    return activeList.map((active) => {
+      const key = `${active.user_id}:${getAttendanceDateKey(active)}`;
+      const dayRecs = dayRecordsMap.get(key) ?? [];
+      const priorWorkedSeconds = dayRecs.reduce((sum, r) => {
+        if (r.id === active.id) return sum;
+        return sum + Math.round(Number(r.hours_worked ?? 0) * 3600);
+      }, 0);
+      const checkInTimes = dayRecs
+        .map((r) => r.check_in_at)
+        .filter((d): d is Date => d != null);
+      const firstCheckInAt =
+        checkInTimes.length > 0
+          ? new Date(Math.min(...checkInTimes.map((d) => d.getTime())))
+          : active.check_in_at;
+
+      return {
+        ...active,
+        prior_worked_seconds: priorWorkedSeconds,
+        first_check_in_at: firstCheckInAt,
+      };
+    });
   }
 
   /**

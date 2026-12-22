@@ -49,7 +49,6 @@ const LazyGlobeCanvas3D = lazy(() => import('./GlobeCanvas3D'));
 const LazyFlatWorldMapFallback = lazy(() => import('./FlatWorldMapFallback'));
 
 export type GlobeLegendFilter = 'all' | 'idle' | 'duty' | 'alerts';
-export type GlobeQualityChoice = 'auto' | 'high' | 'eco';
 
 export interface GlobeLocateRequest {
   branchId: string;
@@ -76,18 +75,6 @@ export interface GlobeStageProps {
   isLoading?: boolean;
   error?: string | null;
   onRetry?: () => void;
-}
-
-const QUALITY_STORAGE_KEY = 'rsg_globe_quality';
-
-function readStoredQuality(): GlobeQualityChoice {
-  try {
-    const val = localStorage.getItem(QUALITY_STORAGE_KEY);
-    if (val === 'auto' || val === 'high' || val === 'eco') return val;
-  } catch {
-    // Ignore storage errors
-  }
-  return 'auto';
 }
 
 function detectAutoEco(): boolean {
@@ -208,19 +195,8 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
     const [inViewport, setInViewport] = useState(true);
     const [webglUnavailable, setWebglUnavailable] = useState(false);
 
-    // Quality selector (Auto / High / Eco) persisted in localStorage
-    const [qualityChoice, setQualityChoice] = useState<GlobeQualityChoice>(readStoredQuality);
-    const [autoEco] = useState<boolean>(detectAutoEco);
-    const ecoMode = qualityChoice === 'eco' || (qualityChoice === 'auto' && autoEco);
-
-    const handleQualityChange = (next: GlobeQualityChoice) => {
-      setQualityChoice(next);
-      try {
-        localStorage.setItem(QUALITY_STORAGE_KEY, next);
-      } catch {
-        // Ignore storage errors
-      }
-    };
+    // Globe quality defaults to automatic detection (eco mode on low-core / reduced-motion devices)
+    const [ecoMode] = useState<boolean>(detectAutoEco);
 
     // UI states
     const [legendFilter, setLegendFilter] = useState<GlobeLegendFilter>('all');
@@ -252,11 +228,6 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
     const hadCriticalOpenRef = useRef(false);
     const prevFilterKeyRef = useRef<string | null>(null);
 
-    // Dev-only simulated alerts
-    const [simulatedAlerts, setSimulatedAlerts] = useState<DashboardAlertItem[]>([]);
-    const [simBranchId, setSimBranchId] = useState<string>('');
-    const [simMenuOpen, setSimMenuOpen] = useState(false);
-
     // Viewport visibility observer to pause WebGL rAF when scrolled out of view
     useEffect(() => {
       const el = stageRef.current;
@@ -271,10 +242,9 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
       return () => obs.disconnect();
     }, []);
 
-    // Merge real + dev-simulated alerts, sorted most critical and newest first
+    // Sort open alerts most critical and newest first
     const allOpenAlerts = useMemo(() => {
-      const merged = import.meta.env.DEV ? [...simulatedAlerts, ...alerts] : alerts;
-      return merged
+      return alerts
         .slice()
         .sort((a, b) => {
           const rankDiff = getSeverityRank(b) - getSeverityRank(a);
@@ -283,7 +253,7 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
           const ta = new Date(a.created_at).getTime() || 0;
           return tb - ta;
         });
-    }, [alerts, simulatedAlerts]);
+    }, [alerts]);
 
     const hasCriticalOpen = useMemo(
       () => allOpenAlerts.some((a) => isCriticalAlert(a)),
@@ -830,13 +800,6 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
     const handleAcknowledge = async () => {
       if (!focusedAlert || ackingAlertId) return;
       unlockAudio();
-      if (focusedAlert.id.startsWith('sim-')) {
-        setSimulatedAlerts((prev) => prev.filter((a) => a.id !== focusedAlert.id));
-        if (filteredBannerAlerts.length <= 1) {
-          clearAlertOverrideAndReturn();
-        }
-        return;
-      }
       if (!onAcknowledgeAlert) return;
       setAckingAlertId(focusedAlert.id);
       try {
@@ -898,10 +861,11 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
 
     const handleCloseBranchCard = useCallback(() => {
       setClickedPinCard(null);
+      onClearHighlight?.();
       if (alertOverrideActive) {
         clearAlertOverrideAndReturn();
       }
-    }, [alertOverrideActive, clearAlertOverrideAndReturn]);
+    }, [alertOverrideActive, clearAlertOverrideAndReturn, onClearHighlight]);
 
     const handleResetView = () => {
       setClickedPinCard(null);
@@ -916,32 +880,6 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
       if (!filters.clientId && !filters.branchId) {
         scheduleIdleResume();
       }
-    };
-
-    const handleSimulateAlert = () => {
-      if (!import.meta.env.DEV || branches.length === 0) return;
-      unlockAudio();
-      const targetBranch =
-        branches.find((b) => b.id === (simBranchId || branches[0].id)) || branches[0];
-      const simId = `sim-${Date.now()}`;
-      const simAlert: DashboardAlertItem = {
-        id: simId,
-        type: 'sos',
-        severity: 'critical',
-        status: 'open',
-        message: 'Simulated panic SOS trigger (dev test)',
-        branch_id: targetBranch.id,
-        created_at: new Date().toISOString(),
-        branch: {
-          id: targetBranch.id,
-          name: targetBranch.name,
-          address: targetBranch.address,
-        },
-        guardName: 'Dev Test Officer',
-        clientName: targetBranch.client?.name ?? null,
-      };
-      setSimulatedAlerts((prev) => [simAlert, ...prev]);
-      setSimMenuOpen(false);
     };
 
     const autoRotateEnabled =
@@ -1091,20 +1029,6 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
           </div>
 
           <div className="dash-globe-head-actions">
-            <label className="dash-quality-wrap" title="Globe rendering quality">
-              <span className="dash-quality-lbl">Quality:</span>
-              <select
-                className="dash-quality-select"
-                aria-label="Globe rendering quality"
-                value={qualityChoice}
-                onChange={(e) => handleQualityChange(e.target.value as GlobeQualityChoice)}
-              >
-                <option value="auto">Auto</option>
-                <option value="high">High</option>
-                <option value="eco">Eco</option>
-              </select>
-            </label>
-
             <button
               type="button"
               className="dash-link-btn"
@@ -1134,17 +1058,6 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
               >
                 <Database size={13} />
                 <span>Data check</span>
-              </button>
-            )}
-
-            {import.meta.env.DEV && branches.length > 0 && (
-              <button
-                type="button"
-                className="dash-link-btn"
-                onClick={() => setSimMenuOpen((v) => !v)}
-              >
-                <AlertTriangle size={13} />
-                <span>Simulate alert</span>
               </button>
             )}
 
@@ -1245,36 +1158,6 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
             </button>
           )}
         </div>
-
-        {/* Dev-Only Simulate Alert Drawer */}
-        {import.meta.env.DEV && simMenuOpen && branches.length > 0 && (
-          <div className="dash-dev-sim-bar">
-            <select
-              className="dash-select"
-              aria-label="Choose branch for simulated alert"
-              value={simBranchId || branches[0].id}
-              onChange={(e) => setSimBranchId(e.target.value)}
-            >
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-            <button type="button" className="dash-banner-ack-btn" onClick={handleSimulateAlert}>
-              Trigger Dev SOS
-            </button>
-            {simulatedAlerts.length > 0 && (
-              <button
-                type="button"
-                className="dash-link-btn"
-                onClick={() => setSimulatedAlerts([])}
-              >
-                Clear simulated
-              </button>
-            )}
-          </div>
-        )}
 
         {/* Dev-Only Data Check Panel (strictly hidden in production) */}
         {import.meta.env.DEV && dataCheckOpen && (

@@ -82,7 +82,60 @@ export const clientMonthlyReportSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}$/, 'Month must be in YYYY-MM format (e.g. 2026-11)')
     .optional(),
-  format: z.enum(['pdf', 'excel']).default('pdf'),
+  format: z.enum(['pdf', 'excel', 'xlsx']).default('pdf'),
+  branchId: z.string().optional(),
+  branch_id: z.string().optional(),
 });
 
 export type ClientMonthlyReportInput = z.infer<typeof clientMonthlyReportSchema>;
+
+const optionalBranchParam = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.string().min(1).optional()
+);
+
+export const clientDailyReportQuerySchema = z.object({
+  date: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional()
+  ),
+  branchId: optionalBranchParam,
+  branch_id: optionalBranchParam,
+});
+
+export const clientWeeklyReportQuerySchema = z.object({
+  weekStart: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional()
+  ),
+  branchId: optionalBranchParam,
+  branch_id: optionalBranchParam,
+});
+
+export const clientMonthlyReportQuerySchema = z.object({
+  month: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional()
+  ),
+  branchId: optionalBranchParam,
+  branch_id: optionalBranchParam,
+  format: z.enum(['pdf', 'excel', 'xlsx']).optional(),
+});
+
+export const clientReportExportQuerySchema = z.object({
+  date: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional()
+  ),
+  weekStart: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional()
+  ),
+  month: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional()
+  ),
+  branchId: optionalBranchParam,
+  branch_id: optionalBranchParam,
+  format: z.enum(['pdf', 'xlsx', 'excel']).default('pdf'),
+});

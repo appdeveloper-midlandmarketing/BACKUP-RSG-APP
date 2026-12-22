@@ -1,0 +1,30 @@
+﻿==========================================
+RSG App - Cloudflare Tunnel URLs (2026-12-19 13:08:37)
+==========================================
+Admin (Web Portal): https://major-promise-ambient-express.trycloudflare.com
+Client Portal:      https://gaming-matt-third-lights.trycloudflare.com
+Backend API:        https://productions-rings-pointer-illustrated.trycloudflare.com
+
+Mobile .env (rsg-app-frontend-mobile/.env):
+EXPO_PUBLIC_API_URL=https://productions-rings-pointer-illustrated.trycloudflare.com
+
+==========================================
+RSG App - Cloudflare Tunnel URLs (2026-12-19 13:29:22)
+==========================================
+Admin (Web Portal): https://knitting-kits-apparent-powered.trycloudflare.com
+Client Portal:      https://familiar-miller-toolbar-naturally.trycloudflare.com
+Backend API:        https://recorded-rack-steady-mai.trycloudflare.com
+
+Mobile .env (rsg-app-frontend-mobile/.env):
+EXPO_PUBLIC_API_URL=https://recorded-rack-steady-mai.trycloudflare.com
+
+==========================================
+RSG App - Cloudflare Tunnel URLs (2026-12-21 11:02:10)
+==========================================
+Admin (Web Portal): https://eventually-alive-rotation-catalogue.trycloudflare.com
+Client Portal:      https://hopefully-view-mailman-linear.trycloudflare.com
+Backend API:        https://april-contents-libs-columnists.trycloudflare.com
+
+Mobile .env (rsg-app-frontend-mobile/.env):
+EXPO_PUBLIC_API_URL=https://april-contents-libs-columnists.trycloudflare.com
+

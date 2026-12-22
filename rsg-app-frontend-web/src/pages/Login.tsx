@@ -1,11 +1,19 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Lock, Mail, AlertCircle, WifiOff } from 'lucide-react';
+import {
+  Lock,
+  Mail,
+  AlertCircle,
+  WifiOff,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import rsgLogo from '/RSG logo.png';
-import { Button } from '../components/common/Button';
-import { Input } from '../components/common/Input';
-import { Card } from '../components/common/Card';
+import './login.css';
 
 interface LoginErrorInfo {
   type: 'network' | 'credentials' | 'suspended' | 'server' | 'general';
@@ -37,6 +45,7 @@ export const Login: React.FC = () => {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [errorInfo, setErrorInfo] = useState<LoginErrorInfo | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -134,135 +143,182 @@ export const Login: React.FC = () => {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '24px',
-        backgroundColor: 'var(--color-bg)',
-        backgroundImage:
-          'radial-gradient(circle at 50% 20%, rgba(235, 5, 5, 0.08) 0%, transparent 60%)',
-      }}
-    >
-      <div style={{ width: '100%', maxWidth: '440px' }}>
+    <div className="rsg-login-page" data-theme="light">
+      {/* Ambient animated white architectural background */}
+      <div className="rsg-login-backdrop" aria-hidden="true">
+        <div className="rsg-login-grid" />
+        <div className="rsg-login-orb rsg-login-orb--primary" />
+        <div className="rsg-login-orb rsg-login-orb--secondary" />
+        <div className="rsg-login-orb rsg-login-orb--neutral" />
+        <div className="rsg-login-orbit-ring rsg-login-orbit-ring--outer" />
+        <div className="rsg-login-orbit-ring rsg-login-orbit-ring--inner" />
+      </div>
+
+      <main className="rsg-login-shell">
         {/* Brand Header */}
-        <div style={{ textAlign: 'center', marginBottom: '32px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: '16px',
-            }}
-          >
-            <img
-              src={rsgLogo}
-              alt="RSG Logo"
-              style={{
-                width: '96px',
-                height: '96px',
-                objectFit: 'contain',
-                borderRadius: 'var(--radius-lg)',
-                filter: 'drop-shadow(0 4px 16px rgba(235,5,5,0.35))',
-              }}
+        <div className="rsg-login-brand">
+          <div className="rsg-login-logo-stage">
+            <span className="rsg-login-logo-pulse" aria-hidden="true" />
+            <span
+              className="rsg-login-logo-pulse rsg-login-logo-pulse--delayed"
+              aria-hidden="true"
             />
+            <div className="rsg-login-logo-frame">
+              <img src={rsgLogo} alt="Region Security Guarding" className="rsg-login-logo-img" />
+            </div>
           </div>
-          <h1
-            style={{
-              fontSize: '24px',
-              fontWeight: 800,
-              color: 'var(--color-text)',
-              letterSpacing: '-0.02em',
-              margin: '0 0 6px 0',
-            }}
-          >
-            REGION SECURITY GUARDING
-          </h1>
-          <p style={{ color: 'var(--color-text-muted)', fontSize: '14px', margin: 0 }}>
-            Operational Management Portal
-          </p>
+
+          <div className="rsg-login-portal-pill">
+            <span className="rsg-login-status-dot" aria-hidden="true" />
+            <span>Management Portal</span>
+          </div>
+
+          <h1 className="rsg-login-title">REGION SECURITY GUARDING</h1>
+          <p className="rsg-login-subtitle">Operational Management Portal</p>
         </div>
 
-        <Card style={{ borderTop: '3px solid var(--color-primary)' }}>
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            {errorInfo && (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '12px',
-                  padding: '14px 16px',
-                  backgroundColor: 'var(--color-danger-bg)',
-                  border: '1px solid var(--color-danger)',
-                  borderRadius: 'var(--radius-md)',
-                  color: 'var(--color-text)',
-                  fontSize: '13px',
-                }}
-              >
-                <div style={{ color: 'var(--color-danger)', marginTop: '2px', flexShrink: 0 }}>
-                  {errorInfo.type === 'network' ? <WifiOff size={20} /> : <AlertCircle size={20} />}
+        {/* Sign-In Card */}
+        <section className="rsg-login-card" aria-label="Administrator sign in">
+          <div className="rsg-login-accent-bar" aria-hidden="true" />
+
+          <div className="rsg-login-card-body">
+            <div className="rsg-login-card-header">
+              <h2 className="rsg-login-card-heading">Welcome back</h2>
+              <p className="rsg-login-card-desc">
+                Sign in with your administrator credentials to manage operations.
+              </p>
+            </div>
+
+            <form onSubmit={handleSubmit} className="rsg-login-form" noValidate={false}>
+              {errorInfo && (
+                <div className="rsg-login-alert" role="alert" aria-live="polite">
+                  <div className="rsg-login-alert-icon" aria-hidden="true">
+                    {errorInfo.type === 'network' ? (
+                      <WifiOff size={18} />
+                    ) : (
+                      <AlertCircle size={18} />
+                    )}
+                  </div>
+                  <div className="rsg-login-alert-content">
+                    <span className="rsg-login-alert-title">{errorInfo.title}</span>
+                    <span className="rsg-login-alert-msg">{errorInfo.message}</span>
+                    {errorInfo.hint && (
+                      <span className="rsg-login-alert-hint">{errorInfo.hint}</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="rsg-login-alert-close"
+                    onClick={() => setErrorInfo(null)}
+                    aria-label="Dismiss error"
+                  >
+                    <X size={15} />
+                  </button>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
-                  <span style={{ fontWeight: 700, color: 'var(--color-text)' }}>
-                    {errorInfo.title}
+              )}
+
+              <div className="rsg-login-field rsg-login-field--1">
+                <div className="rsg-login-label-row">
+                  <label htmlFor="admin-login-email" className="rsg-login-label">
+                    Email Address
+                  </label>
+                </div>
+                <div className="rsg-login-input-wrap">
+                  <span className="rsg-login-input-icon" aria-hidden="true">
+                    <Mail size={17} />
                   </span>
-                  <span style={{ color: 'var(--color-text-muted)', lineHeight: 1.4 }}>
-                    {errorInfo.message}
-                  </span>
-                  {errorInfo.hint && (
-                    <span
-                      style={{
-                        marginTop: '4px',
-                        padding: '6px 8px',
-                        backgroundColor: 'var(--color-bg-darker)',
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px dashed var(--color-border)',
-                        color: 'var(--color-warning)',
-                        fontSize: '11px',
-                        fontFamily: 'monospace',
-                      }}
-                    >
-                      {errorInfo.hint}
-                    </span>
-                  )}
+                  <input
+                    id="admin-login-email"
+                    type="email"
+                    className="rsg-login-input"
+                    placeholder="name@company.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email"
+                    disabled={isLoading}
+                    required
+                  />
                 </div>
               </div>
-            )}
 
-            <Input
-              label="Email Address"
-              type="email"
-              placeholder="name@company.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              leftIcon={<Mail size={16} />}
-              required
-            />
+              <div className="rsg-login-field rsg-login-field--2">
+                <div className="rsg-login-label-row">
+                  <label htmlFor="admin-login-password" className="rsg-login-label">
+                    Password
+                  </label>
+                </div>
+                <div className="rsg-login-input-wrap">
+                  <span className="rsg-login-input-icon" aria-hidden="true">
+                    <Lock size={17} />
+                  </span>
+                  <input
+                    id="admin-login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    className="rsg-login-input rsg-login-input--with-toggle"
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="current-password"
+                    disabled={isLoading}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="rsg-login-toggle-pw"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    tabIndex={0}
+                  >
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+              </div>
 
-            <Input
-              label="Password"
-              type="password"
-              placeholder="••••••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              leftIcon={<Lock size={16} />}
-              required
-            />
+              <button
+                type="submit"
+                className="rsg-login-submit"
+                disabled={isLoading}
+              >
+                {isLoading ? (
+                  <>
+                    <span className="rsg-login-spinner" aria-hidden="true" />
+                    <span>Signing In...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Sign In to Management Portal</span>
+                    <span className="rsg-login-submit-arrow" aria-hidden="true">
+                      <ArrowRight size={18} />
+                    </span>
+                  </>
+                )}
+              </button>
+            </form>
 
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              isLoading={isLoading}
-              style={{ width: '100%', marginTop: '6px' }}
-            >
-              Sign In to Management Portal
-            </Button>
-          </form>
-        </Card>
-      </div>
+            <div className="rsg-login-card-footer">
+              <ShieldCheck
+                size={15}
+                className="rsg-login-card-footer-icon"
+                aria-hidden="true"
+              />
+              <span>
+                Protected by Region Security Guarding Access Control.
+                <br />
+                Role-based operational access is enforced.
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* Bottom Trust Indicators */}
+        <footer className="rsg-login-trust-strip" aria-label="Security highlights">
+          <span className="rsg-login-trust-item">Encrypted Session</span>
+          <span className="rsg-login-trust-sep" aria-hidden="true" />
+          <span className="rsg-login-trust-item">Role-Based Access</span>
+          <span className="rsg-login-trust-sep" aria-hidden="true" />
+          <span className="rsg-login-trust-item">24/7 Operations</span>
+        </footer>
+      </main>
     </div>
   );
 };

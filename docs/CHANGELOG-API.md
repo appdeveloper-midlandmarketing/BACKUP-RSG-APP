@@ -9,6 +9,33 @@ This document tracks all additions, enhancements, deprecations, and breaking cha
 
 ---
 
+## [1.11.0] - 2026-12-19
+
+### Client Portal — Read-Only Client Profile & Billing Details API
+
+#### Added
+- **`GET /client/profile`** (client token only — `403` for admin/manager/employee tokens and inactive/archived accounts; `401` for missing/invalid/expired tokens; `404` if not found):
+  - Returns complete read-only `company` details (`name`, `code`, `website`, `industry`, `clientSince`, `updatedAt`), primary `contact` details (`name`, `email`, `phone`, `status`, `photoUrl`), `billing` details (`address`, `city`, `state`, `country`, `zip`, `phone`, `email`), non-sensitive `summary` counts (`activeBranches`, `totalBranches`, `activeProjects`, `openRequests`), and `generatedAt`.
+  - Uses an explicit column allowlist; never exposes passwords, hashes, reset tokens, `portal_access`, access logs, internal notes, rates, pay, or other clients' data.
+
+## [1.10.0] - 2026-12-18
+
+### Client Portal — Daily, Weekly & Monthly Operational Reports + PDF/XLSX Exports
+
+#### Added
+- **Client Operational Report APIs (Client token only — `403` for admin/manager/employee tokens and out-of-scope branches)**:
+  - `GET /client/reports/daily?date=YYYY-MM-DD&branchId=` — Per-branch daily report in the branch's IANA timezone (`Europe/London` default; overnight shifts attributed to the shift's start date). Includes `summary` (`shifts_planned`, `shifts_delivered`, `hours_on_site`, `guards_on_duty`, `late_count`, `absent_count`, `log_entries`, `incidents`), `working_time` (`ON_TIME`, `LATE` with `late_minutes`, `LEFT_EARLY`, `NOT_WORKED`, `NO_CLOCK_OUT`, `ON_DUTY`), 24-hour `coverage` timeline ranges per guard, `security_log` (visible Occurrence Book entries with latest narrative, client-redacted text, and signed time-limited attachment URLs; marked unavailable if Occurrence Book plugin is disabled), `incidents` (strictly `approved` or `closed` incidents with signed photo URLs and PDF link), and `exceptions` (`LATE` and `NOT_WORKED` only). Rejects future dates and dates older than 24 months; marks today `isPartial: true`.
+  - `GET /client/reports/weekly?weekStart=YYYY-MM-DD&branchId=` — Monday–Sunday roll-up reconciling identically to the sum of its 7 daily reports (`summary`, `days`, `hours_per_guard`, `log_entries_by_type`, `incidents`, `exceptions`). Enforces Monday `weekStart`.
+  - `GET /client/reports/monthly?month=YYYY-MM&branchId=` — Monthly roll-up reconciling identically to the sum of its days, grouped into Monday–Sunday `weeks` clipped to month boundaries (marking clipped/current weeks partial), `days` for calendar rendering, `hours_per_guard`, `log_entries_by_type`, `incidents`, `exceptions`, and `previous_month_comparison` (`hours_on_site`, `late`, `absent`, `incidents` as counts, deltas, and percentage change).
+  - `GET /client/reports/{daily|weekly|monthly}/export?...&format=pdf|xlsx` — Branded PDF reports (RSG logo, company name, client, branch, period, `Generated at`, `"Operational report, not an invoice"` footer, embedded small security log photos on daily) and multi-sheet `.xlsx` exports (`Summary`, `Working time`, `Security log`, `Incidents`, `Exceptions`, `Breakdown`) with real numbers/dates, frozen header rows, auto column widths, and spreadsheet formula-injection neutralization. Every export writes to `client_access_logs`.
+  - `GET /client/reports/attachments/{kind}/{attachmentId}?clientId=&exp=&sig=` — Signed, time-limited HMAC download endpoint for visible Occurrence Book attachments (JPG, PNG, PDF) and approved/closed incident photos, strictly scoped to the owning client.
+- **Caching & Set-Based Aggregation**:
+  - Added client-isolated in-memory caching (60s for current/partial periods, 15m for finished periods) and set-based range queries.
+
+#### Changed
+- **`GET /client/reports/monthly?format=pdf|excel`**:
+  - Preserved existing path and response contract (`Approved hours only`) while backing it with the new monthly report generator and removing all patrol/QR scan content.
+
 ## [1.9.1] - 2026-12-14
 
 ### Shifts — Automatic GPS Check-In Type & Excel Import Cleanup

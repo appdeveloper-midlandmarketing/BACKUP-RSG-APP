@@ -719,8 +719,14 @@ export class OccurrenceBookService {
     if (user.role === 'employee') {
       const activeCheckIn = await this.getEmployeeActiveCheckIn(user.id);
       if (!activeCheckIn) {
-        whereClause += ' AND ho.offgoing_guard_id = ?';
-        params.push(user.id);
+        if (user.branch_id) {
+          whereClause +=
+            ' AND (ho.offgoing_guard_id = ? OR ho.incoming_guard_id = ? OR (ho.branch_id = ? AND ho.incoming_guard_id IS NULL))';
+          params.push(user.id, user.id, user.branch_id);
+        } else {
+          whereClause += ' AND (ho.offgoing_guard_id = ? OR ho.incoming_guard_id = ?)';
+          params.push(user.id, user.id);
+        }
       } else {
         const checkedInBranchId = activeCheckIn.branchId || user.branch_id || null;
         if (checkedInBranchId) {
@@ -732,15 +738,15 @@ export class OccurrenceBookService {
           const prevShiftIds = await this.getPreviousShiftIds(checkedInBranchId, activeCheckIn.shiftId);
           if (prevShiftIds.length > 0) {
             const placeholders = prevShiftIds.map(() => '?').join(', ');
-            whereClause += ` AND (ho.shift_id IN (${placeholders}) OR ho.offgoing_guard_id = ?)`;
-            params.push(...prevShiftIds, user.id);
+            whereClause += ` AND (ho.shift_id IN (${placeholders}) OR ho.offgoing_guard_id = ? OR ho.incoming_guard_id = ?)`;
+            params.push(...prevShiftIds, user.id, user.id);
           } else {
-            whereClause += ' AND ho.offgoing_guard_id = ?';
-            params.push(user.id);
+            whereClause += ' AND (ho.offgoing_guard_id = ? OR ho.incoming_guard_id = ?)';
+            params.push(user.id, user.id);
           }
         } else {
-          whereClause += ' AND ho.offgoing_guard_id = ?';
-          params.push(user.id);
+          whereClause += ' AND (ho.offgoing_guard_id = ? OR ho.incoming_guard_id = ?)';
+          params.push(user.id, user.id);
         }
       }
     } else if (query.branch_id) {

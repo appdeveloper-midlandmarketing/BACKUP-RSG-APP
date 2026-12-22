@@ -15,5 +15,6 @@ export const clientPortalPlugin: BackendPlugin = {
 export default clientPortalPlugin;
 export * from './types';
 export * from './client-portal.service';
+export * from './client-portal.reports.service';
 export * from './client-portal.routes';
 export * from './client-portal.middleware';

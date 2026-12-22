@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { Sun, Moon, LogOut, Building, Menu } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -68,13 +69,22 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleSidebar }) => {
           </button>
         )}
 
-        <div
+        <Link
+          to="/profile"
+          aria-label="Open company profile"
+          title="View Company Profile & Billing"
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: '12px',
             minWidth: 0,
-            flex: 1,
+            maxWidth: '100%',
+            textDecoration: 'none',
+            color: 'inherit',
+            padding: '4px 10px 4px 4px',
+            marginLeft: '-4px',
+            borderRadius: 'var(--radius-full)',
+            transition: 'background-color 0.15s ease',
           }}
         >
           {currentUser?.contact_photo ? (
@@ -117,7 +127,6 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleSidebar }) => {
 
           <div style={{ minWidth: 0, overflow: 'hidden' }}>
             <div
-              title={currentUser?.name || 'Client Portal'}
               style={{
                 fontWeight: 700,
                 fontSize: '0.9375rem',
@@ -131,7 +140,6 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleSidebar }) => {
               {currentUser?.name || 'Client Portal'}
             </div>
             <div
-              title={`Welcome, ${currentUser?.contact_name || 'Authorised Client'}`}
               style={{
                 fontSize: '0.75rem',
                 color: 'var(--color-text-muted)',
@@ -144,7 +152,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleSidebar }) => {
               Welcome, {currentUser?.contact_name || 'Authorised Client'}
             </div>
           </div>
-        </div>
+        </Link>
       </div>
 
       {/* Right: Notification Bell, Theme Switch, Sign Out — equal 12px gaps & 40px height */}

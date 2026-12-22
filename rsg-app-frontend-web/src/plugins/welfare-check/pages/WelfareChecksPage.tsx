@@ -10,6 +10,7 @@ import {
   Building2,
   Calendar,
   FileCheck,
+  Settings,
 } from 'lucide-react';
 import { api } from '../../../api/client';
 import { Card } from '../../../components/common/Card';
@@ -19,6 +20,7 @@ import type { Column } from '../../../components/common/Table';
 import { ErrorBanner } from '../../../components/common/ErrorBanner';
 import { welfareApi } from '../api';
 import type { WelfareCheckItem } from '../api';
+import { ShiftWelfareSettingsModal } from '../components/ShiftWelfareSettingsModal';
 
 export const WelfareChecksPage: React.FC = () => {
   const [branchFilter, setBranchFilter] = useState('');
@@ -26,6 +28,7 @@ export const WelfareChecksPage: React.FC = () => {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
 
   // Load branches
   const { data: branchesData } = useQuery({
@@ -270,14 +273,24 @@ export const WelfareChecksPage: React.FC = () => {
           </p>
         </div>
 
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<RefreshCw size={14} />}
-          onClick={handleRefresh}
-        >
-          Refresh Live Data
-        </Button>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Settings size={14} />}
+            onClick={() => setSettingsModalOpen(true)}
+          >
+            Shift Intervals
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<RefreshCw size={14} />}
+            onClick={handleRefresh}
+          >
+            Refresh Live Data
+          </Button>
+        </div>
       </div>
 
       {/* KPI Metric Cards */}
@@ -453,6 +466,10 @@ export const WelfareChecksPage: React.FC = () => {
               }
             : undefined
         }
+      />
+      <ShiftWelfareSettingsModal
+        isOpen={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
       />
     </div>
   );
