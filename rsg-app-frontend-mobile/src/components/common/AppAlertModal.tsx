@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
-  Image,
   Modal,
   Pressable,
   StyleSheet,
@@ -262,23 +261,7 @@ export const AppAlertHost: React.FC = () => {
         <Pressable style={StyleSheet.absoluteFill} onPress={handleBackdropOrBack} />
 
         <Animated.View style={[styles.card, { transform: [{ scale }] }]}>
-          {/* RSG Branded Top Strip */}
-          <View style={[styles.brandBar, { borderBottomColor: cfg.accentColor }]}>
-            <View style={styles.brandLeft}>
-              <View style={styles.logoFrame}>
-                <Image
-                  source={require('../../../assets/rsg-logo.png')}
-                  style={styles.logoImage}
-                  resizeMode="contain"
-                />
-              </View>
-              <Text style={styles.brandText}>REGION SECURITY</Text>
-            </View>
-            <View style={[styles.statusPill, { backgroundColor: cfg.pillBg }]}>
-              <View style={[styles.statusDot, { backgroundColor: cfg.accentColor }]} />
-              <Text style={[styles.statusPillText, { color: cfg.pillText }]}>{cfg.badge}</Text>
-            </View>
-          </View>
+          <View style={[styles.topAccent, { backgroundColor: cfg.accentColor }]} />
 
           {/* Content Body */}
           <View style={styles.body}>
@@ -370,56 +353,9 @@ const styles = StyleSheet.create({
     shadowRadius: 24,
     elevation: 16,
   },
-  brandBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: theme.colors.homeHeaderBackground,
-    paddingHorizontal: theme.spacing.base,
-    paddingVertical: 11,
-    borderBottomWidth: 3,
-  },
-  brandLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  logoFrame: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    backgroundColor: theme.colors.homeHeaderLogoBg,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 2,
-  },
-  logoImage: {
+  topAccent: {
+    height: 4,
     width: '100%',
-    height: '100%',
-  },
-  brandText: {
-    color: theme.colors.homeHeaderTitle,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: theme.borderRadius.full,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusPillText: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.7,
   },
   body: {
     paddingHorizontal: theme.spacing.lg,

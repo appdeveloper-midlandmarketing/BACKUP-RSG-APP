@@ -1113,6 +1113,102 @@ export class ShiftService {
       // Table may not exist yet or leave plugin not initialized
     }
 
+    // Permissions plugin hook: include accepted/assigned same-branch overtime permission covers in rota
+    try {
+      const todayIso = today.toISOString().slice(0, 10);
+      const assignedPerms = await prisma.$queryRawUnsafe<any[]>(
+        `
+        SELECT id, request_number, branch_id, shift_id, permission_date, start_time, end_time, hours
+        FROM permission_requests
+        WHERE assigned_guard_id = ?
+          AND status = 'assigned'
+          AND branch_id IS NOT NULL
+          AND permission_date >= ?
+        ORDER BY permission_date ASC, start_time ASC
+        `,
+        userId,
+        todayIso
+      );
+
+      for (const perm of assignedPerms) {
+        let permShift = perm.shift_id
+          ? await prisma.shift.findFirst({
+              where: { id: perm.shift_id, deleted_at: null },
+              include: {
+                branch: {
+                  select: {
+                    id: true,
+                    name: true,
+                    address: true,
+                    lat: true,
+                    lng: true,
+                    radius_m: true,
+                  },
+                },
+              },
+            })
+          : null;
+
+        if (!permShift && perm.branch_id) {
+          permShift = await prisma.shift.findFirst({
+            where: { branch_id: perm.branch_id, is_active: true, deleted_at: null },
+            orderBy: { created_at: 'asc' },
+            include: {
+              branch: {
+                select: {
+                  id: true,
+                  name: true,
+                  address: true,
+                  lat: true,
+                  lng: true,
+                  radius_m: true,
+                },
+              },
+            },
+          });
+        }
+
+        if (!permShift) continue;
+
+        rota.push({
+          id: `perm-ot-${perm.id}`,
+          assignment_id: `perm-ot-${perm.id}`,
+          shift_id: permShift.id,
+          user_id: userId,
+          start_date: String(perm.permission_date).slice(0, 10),
+          end_date: String(perm.permission_date).slice(0, 10),
+          excluded_dates: [],
+          days_of_week: null,
+          is_overtime_cover: true,
+          permission_id: perm.id,
+          permission_request_number: perm.request_number,
+          shift: {
+            id: permShift.id,
+            branch_id: permShift.branch_id,
+            name: `${permShift.name} (Overtime Cover)`,
+            start_time: perm.start_time,
+            end_time: perm.end_time,
+            check_type: permShift.check_type,
+            overtime_enabled: true,
+            overtime_limit_hours: Number(perm.hours ?? permShift.overtime_limit_hours ?? 0),
+            lunch_deduction_minutes: 0,
+            branch: permShift.branch
+              ? {
+                  id: permShift.branch.id,
+                  name: permShift.branch.name,
+                  address: permShift.branch.address,
+                  lat: Number(permShift.branch.lat),
+                  lng: Number(permShift.branch.lng),
+                  radius_m: Number(permShift.branch.radius_m),
+                }
+              : undefined,
+          },
+        } as any);
+      }
+    } catch (_err) {
+      // Permissions table may not exist yet or permissions plugin not initialized
+    }
+
     return { rota, leave_days };
   }
 

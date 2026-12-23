@@ -54,6 +54,8 @@ export interface PermissionRequest {
   assigned_guard_name?: string | null;
   assigned_guard_phone?: string | null;
   assigned_by_name?: string | null;
+  is_overtime?: boolean;
+  overtime_hours?: number;
   responses?: PermissionResponseItem[];
   my_response_status?: PermissionResponseStatus | null;
   my_response_note?: string | null;

@@ -428,9 +428,12 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         }
       }
 
-      if (rota && rota.length > 0) {
-        const todayDow = new Date().getDay();
-        const todayItem = rota.find((r) => {
+      const pickBestTodayRotaItem = (items: RotaItem[]): RotaItem | undefined => {
+        const now = new Date();
+        const todayDow = now.getDay();
+        const curMin = now.getHours() * 60 + now.getMinutes();
+
+        const matching = items.filter((r) => {
           const start = String(r.start_date || '').slice(0, 10);
           const end = r.end_date ? String(r.end_date).slice(0, 10) : null;
           const isExcluded = Boolean(r.excluded_dates?.includes(todayStr));
@@ -441,6 +444,34 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             r.days_of_week.includes(todayDow);
           return start <= todayStr && (!end || end >= todayStr) && !isExcluded && dowMatches;
         });
+
+        if (matching.length <= 1) return matching[0];
+
+        const activeNow = matching.find((r) => {
+          const [sh, sm] = (r.shift?.start_time || '00:00').split(':').map(Number);
+          const [eh, em] = (r.shift?.end_time || '23:59').split(':').map(Number);
+          const sMin = sh * 60 + sm;
+          const eMin = eh * 60 + em;
+          if (eMin <= sMin) {
+            return curMin >= sMin - 30 || curMin <= eMin;
+          }
+          return curMin >= sMin - 30 && curMin <= eMin;
+        });
+        if (activeNow) return activeNow;
+
+        const upcoming = [...matching]
+          .map((r) => {
+            const [sh, sm] = (r.shift?.start_time || '00:00').split(':').map(Number);
+            return { r, diff: sh * 60 + sm - curMin };
+          })
+          .filter((x) => x.diff >= 0)
+          .sort((a, b) => a.diff - b.diff)[0];
+
+        return upcoming?.r ?? matching[0];
+      };
+
+      if (rota && rota.length > 0) {
+        const todayItem = pickBestTodayRotaItem(rota);
 
         if (todayItem) {
           if (!activeAtt || !activeAtt.shift) {
@@ -462,8 +493,10 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       const cachedRota = await offlineDb.getCache<RotaItem[]>('my_rota');
       if (cachedRota && cachedRota.length > 0) {
         setRotaList(cachedRota);
-        const todayDow = new Date().getDay();
-        const todayItem = cachedRota.find((r) => {
+        const now = new Date();
+        const todayDow = now.getDay();
+        const curMin = now.getHours() * 60 + now.getMinutes();
+        const matchingCached = cachedRota.filter((r) => {
           const start = String(r.start_date || '').slice(0, 10);
           const end = r.end_date ? String(r.end_date).slice(0, 10) : null;
           const isExcluded = Boolean(r.excluded_dates?.includes(todayStr));
@@ -474,6 +507,16 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             r.days_of_week.includes(todayDow);
           return start <= todayStr && (!end || end >= todayStr) && !isExcluded && dowMatches;
         });
+        const todayItem =
+          matchingCached.find((r) => {
+            const [sh, sm] = (r.shift?.start_time || '00:00').split(':').map(Number);
+            const [eh, em] = (r.shift?.end_time || '23:59').split(':').map(Number);
+            const sMin = sh * 60 + sm;
+            const eMin = eh * 60 + em;
+            return eMin <= sMin
+              ? curMin >= sMin - 30 || curMin <= eMin
+              : curMin >= sMin - 30 && curMin <= eMin;
+          }) ?? matchingCached[0];
         if (todayItem && !activeShiftRef.current) {
           setActiveShift(todayItem.shift);
           activeShiftRef.current = todayItem.shift;

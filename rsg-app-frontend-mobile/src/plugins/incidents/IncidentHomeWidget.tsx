@@ -55,6 +55,10 @@ export const IncidentHomeWidget: React.FC<IncidentHomeWidgetProps> = ({
     };
   }, []);
 
+  if (!isIncidentActive) {
+    return null;
+  }
+
   const pendingCount = pendingList.length;
   const hasNeedsAttention = pendingList.some((p) => p.needsAttention);
   const isSyncingAny = pendingList.some((p) => p.isSyncingNow);

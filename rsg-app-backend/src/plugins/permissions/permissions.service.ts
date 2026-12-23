@@ -218,6 +218,11 @@ function mapRow(row: any): PermissionRequest {
     assigned_guard_name: row.assigned_guard_name ?? null,
     assigned_guard_phone: row.assigned_guard_phone ?? null,
     assigned_by_name: row.assigned_by_name ?? null,
+    is_overtime: row.status === 'assigned' && Boolean(row.assigned_guard_id),
+    overtime_hours:
+      row.status === 'assigned' && Boolean(row.assigned_guard_id)
+        ? Number(row.hours)
+        : 0,
     my_response_status: row.my_response_status ?? null,
     my_response_note: row.my_response_note ?? null,
   };
@@ -358,7 +363,7 @@ export const permissionsService = {
       );
     }
 
-    // 4. Find eligible same-branch guards (other guards in the same branch, e.g. morning shift when night shift asks)
+    // 4. Find eligible same-branch guards ONLY (other guards in the exact same branch)
     let eligibleGuardIds: string[] = [];
     if (branchId) {
       const branchGuards = await prisma.user.findMany({
@@ -366,16 +371,7 @@ export const permissionsService = {
           status: 'active',
           role: 'employee',
           id: { not: userId },
-          OR: [
-            { branch_id: branchId },
-            {
-              shift_assignments: {
-                some: {
-                  shift: { branch_id: branchId, is_active: true, deleted_at: null },
-                },
-              },
-            },
-          ],
+          branch_id: branchId,
         },
         include: {
           shift_assignments: {
@@ -540,14 +536,18 @@ export const permissionsService = {
         ab.name AS assigned_by_name,
         presp.status AS my_response_status,
         presp.response_note AS my_response_note
-      FROM permission_responses presp
-      JOIN permission_requests pr ON presp.permission_id = pr.id
+      FROM permission_requests pr
       JOIN users u ON pr.user_id = u.id
+      JOIN users u_guard ON u_guard.id = ?
+      LEFT JOIN permission_responses presp
+        ON presp.permission_id = pr.id AND presp.guard_id = u_guard.id
       LEFT JOIN branches b ON pr.branch_id = b.id
       LEFT JOIN shifts s ON pr.shift_id = s.id
       LEFT JOIN users ag ON pr.assigned_guard_id = ag.id
       LEFT JOIN users ab ON pr.assigned_by = ab.id
-      WHERE presp.guard_id = ?
+      WHERE (presp.guard_id = u_guard.id OR pr.assigned_guard_id = u_guard.id)
+        AND u_guard.branch_id IS NOT NULL
+        AND pr.branch_id = u_guard.branch_id
       ORDER BY
         CASE WHEN presp.status = 'pending' AND pr.status = 'pending_guard' THEN 0 ELSE 1 END,
         pr.created_at DESC
@@ -592,13 +592,20 @@ export const permissionsService = {
 
     const guard = await prisma.user.findUnique({
       where: { id: guardId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, branch_id: true },
     });
     if (!guard) {
       throw new AppError('NOT_FOUND', 'Guard not found', 404);
     }
 
     if (action === 'accept') {
+      if (!perm.branch_id || !guard.branch_id || guard.branch_id !== perm.branch_id) {
+        throw new AppError(
+          'FORBIDDEN',
+          'Only guards from the same branch can take this permission as overtime',
+          403
+        );
+      }
       await prisma.$transaction(async (tx) => {
         const updatedCount = await tx.$executeRawUnsafe(
           `
@@ -829,25 +836,16 @@ export const permissionsService = {
       throw new AppError('FORBIDDEN', 'Access denied for this branch', 403);
     }
 
+    if (!perm.branch_id) {
+      return [];
+    }
+
     const guards = await prisma.user.findMany({
       where: {
         status: 'active',
         role: 'employee',
         id: { not: perm.user_id },
-        ...(perm.branch_id
-          ? {
-              OR: [
-                { branch_id: perm.branch_id },
-                {
-                  shift_assignments: {
-                    some: {
-                      shift: { branch_id: perm.branch_id, is_active: true, deleted_at: null },
-                    },
-                  },
-                },
-              ],
-            }
-          : {}),
+        branch_id: perm.branch_id,
       },
       include: {
         branch: { select: { name: true } },
@@ -919,10 +917,18 @@ export const permissionsService = {
 
     const targetGuard = await prisma.user.findUnique({
       where: { id: input.guard_id },
-      select: { id: true, name: true, status: true },
+      select: { id: true, name: true, status: true, branch_id: true },
     });
     if (!targetGuard || targetGuard.status !== 'active') {
       throw new AppError('NOT_FOUND', 'Selected guard not found or inactive', 404);
+    }
+
+    if (!perm.branch_id || !targetGuard.branch_id || targetGuard.branch_id !== perm.branch_id) {
+      throw new AppError(
+        'FORBIDDEN',
+        'Only guards from the same branch can be assigned to cover this permission as overtime',
+        403
+      );
     }
 
     await prisma.$transaction(async (tx) => {
@@ -959,8 +965,8 @@ export const permissionsService = {
     // Notify assigned guard
     await notifyUsers(
       [targetGuard.id],
-      'Assigned to Cover Permission',
-      `Admin (${admin.name}) assigned you to cover ${perm.guard_name} on ${perm.permission_date} (${perm.start_time}-${perm.end_time}).`,
+      'Assigned to Cover Permission (Overtime)',
+      `Admin (${admin.name}) assigned you to cover ${perm.guard_name} on ${perm.permission_date} (${perm.start_time}-${perm.end_time}) as overtime.`,
       'permission_assigned',
       {
         permission_id: permissionId,

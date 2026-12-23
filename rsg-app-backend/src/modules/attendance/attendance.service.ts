@@ -443,7 +443,44 @@ export class AttendanceService {
     const hasAssignmentToday = isDateAssigned(todayStr);
     const hasAssignmentYesterday = isOvernight && isDateAssigned(yesterdayStr);
 
+    let assignedOvertimePerm: {
+      id: string;
+      permission_date: string;
+      start_time: string;
+      end_time: string;
+    } | null = null;
+
     if (!hasAssignmentToday && !hasAssignmentYesterday) {
+      try {
+        const permRows = await prisma.$queryRawUnsafe<any[]>(
+          `
+          SELECT id, permission_date, start_time, end_time
+          FROM permission_requests
+          WHERE assigned_guard_id = ?
+            AND status = 'assigned'
+            AND branch_id = ?
+            AND (shift_id = ? OR shift_id IS NULL)
+            AND permission_date IN (?, ?)
+          ORDER BY permission_date DESC
+          LIMIT 5
+          `,
+          userId,
+          shift.branch_id,
+          shift.id,
+          todayStr,
+          yesterdayStr
+        );
+        assignedOvertimePerm =
+          permRows.find((p) => {
+            const pOvernight = String(p.end_time) < String(p.start_time);
+            return p.permission_date === todayStr || (pOvernight && p.permission_date === yesterdayStr);
+          }) ?? null;
+      } catch (_err) {
+        // Permissions table may not exist yet
+      }
+    }
+
+    if (!hasAssignmentToday && !hasAssignmentYesterday && !assignedOvertimePerm) {
       throw new AppError(
         'SHIFT_NOT_ASSIGNED',
         `You are not assigned to shift '${shift.name}' for today`,
@@ -504,11 +541,14 @@ export class AttendanceService {
 
     // 7. Rule 4: Restrict Early Start
     if (user.restrict_early_start) {
-      const startMinutes = timeToMinutes(shift.start_time);
-      const endMinutes = timeToMinutes(shift.end_time);
+      const effectiveStartTime = assignedOvertimePerm?.start_time ?? shift.start_time;
+      const effectiveEndTime = assignedOvertimePerm?.end_time ?? shift.end_time;
+      const effectiveOvernight = effectiveEndTime < effectiveStartTime;
+      const startMinutes = timeToMinutes(effectiveStartTime);
+      const endMinutes = timeToMinutes(effectiveEndTime);
       const isContinuingYesterdayOvernight =
-        isOvernight &&
-        hasAssignmentYesterday &&
+        effectiveOvernight &&
+        (hasAssignmentYesterday || assignedOvertimePerm?.permission_date === yesterdayStr) &&
         wallClock.minutesFromMidnight < endMinutes;
 
       const minutesFromStart = isContinuingYesterdayOvernight
@@ -518,8 +558,8 @@ export class AttendanceService {
       if (minutesFromStart < -env.EARLY_START_ALLOWED_MINUTES) {
         const earlyMsg =
           env.EARLY_START_ALLOWED_MINUTES > 0
-            ? `Early check-in restricted. You may check in up to ${env.EARLY_START_ALLOWED_MINUTES} minutes before ${shift.start_time}.`
-            : `Early check-in restricted. You cannot check in before ${shift.start_time}.`;
+            ? `Early check-in restricted. You may check in up to ${env.EARLY_START_ALLOWED_MINUTES} minutes before ${effectiveStartTime}.`
+            : `Early check-in restricted. You cannot check in before ${effectiveStartTime}.`;
         throw new AppError('EARLY_START_RESTRICTED', earlyMsg, 403);
       }
     }
