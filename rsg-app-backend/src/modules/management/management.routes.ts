@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../../config/prisma';
 import { authenticate, requireRole, branchScope } from '../../middleware/auth';
 import { sendSuccess, sendError } from '../../utils/response';
+import { enrichBranchWithTimeZone, resolveTimeZone } from '../../utils/timezone';
 import { AlertStatus, Prisma } from '@prisma/client';
 
 const router = Router();
@@ -17,7 +18,7 @@ const router = Router();
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: Management dashboard operational metrics
+ *         description: Management dashboard operational metrics (activeEmployees and recentAlerts include additive branchTimeZone and branch timeZone/timeZoneLabel)
  *       401:
  *         description: Unauthorized
  *         content:
@@ -94,7 +95,7 @@ router.get(
           },
           take: 6,
           orderBy: { created_at: 'desc' },
-          include: { branch: { select: { id: true, name: true } } },
+          include: { branch: { select: { id: true, name: true, timezone: true } } },
         }),
         prisma.attendance.findMany({
           where: {
@@ -111,6 +112,32 @@ router.get(
         }),
       ]);
 
+      const enrichedRecentAlerts = recentAlerts.map((a) => {
+        const tz = a.branch?.timezone ? resolveTimeZone(a.branch.timezone, 'Europe/London') : null;
+        return {
+          ...a,
+          branchTimeZone: tz,
+          branch: a.branch ? enrichBranchWithTimeZone(a.branch) : null,
+        };
+      });
+
+      const enrichedActiveEmployees = activeEmployees.map((emp) => {
+        const tz = emp.shift?.branch?.timezone
+          ? resolveTimeZone(emp.shift.branch.timezone, 'Europe/London')
+          : null;
+        return {
+          ...emp,
+          branchTimeZone: tz,
+          shift: emp.shift
+            ? {
+                ...emp.shift,
+                branchTimeZone: tz,
+                branch: emp.shift.branch ? enrichBranchWithTimeZone(emp.shift.branch) : undefined,
+              }
+            : null,
+        };
+      });
+
       return sendSuccess(res, {
         message: 'Welcome to Manager Operations Dashboard',
         manager_id: req.user?.id,
@@ -120,8 +147,8 @@ router.get(
         absentCount,
         missedPatrolsCount,
         openAlertsCount,
-        recentAlerts,
-        activeEmployees,
+        recentAlerts: enrichedRecentAlerts,
+        activeEmployees: enrichedActiveEmployees,
       });
     } catch (error) {
       next(error);
@@ -150,7 +177,7 @@ router.get(
  *           type: string
  *     responses:
  *       200:
- *         description: List of alerts
+ *         description: List of alerts (each alert includes additive branchTimeZone and branch timeZone/timeZoneLabel)
  *       401:
  *         description: Unauthorized
  *         content:
@@ -185,12 +212,21 @@ router.get(
         where,
         orderBy: { created_at: 'desc' },
         include: {
-          branch: { select: { id: true, name: true, address: true } },
+          branch: { select: { id: true, name: true, address: true, timezone: true } },
           owner: { select: { id: true, name: true, email: true } },
         },
       });
 
-      return sendSuccess(res, alerts);
+      const enrichedAlerts = alerts.map((a) => {
+        const tz = a.branch?.timezone ? resolveTimeZone(a.branch.timezone, 'Europe/London') : null;
+        return {
+          ...a,
+          branchTimeZone: tz,
+          branch: a.branch ? enrichBranchWithTimeZone(a.branch) : null,
+        };
+      });
+
+      return sendSuccess(res, enrichedAlerts);
     } catch (error) {
       next(error);
     }
@@ -286,11 +322,19 @@ router.patch(
           owner_id: req.user?.id,
         },
         include: {
-          branch: { select: { id: true, name: true } },
+          branch: { select: { id: true, name: true, timezone: true } },
         },
       });
 
-      return sendSuccess(res, updated);
+      const updatedTz = updated.branch?.timezone
+        ? resolveTimeZone(updated.branch.timezone, 'Europe/London')
+        : null;
+
+      return sendSuccess(res, {
+        ...updated,
+        branchTimeZone: updatedTz,
+        branch: updated.branch ? enrichBranchWithTimeZone(updated.branch) : null,
+      });
     } catch (error) {
       next(error);
     }

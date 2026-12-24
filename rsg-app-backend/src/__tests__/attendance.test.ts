@@ -537,18 +537,19 @@ describe('RSG Core Attendance Engine', () => {
       expect(checkoutReport).toHaveProperty('autoCheckedOut');
     });
 
-    it('should auto check out past-end non-overtime shifts, extend overtime shifts within limit, and auto check out after overtime limit', async () => {
+    it('should auto check out past-end shifts unless guard has active assigned overtime', async () => {
       const now = new Date();
-      // Shift that ended 1 hour ago with 4h overtime limit -> still within overtime window
       const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
       const twoHoursAgo = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+      const twoHoursLater = new Date(now.getTime() + 2 * 60 * 60 * 1000);
       const fmtHHMM = (d: Date) =>
         `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+      const todayUtc = now.toISOString().split('T')[0];
 
-      const activeOtShift = await prisma.shift.create({
+      const assignedOtShift = await prisma.shift.create({
         data: {
           branch_id: testBranchId,
-          name: 'Active Overtime Window Shift',
+          name: 'Assigned Overtime Active Shift',
           start_time: fmtHHMM(twoHoursAgo),
           end_time: fmtHHMM(oneHourAgo),
           check_type: CheckType.gps,
@@ -557,10 +558,10 @@ describe('RSG Core Attendance Engine', () => {
           is_active: true,
         },
       });
-      const expiredOtShift = await prisma.shift.create({
+      const unassignedOtShift = await prisma.shift.create({
         data: {
           branch_id: testBranchId,
-          name: 'Expired Overtime Shift',
+          name: 'Overtime Enabled Without Assignment',
           start_time: '00:00',
           end_time: '00:01',
           check_type: CheckType.gps,
@@ -582,10 +583,10 @@ describe('RSG Core Attendance Engine', () => {
       });
 
       const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const activeOtAtt = await prisma.attendance.create({
+      const assignedOtAtt = await prisma.attendance.create({
         data: {
           user_id: standardGuardId,
-          shift_id: activeOtShift.id,
+          shift_id: assignedOtShift.id,
           check_in_at: twoHoursAgo,
           method: 'gps',
           status: 'checked_in',
@@ -594,10 +595,10 @@ describe('RSG Core Attendance Engine', () => {
           server_time: twoHoursAgo,
         },
       });
-      const expiredOtAtt = await prisma.attendance.create({
+      const unassignedOtAtt = await prisma.attendance.create({
         data: {
           user_id: standardGuardId,
-          shift_id: expiredOtShift.id,
+          shift_id: unassignedOtShift.id,
           check_in_at: yesterday,
           method: 'gps',
           status: 'checked_in',
@@ -619,27 +620,45 @@ describe('RSG Core Attendance Engine', () => {
         },
       });
 
+      // Seed an active assigned overtime in permission_requests for standardGuardId covering now..+2h
+      const permId = 'perm-auto-ot-test-001';
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO permission_requests
+          (id, request_number, user_id, branch_id, shift_id, duration_type, permission_date, start_time, end_time, hours, reason, status, assigned_guard_id, assignment_source)
+         VALUES (?, ?, ?, ?, ?, 'hourly', ?, ?, ?, 3.00, 'Test assigned overtime', 'assigned', ?, 'admin_assigned')`,
+        permId,
+        'PRM-TEST-OT-001',
+        standardGuardId,
+        testBranchId,
+        assignedOtShift.id,
+        todayUtc,
+        fmtHHMM(oneHourAgo),
+        fmtHHMM(twoHoursLater),
+        standardGuardId
+      );
+
       const report = await runAutoCheckoutJob();
       expect(report.autoCheckedOut).toBeGreaterThanOrEqual(2);
 
-      const updatedActiveOt = await prisma.attendance.findUnique({ where: { id: activeOtAtt.id } });
-      const updatedExpiredOt = await prisma.attendance.findUnique({ where: { id: expiredOtAtt.id } });
+      const updatedAssignedOt = await prisma.attendance.findUnique({ where: { id: assignedOtAtt.id } });
+      const updatedUnassignedOt = await prisma.attendance.findUnique({ where: { id: unassignedOtAtt.id } });
       const updatedReg = await prisma.attendance.findUnique({ where: { id: regAtt.id } });
 
-      expect(updatedActiveOt?.status).toBe('checked_in');
-      expect(updatedActiveOt?.check_out_at).toBeNull();
-      expect(updatedExpiredOt?.status).toBe('present');
-      expect(updatedExpiredOt?.check_out_at).not.toBeNull();
-      expect(updatedExpiredOt?.system_generated).toBe(true);
+      expect(updatedAssignedOt?.status).toBe('checked_in');
+      expect(updatedAssignedOt?.check_out_at).toBeNull();
+      expect(updatedUnassignedOt?.status).toBe('present');
+      expect(updatedUnassignedOt?.check_out_at).not.toBeNull();
+      expect(updatedUnassignedOt?.system_generated).toBe(true);
       expect(updatedReg?.status).toBe('present');
       expect(updatedReg?.check_out_at).not.toBeNull();
       expect(updatedReg?.system_generated).toBe(true);
 
+      await prisma.$executeRawUnsafe(`DELETE FROM permission_requests WHERE id = ?`, permId);
       await prisma.attendance.deleteMany({
-        where: { id: { in: [activeOtAtt.id, expiredOtAtt.id, regAtt.id] } },
+        where: { id: { in: [assignedOtAtt.id, unassignedOtAtt.id, regAtt.id] } },
       });
       await prisma.shift.deleteMany({
-        where: { id: { in: [activeOtShift.id, expiredOtShift.id, regularShift.id] } },
+        where: { id: { in: [assignedOtShift.id, unassignedOtShift.id, regularShift.id] } },
       });
     });
   });

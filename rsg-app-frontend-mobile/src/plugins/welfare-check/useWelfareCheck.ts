@@ -13,6 +13,7 @@ import { isRateLimited } from '../../api/client';
 import { locationService, LocationServiceError } from '../../services/location';
 import { generateRequestId } from '../../utils/uuid';
 import { Branch, Shift } from '../../types/shift';
+import { formatTimeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 export interface WelfareCheckState {
   isClockedIn: boolean;
@@ -34,11 +35,8 @@ export interface WelfareCheckState {
 
 const DEFAULT_INTERVAL_MINUTES = 60;
 
-const formatTimeHHmm = (date: Date): string => {
-  const hours = String(date.getHours()).padStart(2, '0');
-  const mins = String(date.getMinutes()).padStart(2, '0');
-  return `${hours}:${mins}`;
-};
+const getActiveWelfareTimeZone = (): string =>
+  resolveBranchTimeZone(state.activeCheck, state.activeShift, state.currentAttendance);
 
 export function formatCountdown(totalSeconds: number): string {
   const clamped = Math.max(0, Math.floor(totalSeconds));
@@ -108,9 +106,10 @@ function computeNextCheckTiming(): { nextCheckSeconds: number; nextCheckTimeStr:
     targetMs += intervalMs;
   }
 
+  const branchTz = getActiveWelfareTimeZone();
   return {
     nextCheckSeconds: Math.max(0, Math.floor((targetMs - now) / 1000)),
-    nextCheckTimeStr: formatTimeHHmm(new Date(targetMs)),
+    nextCheckTimeStr: formatTimeInZone(new Date(targetMs), branchTz),
   };
 }
 
@@ -465,7 +464,7 @@ export const welfareController = {
           lng,
           accuracy_m,
           device_time: tapDeviceTime,
-          recorded_display_time: formatTimeHHmm(new Date()),
+          recorded_display_time: formatTimeInZone(tapDeviceTime, getActiveWelfareTimeZone()),
         };
 
         await welfareStorage.savePendingResponse(offlineItem);

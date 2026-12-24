@@ -21,6 +21,12 @@ import { ErrorBanner } from '../../../components/common/ErrorBanner';
 import { welfareApi } from '../api';
 import type { WelfareCheckItem } from '../api';
 import { ShiftWelfareSettingsModal } from '../components/ShiftWelfareSettingsModal';
+import {
+  extractBranchTimeZone,
+  formatDateInZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+} from '../../../utils/timezone';
 
 export const WelfareChecksPage: React.FC = () => {
   const [branchFilter, setBranchFilter] = useState('');
@@ -75,16 +81,19 @@ export const WelfareChecksPage: React.FC = () => {
   const columns: Column<WelfareCheckItem>[] = [
     {
       key: 'scheduled_time',
-      header: 'Time Due',
+      header: 'Time Due (Branch Time)',
       render: (row) => {
-        const d = new Date(row.scheduled_time);
+        const tz = extractBranchTimeZone(row);
         return (
-          <div style={{ fontFamily: 'monospace', fontSize: '13px' }}>
+          <div
+            style={{ fontFamily: 'monospace', fontSize: '13px' }}
+            title={formatUtcTooltip(row.scheduled_time)}
+          >
             <div style={{ fontWeight: 600, color: 'var(--color-text)' }}>
-              {d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+              {formatTimeInZone(row.scheduled_time, tz, { includeSeconds: true })}
             </div>
             <div style={{ color: 'var(--color-text-dim)', fontSize: '11px', marginTop: '2px' }}>
-              {d.toLocaleDateString()}
+              {formatDateInZone(row.scheduled_time, tz)}
             </div>
           </div>
         );
@@ -176,8 +185,11 @@ export const WelfareChecksPage: React.FC = () => {
 
         return (
           <div style={{ fontSize: '12px' }}>
-            <div style={{ color: 'var(--color-success)', fontWeight: 600 }}>
-              {new Date(row.answered_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            <div
+              style={{ color: 'var(--color-success)', fontWeight: 600 }}
+              title={formatUtcTooltip(row.answered_at)}
+            >
+              {formatTimeInZone(row.answered_at, extractBranchTimeZone(row), { includeSeconds: true })}
             </div>
             <div style={{ color: 'var(--color-text-dim)', fontSize: '11px' }}>
               Lag: {latencyStr}

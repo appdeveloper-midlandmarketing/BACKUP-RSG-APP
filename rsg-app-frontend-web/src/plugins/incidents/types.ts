@@ -70,6 +70,8 @@ export interface Incident {
   guard_phone?: string;
   shift_name?: string;
   branch_name?: string;
+  branch_timezone?: string | null;
+  branchTimeZone?: string | null;
   branch_address?: string;
   reviewed_by_name?: string;
   approved_by_name?: string;

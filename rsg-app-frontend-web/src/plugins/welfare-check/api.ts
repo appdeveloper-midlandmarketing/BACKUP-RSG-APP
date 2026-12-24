@@ -29,6 +29,8 @@ export interface WelfareCheckItem {
   user_email?: string;
   shift_name?: string;
   branch_name?: string;
+  branch_timezone?: string | null;
+  branchTimeZone?: string | null;
   alert_status?: string;
   resolution_note?: string;
   resolved_at?: string;

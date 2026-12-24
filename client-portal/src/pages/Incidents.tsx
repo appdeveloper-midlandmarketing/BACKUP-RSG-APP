@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ShieldAlert,
@@ -21,6 +21,12 @@ import { Modal } from '../components/common/Modal';
 import { Skeleton } from '../components/common/Skeleton';
 import { ErrorBanner } from '../components/common/ErrorBanner';
 import { EmptyState } from '../components/common/EmptyState';
+import {
+  buildBranchTimeZoneMap,
+  formatDateTimeInZone,
+  formatViewerLocalTooltip,
+  resolveRecordTimeZone,
+} from '../utils/timezone';
 
 export const Incidents: React.FC = () => {
   const [incidents, setIncidents] = useState<ClientApprovedIncidentItem[]>([]);
@@ -196,10 +202,15 @@ export const Incidents: React.FC = () => {
     );
   };
 
-  const formatTimestamp = (val?: string | null) => {
+  const branchTzMap = useMemo(() => buildBranchTimeZoneMap(branches), [branches]);
+
+  const formatBranchTimestamp = (
+    val: string | null | undefined,
+    inc: ClientApprovedIncidentItem
+  ) => {
     if (!val) return '—';
-    const d = new Date(val);
-    return isNaN(d.getTime()) ? val : d.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+    const incTz = resolveRecordTimeZone(inc, branchTzMap);
+    return formatDateTimeInZone(val, incTz, { includeYear: true });
   };
 
   const normalizePhotoUrl = (url: string) => {
@@ -515,15 +526,21 @@ export const Incidents: React.FC = () => {
                   <User size={14} />
                   <span>Reported by: {inc.guard_name || 'Security Officer'}</span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}
+                  title={formatViewerLocalTooltip(inc.time_of_event)}
+                >
                   <Calendar size={14} />
-                  <span>Event: {formatTimestamp(inc.time_of_event)}</span>
+                  <span>Event: {formatBranchTimestamp(inc.time_of_event, inc)}</span>
                 </div>
                 {inc.approved_at && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', color: 'var(--color-success)' }}>
+                  <div
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', color: 'var(--color-success)' }}
+                    title={formatViewerLocalTooltip(inc.approved_at)}
+                  >
                     <CheckCircle size={14} />
                     <span>
-                      Approved by {inc.approved_by_name || 'Management'} ({formatTimestamp(inc.approved_at)})
+                      Approved by {inc.approved_by_name || 'Management'} ({formatBranchTimestamp(inc.approved_at, inc)})
                     </span>
                   </div>
                 )}

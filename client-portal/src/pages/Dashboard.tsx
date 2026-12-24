@@ -26,8 +26,6 @@ import { GuardsOnDutyCard, type LiveOnDutyRow } from './dashboard/GuardsOnDutyCa
 import { HoursDeliveredCard, type HoursBarBucket } from './dashboard/HoursDeliveredCard';
 import { NewRequestModal } from './dashboard/NewRequestModal';
 import {
-  formatLocalYmd,
-  formatTimeAgo,
   getTimeRangeBounds,
   isApprovedClientIncident,
   isSafeClientException,
@@ -35,6 +33,21 @@ import {
   type DashboardFilters,
   type TimeRangeFilter,
 } from './dashboard/dashboardTypes';
+import {
+  buildBranchTimeZoneMap,
+  formatDateTimeInZone,
+  formatPlainDate,
+  formatTimeInZone,
+  formatViewerLocalTooltip,
+  getBranchTimeZone,
+  getLocalPartsInZone,
+  getPlainDayMonthSlash,
+  getPlainWeekdayShort,
+  getShortZoneLabel,
+  getUniqueBranchTimeZones,
+  getViewerTimeZone,
+  resolveRecordTimeZone,
+} from '../utils/timezone';
 import type { AttendanceDayBar } from './dashboard/AttendanceCard';
 import './dashboard/dashboard.css';
 
@@ -62,12 +75,7 @@ function writeStoredTimeRange(range: TimeRangeFilter): void {
 }
 
 function formatHmsTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
+  return formatTimeInZone(new Date(ms), getViewerTimeZone(), { includeSeconds: true });
 }
 
 function getErrMessage(err: unknown): string | null {
@@ -135,12 +143,6 @@ const DashboardInner: React.FC = () => {
     });
   }, []);
 
-  const rangeBounds = useMemo(
-    () => getTimeRangeBounds(filters.timeRange, new Date()),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filters.timeRange, rangeRefreshTick]
-  );
-
   // ── 1. Core Dashboard & Branches (Live, 12s exceptions polling / 30s branches while visible) ─
   const dashboardQuery = useQuery({
     queryKey: ['clientDashboardSummary'],
@@ -159,6 +161,31 @@ const DashboardInner: React.FC = () => {
     placeholderData: keepPreviousData,
     staleTime: 20_000,
   });
+
+  const allBranches = useMemo(
+    () => (Array.isArray(branchesQuery.data) ? branchesQuery.data : []),
+    [branchesQuery.data]
+  );
+
+  const branchTzMap = useMemo(() => buildBranchTimeZoneMap(allBranches), [allBranches]);
+
+  const selectedBranchObj = useMemo(
+    () => allBranches.find((b) => b.id === filters.branchId) ?? null,
+    [allBranches, filters.branchId]
+  );
+
+  const activeDashboardTz = useMemo(() => {
+    if (selectedBranchObj) return getBranchTimeZone(selectedBranchObj);
+    const unique = getUniqueBranchTimeZones(allBranches);
+    if (unique.length === 1) return unique[0];
+    return undefined;
+  }, [selectedBranchObj, allBranches]);
+
+  const rangeBounds = useMemo(
+    () => getTimeRangeBounds(filters.timeRange, new Date(), activeDashboardTz),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filters.timeRange, rangeRefreshTick, activeDashboardTz]
+  );
 
   // ── 2. Attendance & Hours Range Query (Current + Previous period, 60s) ────
   const attendanceRangeQuery = useQuery({
@@ -300,16 +327,6 @@ const DashboardInner: React.FC = () => {
   ]);
 
   // ── Derived Live Data (Branches, Guards on Duty, Safe Open Exceptions) ────
-  const allBranches = useMemo(
-    () => (Array.isArray(branchesQuery.data) ? branchesQuery.data : []),
-    [branchesQuery.data]
-  );
-
-  const selectedBranchObj = useMemo(
-    () => allBranches.find((b) => b.id === filters.branchId) ?? null,
-    [allBranches, filters.branchId]
-  );
-
   const handleSelectBranchFromGlobe = useCallback(
     (branch: ClientBranchItem | null) => {
       handleChangeFilters({ branchId: branch ? branch.id : '' });
@@ -342,12 +359,15 @@ const DashboardInner: React.FC = () => {
       ? allBranches.filter((b) => b.id === filters.branchId)
       : allBranches;
     targetBranches.forEach((b) => {
+      const bTz = getBranchTimeZone(b);
       (b.on_duty_guards || []).forEach((g, idx) => {
         rows.push({
           id: `${b.id}-${g.name}-${g.clock_in_time}-${idx}`,
           name: g.name,
           branchId: b.id,
           branchName: b.name,
+          branchTimeZone: g.branchTimeZone || bTz,
+          branchTimeZoneLabel: b.timeZoneLabel || null,
           shift: g.shift || 'Assigned Shift',
           clockInTime: g.clock_in_time,
         });
@@ -378,15 +398,7 @@ const DashboardInner: React.FC = () => {
     const currentItems = cur?.items || [];
 
     const dateSet = new Set(rangeBounds.localDates);
-    const prevDateSet = new Set<string>();
-    for (let i = 0; i < rangeBounds.days; i++) {
-      const d = new Date(
-        rangeBounds.prevStart.getFullYear(),
-        rangeBounds.prevStart.getMonth(),
-        rangeBounds.prevStart.getDate() + i
-      );
-      prevDateSet.add(formatLocalYmd(d));
-    }
+    const prevDateSet = new Set(rangeBounds.prevLocalDates);
 
     // Aggregate current period hours by local date
     const approvedByDate = new Map<string, number>();
@@ -433,6 +445,12 @@ const DashboardInner: React.FC = () => {
     });
 
     // Build Hours bar buckets (24 hourly buckets for Today, daily buckets for 7d/30d)
+    const effectiveClockTz = activeDashboardTz || getViewerTimeZone();
+    const todayZoneSuffix = activeDashboardTz
+      ? getShortZoneLabel(activeDashboardTz)
+      : 'branch time';
+    const nowHourInZone = getLocalPartsInZone(new Date(), effectiveClockTz).hour;
+
     let hoursBuckets: HoursBarBucket[] = [];
     if (filters.timeRange === 'today') {
       const appByHour = Array(24).fill(0);
@@ -441,24 +459,25 @@ const DashboardInner: React.FC = () => {
       for (const item of filteredCurItems) {
         const hrs = Number(item.total_hours || 0);
         if (hrs <= 0) continue;
+        const itemTz = resolveRecordTimeZone(item, branchTzMap, effectiveClockTz);
         const dt = new Date(item.clock_in_time);
-        const h = Number.isNaN(dt.getTime()) ? new Date().getHours() : dt.getHours();
+        const h = Number.isNaN(dt.getTime())
+          ? nowHourInZone
+          : getLocalPartsInZone(dt, itemTz).hour;
         appByHour[h] += hrs;
       }
 
       // If daily summary reports pending hours without item-level timestamps, place in current hour
       if (pendingTotal > 0) {
-        const nowH = new Date().getHours();
-        pendByHour[nowH] += pendingTotal;
+        pendByHour[nowHourInZone] += pendingTotal;
       }
 
       // If approved hours exist in summary without clock_in_time items, place in current hour
       const itemSum = appByHour.reduce((s, v) => s + v, 0);
       if (approvedTotal > itemSum + 0.05) {
-        appByHour[new Date().getHours()] += approvedTotal - itemSum;
+        appByHour[nowHourInZone] += approvedTotal - itemSum;
       }
 
-      const nowH = new Date().getHours();
       hoursBuckets = Array.from({ length: 24 }, (_, h) => {
         const hh = String(h).padStart(2, '0');
         const app = Number(appByHour[h].toFixed(2));
@@ -467,24 +486,23 @@ const DashboardInner: React.FC = () => {
           key: `hr-${h}`,
           label: `${hh}:00`,
           axisLabel: h % 6 === 0 || h === 23 ? `${hh}h` : '',
-          tooltipTitle: `${hh}:00–${hh}:59 Today`,
+          tooltipTitle: `${hh}:00–${hh}:59 ${todayZoneSuffix}`,
           approvedHours: app,
           pendingHours: pend,
           totalHours: Number((app + pend).toFixed(2)),
-          isToday: h === nowH,
+          isToday: h === nowHourInZone,
         };
       });
     } else {
       hoursBuckets = rangeBounds.localDates.map((dateStr, idx) => {
-        const dt = new Date(`${dateStr}T12:00:00`);
         const shortLabel =
           rangeBounds.days <= 7
-            ? dt.toLocaleDateString('en-GB', { weekday: 'short' })
-            : `${dt.getDate()}/${dt.getMonth() + 1}`;
+            ? getPlainWeekdayShort(dateStr)
+            : getPlainDayMonthSlash(dateStr);
         const axisLabel =
           rangeBounds.days > 10
             ? idx === 0 || idx === 7 || idx === 14 || idx === 21 || idx === rangeBounds.days - 1
-              ? `${dt.getDate()}/${dt.getMonth() + 1}`
+              ? getPlainDayMonthSlash(dateStr)
               : ''
             : shortLabel;
         const app = Number((approvedByDate.get(dateStr) || 0).toFixed(2));
@@ -493,11 +511,7 @@ const DashboardInner: React.FC = () => {
           key: dateStr,
           label: shortLabel,
           axisLabel,
-          tooltipTitle: dt.toLocaleDateString('en-GB', {
-            weekday: 'short',
-            day: 'numeric',
-            month: 'short',
-          }),
+          tooltipTitle: formatPlainDate(dateStr, { includeWeekday: true }),
           approvedHours: app,
           pendingHours: pend,
           totalHours: Number((app + pend).toFixed(2)),
@@ -524,12 +538,14 @@ const DashboardInner: React.FC = () => {
         absent: 0,
       }));
       for (const item of filteredCurItems) {
+        const itemTz = resolveRecordTimeZone(item, branchTzMap, effectiveClockTz);
         const dt = new Date(item.clock_in_time);
-        const h = Number.isNaN(dt.getTime()) ? new Date().getHours() : dt.getHours();
+        const h = Number.isNaN(dt.getTime())
+          ? nowHourInZone
+          : getLocalPartsInZone(dt, itemTz).hour;
         const kind = classify(item.status);
         buckets[h][kind] += 1;
       }
-      const nowH = new Date().getHours();
       attendanceDays = buckets.map((b, h) => {
         const hh = String(h).padStart(2, '0');
         return {
@@ -537,12 +553,12 @@ const DashboardInner: React.FC = () => {
           label: `${hh}:00`,
           axisLabel: h % 6 === 0 || h === 23 ? `${hh}h` : '',
           dateStr: rangeBounds.endYmd,
-          tooltipTitle: `${hh}:00–${hh}:59 Today`,
+          tooltipTitle: `${hh}:00–${hh}:59 ${todayZoneSuffix}`,
           onTimeCount: b.onTime,
           lateCount: b.late,
           absentCount: b.absent,
           total: b.onTime + b.late + b.absent,
-          isToday: h === nowH,
+          isToday: h === nowHourInZone,
         };
       });
     } else {
@@ -551,25 +567,25 @@ const DashboardInner: React.FC = () => {
         mapByDate.set(d, { onTime: 0, late: 0, absent: 0 });
       }
       for (const item of filteredCurItems) {
+        const itemTz = resolveRecordTimeZone(item, branchTzMap, effectiveClockTz);
         const dKey =
           item.work_date ||
           (!Number.isNaN(new Date(item.clock_in_time).getTime())
-            ? formatLocalYmd(new Date(item.clock_in_time))
+            ? getLocalPartsInZone(new Date(item.clock_in_time), itemTz).date
             : '');
         const entry = mapByDate.get(dKey);
         if (!entry) continue;
         entry[classify(item.status)] += 1;
       }
       attendanceDays = rangeBounds.localDates.map((dateStr, idx) => {
-        const dt = new Date(`${dateStr}T12:00:00`);
         const shortLabel =
           rangeBounds.days <= 7
-            ? dt.toLocaleDateString('en-GB', { weekday: 'short' })
-            : `${dt.getDate()}/${dt.getMonth() + 1}`;
+            ? getPlainWeekdayShort(dateStr)
+            : getPlainDayMonthSlash(dateStr);
         const axisLabel =
           rangeBounds.days > 10
             ? idx === 0 || idx === 7 || idx === 14 || idx === 21 || idx === rangeBounds.days - 1
-              ? `${dt.getDate()}/${dt.getMonth() + 1}`
+              ? getPlainDayMonthSlash(dateStr)
               : ''
             : shortLabel;
         const c = mapByDate.get(dateStr) || { onTime: 0, late: 0, absent: 0 };
@@ -618,6 +634,8 @@ const DashboardInner: React.FC = () => {
     filters.branchId,
     filters.timeRange,
     rangeBounds,
+    activeDashboardTz,
+    branchTzMap,
   ]);
 
   // ── Derived Client Requests & Approved Incidents (Range + Branch Filtered) ─
@@ -733,6 +751,7 @@ const DashboardInner: React.FC = () => {
               error={dashboardQuery.isError ? getErrMessage(dashboardQuery.error) : null}
               onRetry={() => dashboardQuery.refetch()}
               exceptions={filteredExceptions}
+              branchTzMap={branchTzMap}
               onViewAll={() => setExceptionsModalOpen(true)}
               onNavigate={navigate}
             />
@@ -744,6 +763,7 @@ const DashboardInner: React.FC = () => {
               error={requestsQuery.isError ? getErrMessage(requestsQuery.error) : null}
               onRetry={() => requestsQuery.refetch()}
               requests={filteredRequests}
+              branchTzMap={branchTzMap}
               rangeLabel={rangeBounds.label}
               onNavigate={navigate}
               onOpenNewRequest={() => handleOpenNewRequest()}
@@ -831,6 +851,7 @@ const DashboardInner: React.FC = () => {
                     }
                     onRetry={() => incidentsQuery.refetch()}
                     incidents={approvedIncidents}
+                    branchTzMap={branchTzMap}
                     rangeLabel={rangeBounds.label}
                     branchId={filters.branchId || undefined}
                     onNavigate={navigate}
@@ -875,6 +896,7 @@ const DashboardInner: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
             {filteredExceptions.map((ex) => {
               const isSerious = ex.severity === 'critical' || ex.severity === 'high';
+              const exTz = resolveRecordTimeZone(ex, branchTzMap);
               return (
                 <div
                   key={ex.id}
@@ -898,8 +920,13 @@ const DashboardInner: React.FC = () => {
                     <strong style={{ fontSize: '0.875rem', textTransform: 'capitalize' }}>
                       {(ex.type || 'exception').replace(/_/g, ' ')}
                     </strong>
-                    <span className="cp-num" style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                      {ex.branch_name || 'Assigned Site'} &bull; {formatTimeAgo(ex.created_at)}
+                    <span
+                      className="cp-num"
+                      style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}
+                      title={formatViewerLocalTooltip(ex.created_at)}
+                    >
+                      {ex.branch_name || 'Assigned Site'} &bull;{' '}
+                      {formatDateTimeInZone(ex.created_at, exTz)}
                     </span>
                   </div>
                   <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)' }}>

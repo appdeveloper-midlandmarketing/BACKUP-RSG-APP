@@ -21,6 +21,13 @@ import { Table } from '../components/common/Table';
 import type { Column } from '../components/common/Table';
 import { Modal } from '../components/common/Modal';
 import { ErrorBanner } from '../components/common/ErrorBanner';
+import {
+  extractBranchTimeZone,
+  formatDateInZone,
+  formatDateTimeInZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+} from '../utils/timezone';
 
 export const Patrol: React.FC = () => {
   const queryClient = useQueryClient();
@@ -238,9 +245,12 @@ export const Patrol: React.FC = () => {
       key: 'last_scanned',
       header: 'Last Scanned',
       render: (row) => (
-        <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+        <span
+          style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}
+          title={row.last_scanned_at ? formatUtcTooltip(row.last_scanned_at) : undefined}
+        >
           {row.last_scanned_at
-            ? new Date(row.last_scanned_at).toLocaleString()
+            ? formatDateTimeInZone(row.last_scanned_at, extractBranchTimeZone(row))
             : 'Never scanned yet'}
         </span>
       ),
@@ -304,15 +314,21 @@ export const Patrol: React.FC = () => {
     },
     {
       key: 'time',
-      header: 'Scan Time (UTC)',
-      render: (row) => (
-        <div style={{ fontFamily: 'monospace', fontSize: '12px' }}>
-          <div>{new Date(row.server_time).toLocaleTimeString()}</div>
-          <div style={{ color: 'var(--color-text-dim)', fontSize: '11px' }}>
-            {new Date(row.server_time).toLocaleDateString()}
+      header: 'Scan Time (Branch Time)',
+      render: (row) => {
+        const tz = extractBranchTimeZone(row);
+        return (
+          <div
+            style={{ fontFamily: 'monospace', fontSize: '12px' }}
+            title={formatUtcTooltip(row.server_time)}
+          >
+            <div>{formatTimeInZone(row.server_time, tz, { includeSeconds: true })}</div>
+            <div style={{ color: 'var(--color-text-dim)', fontSize: '11px' }}>
+              {formatDateInZone(row.server_time, tz)}
+            </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       key: 'coordinates',

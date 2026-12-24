@@ -12,7 +12,7 @@ import { addDaysPlainDate, getLocalPartsInTimezone, resolveTimezone } from './pa
 let jobStarted = false;
 let isRunning = false;
 let isWatcherRunning = false;
-let lastRunLocalDate: string | null = null;
+const lastRunLocalDateByBranch = new Map<string, string>();
 
 function parseJsonSafe<T>(val: unknown, fallback: T): T {
   if (val === null || val === undefined) return fallback;
@@ -39,12 +39,14 @@ const toIso = (val: unknown): string => {
 };
 
 /**
- * Checks if the current local time in settings.timezone matches settings.daily_pay_generation_time
- * (default 06:00 Europe/London) and triggers the nightly daily-pay job once per local day.
+ * Checks each active branch's local time in its own IANA time zone against
+ * settings.daily_pay_generation_time (default 06:00) and triggers the nightly daily-pay job
+ * per branch once per branch-local day.
  */
 export async function tickPayrollDailyPayCron(nowOverride?: Date): Promise<{
   triggered: boolean;
   target_date?: string;
+  triggered_branches?: Array<{ branch_id: string; timezone: string; target_date: string }>;
 }> {
   if (isRunning) return { triggered: false };
   isRunning = true;
@@ -52,23 +54,65 @@ export async function tickPayrollDailyPayCron(nowOverride?: Date): Promise<{
   try {
     const settings = await payrollService.getSettings();
     const now = nowOverride || new Date();
-    const local = getLocalPartsInTimezone(now, settings.timezone);
     const targetTime = settings.daily_pay_generation_time || '06:00';
 
-    if (local.time !== targetTime || lastRunLocalDate === local.date) {
+    const branches = await prisma.branch.findMany({
+      where: { deleted_at: null, is_active: true },
+      select: { id: true, name: true, timezone: true },
+    });
+
+    const triggeredBranches: Array<{ branch_id: string; timezone: string; target_date: string }> = [];
+    let lastTargetDate: string | undefined;
+
+    for (const branch of branches) {
+      const branchTz = resolveTimezone(branch.timezone || settings.timezone);
+      const local = getLocalPartsInTimezone(now, branchTz);
+      if (local.time !== targetTime || lastRunLocalDateByBranch.get(branch.id) === local.date) {
+        continue;
+      }
+
+      lastRunLocalDateByBranch.set(branch.id, local.date);
+      const yesterday = addDaysPlainDate(local.date, -1);
+      const result = await payrollPhaseCService.runNightlyDailyPayJobForBranch(
+        branch.id,
+        branchTz,
+        yesterday
+      );
+      lastTargetDate = result.target_date;
+      triggeredBranches.push({
+        branch_id: branch.id,
+        timezone: branchTz,
+        target_date: result.target_date,
+      });
+
+      // eslint-disable-next-line no-console
+      console.log(
+        `💷 [PayrollCron] Nightly daily pay generated for branch '${branch.name}' (${branchTz}) on ${result.regenerated_dates.join(', ')} (${result.total_records} records).`
+      );
+    }
+
+    // Fallback when no branches exist (e.g. unit/smoke environments): preserve global check
+    if (branches.length === 0) {
+      const fallbackTz = resolveTimezone(settings.timezone);
+      const local = getLocalPartsInTimezone(now, fallbackTz);
+      if (local.time === targetTime && lastRunLocalDateByBranch.get('__default__') !== local.date) {
+        lastRunLocalDateByBranch.set('__default__', local.date);
+        const yesterday = addDaysPlainDate(local.date, -1);
+        const result = await payrollPhaseCService.runNightlyDailyPayJob(yesterday);
+        lastTargetDate = result.target_date;
+        return { triggered: true, target_date: result.target_date };
+      }
+    }
+
+    if (triggeredBranches.length === 0) {
       return { triggered: false };
     }
 
-    lastRunLocalDate = local.date;
-    const yesterday = addDaysPlainDate(local.date, -1);
-    const result = await payrollPhaseCService.runNightlyDailyPayJob(yesterday);
-
-    // eslint-disable-next-line no-console
-    console.log(
-      `💷 [PayrollCron] Nightly daily pay generated for ${result.regenerated_dates.join(', ')} (${result.total_records} records).`
-    );
-
-    return { triggered: true, target_date: result.target_date };
+    return {
+      triggered: true,
+      target_date: lastTargetDate,
+      triggered_branches: triggeredBranches,
+    };
   } finally {
     isRunning = false;
   }
@@ -333,7 +377,7 @@ export function initPayrollJobs(): void {
 }
 
 export function resetPayrollCronForTest(): void {
-  lastRunLocalDate = null;
+  lastRunLocalDateByBranch.clear();
   isRunning = false;
   isWatcherRunning = false;
 }

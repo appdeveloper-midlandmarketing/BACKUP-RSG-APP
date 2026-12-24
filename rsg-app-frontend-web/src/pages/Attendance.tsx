@@ -24,12 +24,23 @@ import { Table } from '../components/common/Table';
 import type { Column } from '../components/common/Table';
 import { Modal } from '../components/common/Modal';
 import { ErrorBanner } from '../components/common/ErrorBanner';
+import {
+  extractBranchTimeZone,
+  formatDateInZone,
+  formatDateTimeInZone,
+  formatShiftRangeInZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+  formatZoneDisplay,
+  zonedDateTimeLocalToIso,
+} from '../utils/timezone';
 
 const AttendanceWelfareSubRow: React.FC<{
   attendanceId: string;
   attendanceIds?: string[];
   shiftName?: string;
-}> = ({ attendanceId, attendanceIds, shiftName }) => {
+  branchTimeZone?: string | null;
+}> = ({ attendanceId, attendanceIds, shiftName, branchTimeZone }) => {
   const ids = attendanceIds && attendanceIds.length > 0 ? attendanceIds : [attendanceId];
   const { data: checks, isLoading, error } = useQuery({
     queryKey: ['welfareChecksForAttendance', ids.join(',')],
@@ -82,7 +93,7 @@ const AttendanceWelfareSubRow: React.FC<{
           }}
         >
           {checks.map((check: any, idx: number) => {
-            const due = new Date(check.scheduled_time);
+            const tz = check.branchTimeZone || branchTimeZone;
             return (
               <div
                 key={check.id || idx}
@@ -109,12 +120,18 @@ const AttendanceWelfareSubRow: React.FC<{
                     <span className="badge badge-warning" style={{ fontSize: '10px' }}>Pending</span>
                   )}
                 </div>
-                <div style={{ fontFamily: 'monospace', color: 'var(--color-text)' }}>
-                  Due: {due.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ({due.toLocaleDateString()})
+                <div
+                  style={{ fontFamily: 'monospace', color: 'var(--color-text)' }}
+                  title={formatUtcTooltip(check.scheduled_time)}
+                >
+                  Due: {formatTimeInZone(check.scheduled_time, tz)} ({formatDateInZone(check.scheduled_time, tz)})
                 </div>
                 {check.answered_at && (
-                  <div style={{ color: 'var(--color-success)', fontSize: '11px' }}>
-                    Answered: {new Date(check.answered_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                  <div
+                    style={{ color: 'var(--color-success)', fontSize: '11px' }}
+                    title={formatUtcTooltip(check.answered_at)}
+                  >
+                    Answered: {formatTimeInZone(check.answered_at, tz, { includeSeconds: true })}
                   </div>
                 )}
                 {check.lat != null && check.lng != null && (
@@ -245,11 +262,19 @@ export const Attendance: React.FC = () => {
       return;
     }
     setManualError(null);
+    const selectedShift = allShifts.find((s: any) => s.id === manualShiftId);
+    const shiftTz = selectedShift ? extractBranchTimeZone(selectedShift) : undefined;
     manualMutation.mutate({
       user_id: manualUserId,
       shift_id: manualShiftId,
-      check_in_at: new Date(manualCheckIn).toISOString(),
-      check_out_at: manualCheckOut ? new Date(manualCheckOut).toISOString() : undefined,
+      check_in_at: shiftTz
+        ? zonedDateTimeLocalToIso(manualCheckIn, shiftTz)
+        : new Date(manualCheckIn).toISOString(),
+      check_out_at: manualCheckOut
+        ? shiftTz
+          ? zonedDateTimeLocalToIso(manualCheckOut, shiftTz)
+          : new Date(manualCheckOut).toISOString()
+        : undefined,
       status: manualStatus,
       notes: manualNotes,
       request_id: `manual-ui-${Date.now()}`,
@@ -262,20 +287,26 @@ export const Attendance: React.FC = () => {
       alert('No attendance records to export.');
       return;
     }
-    const headers = ['Officer', 'Branch', 'Shift', 'Clock In', 'Clock Out', 'Check-Ins', 'Check-Outs', 'Hours', 'OT Hours', 'Break (m)', 'Status'];
-    const rows = attendanceList.map((r: any) => [
-      r.user?.name || '',
-      r.shift?.branch?.name || '',
-      r.shift?.name || '',
-      r.check_in_at ? new Date(r.check_in_at).toISOString() : '',
-      r.check_out_at ? new Date(r.check_out_at).toISOString() : '',
-      r.check_in_count ?? (r.check_in_at ? 1 : 0),
-      r.check_out_count ?? (r.check_out_at ? 1 : 0),
-      r.hours_worked ?? '',
-      r.overtime_hours ?? '',
-      r.break_minutes ?? 0,
-      r.status,
-    ]);
+    const headers = ['Officer', 'Branch', 'Time Zone', 'Shift', 'Clock In (Branch Time)', 'Clock Out (Branch Time)', 'Clock In (UTC)', 'Clock Out (UTC)', 'Check-Ins', 'Check-Outs', 'Hours', 'OT Hours', 'Break (m)', 'Status'];
+    const rows = attendanceList.map((r: any) => {
+      const tz = extractBranchTimeZone(r);
+      return [
+        r.user?.name || '',
+        r.shift?.branch?.name || '',
+        tz,
+        r.shift?.name || '',
+        r.check_in_at ? formatDateTimeInZone(r.check_in_at, tz) : '',
+        r.check_out_at ? formatDateTimeInZone(r.check_out_at, tz) : '',
+        r.check_in_at ? new Date(r.check_in_at).toISOString() : '',
+        r.check_out_at ? new Date(r.check_out_at).toISOString() : '',
+        r.check_in_count ?? (r.check_in_at ? 1 : 0),
+        r.check_out_count ?? (r.check_out_at ? 1 : 0),
+        r.hours_worked ?? '',
+        r.overtime_hours ?? '',
+        r.break_minutes ?? 0,
+        r.status,
+      ];
+    });
 
     const csvContent =
       'data:text/csv;charset=utf-8,' +
@@ -345,15 +376,23 @@ export const Attendance: React.FC = () => {
     },
     {
       key: 'times',
-      header: 'Clock In / Out (UTC)',
-      render: (row) => (
-        <div style={{ fontFamily: 'monospace', fontSize: '12px' }}>
-          <div>In: {row.check_in_at ? new Date(row.check_in_at).toLocaleString() : 'Pending'}</div>
-          <div style={{ color: 'var(--color-text-muted)' }}>
-            Out: {row.check_out_at ? new Date(row.check_out_at).toLocaleString() : 'Active'}
+      header: 'Clock in (branch time)',
+      render: (row) => {
+        const tz = extractBranchTimeZone(row);
+        return (
+          <div style={{ fontFamily: 'monospace', fontSize: '12px' }}>
+            <div title={formatUtcTooltip(row.check_in_at)}>
+              In: {row.check_in_at ? formatDateTimeInZone(row.check_in_at, tz) : 'Pending'}
+            </div>
+            <div
+              style={{ color: 'var(--color-text-muted)' }}
+              title={formatUtcTooltip(row.check_out_at)}
+            >
+              Out: {row.check_out_at ? formatDateTimeInZone(row.check_out_at, tz) : 'Active'}
+            </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       key: 'checkin_checkout_count',
@@ -741,6 +780,7 @@ export const Attendance: React.FC = () => {
             attendanceId={row.id}
             attendanceIds={row.attendance_ids}
             shiftName={row.shift?.name}
+            branchTimeZone={extractBranchTimeZone(row)}
           />
         )}
         pagination={
@@ -815,7 +855,7 @@ export const Attendance: React.FC = () => {
               <option value="">Select Shift...</option>
               {allShifts.map((s: any) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({s.start_time} - {s.end_time})
+                  {s.name} ({formatShiftRangeInZone(s.start_time, s.end_time, extractBranchTimeZone(s))})
                 </option>
               ))}
             </select>
@@ -836,6 +876,15 @@ export const Attendance: React.FC = () => {
               onChange={(e) => setManualCheckOut(e.target.value)}
             />
           </div>
+          {manualShiftId && (() => {
+            const s = allShifts.find((item: any) => item.id === manualShiftId);
+            if (!s) return null;
+            return (
+              <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '-8px' }}>
+                Times are in {formatZoneDisplay(extractBranchTimeZone(s))}
+              </div>
+            );
+          })()}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--color-text-muted)' }}>
@@ -941,10 +990,13 @@ export const Attendance: React.FC = () => {
                 <div style={{ fontWeight: 700, fontSize: '15px', color: 'var(--color-text)' }}>
                   {previewPhotoRow.user?.name || 'Officer'}
                 </div>
-                <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                <div
+                  style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}
+                  title={formatUtcTooltip(previewPhotoRow.check_in_at)}
+                >
                   {previewPhotoRow.shift?.branch?.name || 'N/A'} •{' '}
                   {previewPhotoRow.check_in_at
-                    ? new Date(previewPhotoRow.check_in_at).toLocaleString()
+                    ? formatDateTimeInZone(previewPhotoRow.check_in_at, extractBranchTimeZone(previewPhotoRow))
                     : 'Pending'}
                 </div>
               </div>

@@ -21,12 +21,15 @@ import { incidentsStorage } from './storage';
 import { syncManager } from './syncManager';
 import { useCheckInStatus } from './useCheckInStatus';
 import type { MobileIncident, IncidentStatus, IncidentSeverity } from './types';
+import { useAuth } from '../../context/AuthContext';
+import { formatDateTimeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 interface MyIncidentsScreenProps {
   navigation: any;
 }
 
 export const MyIncidentsScreen: React.FC<MyIncidentsScreenProps> = ({ navigation }) => {
+  const { user } = useAuth();
   const { isCheckedIn, isCheckingStatus } = useCheckInStatus();
   const [incidents, setIncidents] = useState<MobileIncident[]>([]);
   const [pendingUploads, setPendingUploads] = useState<MobileIncident[]>([]);
@@ -206,8 +209,11 @@ export const MyIncidentsScreen: React.FC<MyIncidentsScreenProps> = ({ navigation
             <View style={styles.metaItem}>
               <MaterialCommunityIcons name="clock-outline" size={14} color={theme.colors.textDim} />
               <Text style={styles.metaText}>
-                {new Date(item.time_of_event).toLocaleDateString()}{' '}
-                {new Date(item.time_of_event).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {formatDateTimeInZone(
+                  item.time_of_event,
+                  resolveBranchTimeZone(item, user?.branch),
+                  { includeYear: true }
+                )}
               </Text>
             </View>
 

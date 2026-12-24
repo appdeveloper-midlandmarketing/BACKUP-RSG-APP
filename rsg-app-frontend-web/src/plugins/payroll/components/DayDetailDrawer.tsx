@@ -12,7 +12,6 @@ import { api } from '../../../api/client';
 import { Button } from '../../../components/common/Button';
 import { SkeletonBox } from './PayrollSkeleton';
 import {
-  formatDateTimeUk,
   formatMinutesAsHours,
   formatMoneyPence,
   formatShortDayDate,
@@ -24,6 +23,11 @@ import {
   getTicketStatusLabel,
   isPeriodApprovedFrozen,
 } from '../utils';
+import {
+  extractBranchTimeZone,
+  formatDateTimeInZone,
+  formatUtcTooltip,
+} from '../../../utils/timezone';
 import type {
   PayrollDailyPayRecord,
   PayrollExceptionRecord,
@@ -255,8 +259,17 @@ export const DayDetailDrawer: React.FC<DayDetailDrawerProps> = ({
                     </div>
                   </div>
                   <div style={{ color: 'var(--color-text-muted)', display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-                    <span>Clock-in: <strong>{formatDateTimeUk(att.check_in_at)}</strong></span>
-                    <span>Clock-out: <strong>{att.check_out_at ? formatDateTimeUk(att.check_out_at) : 'Missing'}</strong></span>
+                    <span title={formatUtcTooltip(att.check_in_at)}>
+                      Clock-in: <strong>{formatDateTimeInZone(att.check_in_at, extractBranchTimeZone(att))}</strong>
+                    </span>
+                    <span title={formatUtcTooltip(att.check_out_at)}>
+                      Clock-out:{' '}
+                      <strong>
+                        {att.check_out_at
+                          ? formatDateTimeInZone(att.check_out_at, extractBranchTimeZone(att))
+                          : 'Missing'}
+                      </strong>
+                    </span>
                   </div>
                   {att.notes && (
                     <div style={{ color: 'var(--color-text-dim)' }}>Note: {att.notes}</div>

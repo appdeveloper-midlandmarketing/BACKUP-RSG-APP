@@ -28,14 +28,17 @@ import {
   formatDurationHms,
   formatHoursFromMinutes,
   formatMoneyPence,
+  formatTimeOnly,
   formatWeekRange,
   getDayChipMeta,
   getMondayOfWeekYmd,
   getTodayYmd,
 } from './utils';
+import { resolveBranchTimeZone } from '../../utils/timezone';
 
 interface PayrollHomeCardProps {
   isClockedIn?: boolean;
+  activeShift?: any;
   lastClockOutEvent?: { timestamp: number; branchId?: string; shiftId?: string | null } | null;
 }
 
@@ -43,6 +46,7 @@ const LIVE_SYNC_FALLBACK_MS = 15_000;
 
 export const PayrollHomeCard: React.FC<PayrollHomeCardProps> = ({
   isClockedIn,
+  activeShift: parentActiveShift,
   lastClockOutEvent,
 }) => {
   const navigation = useNavigation<any>();
@@ -64,7 +68,18 @@ export const PayrollHomeCard: React.FC<PayrollHomeCardProps> = ({
   const [isOfflineCache, setIsOfflineCache] = useState(false);
   const inFlightRef = useRef(false);
 
-  const mondayYmd = getMondayOfWeekYmd(getTodayYmd());
+  const branchTz = useMemo(
+    () =>
+      resolveBranchTimeZone(
+        liveData?.active_shift,
+        liveData?.timezone,
+        parentActiveShift,
+        user?.branch
+      ),
+    [liveData?.active_shift, liveData?.timezone, parentActiveShift, user?.branch]
+  );
+  const todayYmd = liveData?.today || getTodayYmd(branchTz);
+  const mondayYmd = getMondayOfWeekYmd(todayYmd);
   const sundayYmd = addDaysYmd(mondayYmd, 6);
 
   useEffect(() => {
@@ -341,6 +356,12 @@ export const PayrollHomeCard: React.FC<PayrollHomeCardProps> = ({
                     {activeShift.branch_name ? ` · ${activeShift.branch_name}` : ''}
                   </Text>
                   <Text style={styles.liveSubtext}>
+                    {activeShift.check_in_at
+                      ? `In ${formatTimeOnly(
+                          activeShift.check_in_at,
+                          resolveBranchTimeZone(activeShift, branchTz)
+                        )} · `
+                      : ''}
                     {activeShift.has_rate && activeShift.hourly_rate_pence !== null
                       ? `Tracking live at ${formatMoneyPence(
                           activeShift.hourly_rate_pence,
@@ -430,7 +451,7 @@ export const PayrollHomeCard: React.FC<PayrollHomeCardProps> = ({
             </View>
             {isOfflineCache && lastUpdated && (
               <Text style={styles.cacheText}>
-                Last updated {formatDateTimeCompact(lastUpdated)}
+                Last updated {formatDateTimeCompact(lastUpdated, branchTz)}
               </Text>
             )}
           </View>

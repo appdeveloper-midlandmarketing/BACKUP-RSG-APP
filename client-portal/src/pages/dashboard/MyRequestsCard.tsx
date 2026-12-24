@@ -1,13 +1,21 @@
 import React from 'react';
 import { ArrowRight, MessageSquare, MessageSquarePlus, RefreshCw } from 'lucide-react';
 import type { ClientRequestItem } from '../../types';
-import { formatTimeAgo, getInitials } from './dashboardTypes';
+import { getInitials } from './dashboardTypes';
+import {
+  formatCompactBranchTime,
+  formatViewerLocalTooltip,
+  getViewerTimeZone,
+  resolveRecordTimeZone,
+  type BranchTimeZoneMap,
+} from '../../utils/timezone';
 
 interface MyRequestsCardProps {
   isLoading: boolean;
   error?: string | null;
   onRetry: () => void;
   requests: ClientRequestItem[];
+  branchTzMap?: BranchTimeZoneMap;
   rangeLabel: string;
   onNavigate: (path: string) => void;
   onOpenNewRequest: () => void;
@@ -28,7 +36,7 @@ function getStatusChip(req: ClientRequestItem): {
 }
 
 export const MyRequestsCard: React.FC<MyRequestsCardProps> = React.memo(
-  ({ isLoading, error, onRetry, requests, rangeLabel, onNavigate, onOpenNewRequest }) => {
+  ({ isLoading, error, onRetry, requests, branchTzMap, rangeLabel, onNavigate, onOpenNewRequest }) => {
     const visible = requests.slice(0, 2);
 
     return (
@@ -98,6 +106,11 @@ export const MyRequestsCard: React.FC<MyRequestsCardProps> = React.memo(
                 ? `${req.title}: ${req.message}`
                 : req.message;
               const timeIso = req.replied_at || req.updated_at || req.created_at;
+              const reqTz = req.branch_id
+                ? resolveRecordTimeZone(req, branchTzMap)
+                : getViewerTimeZone();
+              const formattedTime = formatCompactBranchTime(timeIso, reqTz);
+              const viewerTooltip = formatViewerLocalTooltip(timeIso);
 
               return (
                 <button
@@ -124,7 +137,9 @@ export const MyRequestsCard: React.FC<MyRequestsCardProps> = React.memo(
                       <span className="cp-req-title" title={branchLabel}>
                         {branchLabel}
                       </span>
-                      <span className="cp-req-time cp-num">{formatTimeAgo(timeIso)}</span>
+                      <span className="cp-req-time cp-num" title={viewerTooltip}>
+                        {formattedTime}
+                      </span>
                     </div>
                     <div className="cp-req-preview" title={previewText}>
                       {previewText}

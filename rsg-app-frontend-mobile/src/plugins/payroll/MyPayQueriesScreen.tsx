@@ -26,6 +26,7 @@ import { payrollStorage } from './storage';
 import { payrollSyncManager } from './syncManager';
 import { subscribePayrollDataChanged } from './navigationBridge';
 import { PayrollListSkeleton } from './PayrollSkeleton';
+import { resolveBranchTimeZone } from '../../utils/timezone';
 
 interface MyPayQueriesScreenProps {
   navigation: {
@@ -46,6 +47,7 @@ const FILTER_TABS: { key: QueryFilter; label: string }[] = [
 export const MyPayQueriesScreen: React.FC<MyPayQueriesScreenProps> = ({ navigation }) => {
   const { user } = useAuth();
   const userId = user?.id ? String(user.id) : '';
+  const branchTz = useMemo(() => resolveBranchTimeZone(user?.branch), [user?.branch]);
 
   const [filter, setFilter] = useState<QueryFilter>('ALL');
   const [tickets, setTickets] = useState<PayQueryTicket[]>([]);
@@ -218,7 +220,7 @@ export const MyPayQueriesScreen: React.FC<MyPayQueriesScreenProps> = ({ navigati
                     {item.needs_attention ? 'Needs attention' : 'Pending upload'}
                   </Text>
                 </View>
-                <Text style={styles.timeText}>{formatDateTimeCompact(item.created_at)}</Text>
+                <Text style={styles.timeText}>{formatDateTimeCompact(item.created_at, branchTz)}</Text>
               </View>
 
               <Text style={styles.ticketTitle}>
@@ -300,7 +302,7 @@ export const MyPayQueriesScreen: React.FC<MyPayQueriesScreenProps> = ({ navigati
         <View style={styles.offlineBar}>
           <MaterialCommunityIcons name="cloud-off-outline" size={16} color={theme.colors.warning} />
           <Text style={styles.offlineBarText}>
-            Offline view • Last updated {formatDateTimeCompact(lastUpdatedAt)}
+            Offline view • Last updated {formatDateTimeCompact(lastUpdatedAt, branchTz)}
           </Text>
         </View>
       ) : null}
@@ -405,7 +407,7 @@ export const MyPayQueriesScreen: React.FC<MyPayQueriesScreenProps> = ({ navigati
                     {getQueryCategoryLabel(item.category)} • {renderTargetLabel(item)}
                   </Text>
                   <Text style={styles.timeText}>
-                    Last reply: {formatDateTimeCompact(lastReplyIso)}
+                    Last reply: {formatDateTimeCompact(lastReplyIso, branchTz)}
                   </Text>
                 </Card>
               </TouchableOpacity>

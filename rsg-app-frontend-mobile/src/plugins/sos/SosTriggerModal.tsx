@@ -22,13 +22,12 @@ import { SosMobileAlert, PendingOfflineSos } from './types';
 import { sosMobileApi } from './api';
 import { sosStorage } from './storage';
 import { SosFullScreenModal } from './SosFullScreenModal';
-
-const toLocalIsoDate = (d: Date): string => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
+import {
+  addDaysPlain,
+  getDayOfWeekPlain,
+  getLocalPartsInZone,
+  resolveBranchTimeZone,
+} from '../../utils/timezone';
 
 const isRotaItemActiveOnDate = (r: any, dateStr: string, dow: number): boolean => {
   const start = String(r.start_date || '').slice(0, 10);
@@ -48,13 +47,6 @@ const isRotaItemActiveOnDate = (r: any, dateStr: string, dow: number): boolean =
 const pickCurrentShiftFromRota = (rota: any[] | null | undefined): any | null => {
   if (!Array.isArray(rota) || rota.length === 0) return null;
   const now = new Date();
-  const todayStr = toLocalIsoDate(now);
-  const todayDow = now.getDay();
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  const yesterdayStr = toLocalIsoDate(yesterday);
-  const yesterdayDow = yesterday.getDay();
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
   const parseMin = (t?: string): number => {
     if (!t) return 0;
@@ -62,10 +54,18 @@ const pickCurrentShiftFromRota = (rota: any[] | null | undefined): any | null =>
     return Number.isNaN(h) || Number.isNaN(m) ? 0 : h * 60 + m;
   };
 
-  // Prefer a shift currently in progress (including overnight shift started yesterday)
+  // Prefer a shift currently in progress in its branch's IANA timezone (including overnight shift started yesterday)
   for (const r of rota) {
     const shift = r?.shift;
     if (!shift) continue;
+    const tz = resolveBranchTimeZone(r, shift);
+    const parts = getLocalPartsInZone(now, tz);
+    const todayStr = parts.date;
+    const todayDow = parts.weekday;
+    const yesterdayStr = addDaysPlain(todayStr, -1);
+    const yesterdayDow = getDayOfWeekPlain(yesterdayStr);
+    const nowMinutes = parts.minutesSinceMidnight;
+
     const startMin = parseMin(shift.start_time);
     const endMin = parseMin(shift.end_time);
     const isOvernight = endMin < startMin;
@@ -79,8 +79,13 @@ const pickCurrentShiftFromRota = (rota: any[] | null | undefined): any | null =>
     if (inProgress) return shift;
   }
 
-  // Otherwise pick a shift scheduled for today
-  const todayItem = rota.find((r) => r?.shift && isRotaItemActiveOnDate(r, todayStr, todayDow));
+  // Otherwise pick a shift scheduled for today in its branch's IANA timezone
+  const todayItem = rota.find((r) => {
+    if (!r?.shift) return false;
+    const tz = resolveBranchTimeZone(r, r.shift);
+    const parts = getLocalPartsInZone(now, tz);
+    return isRotaItemActiveOnDate(r, parts.date, parts.weekday);
+  });
   return todayItem?.shift || null;
 };
 

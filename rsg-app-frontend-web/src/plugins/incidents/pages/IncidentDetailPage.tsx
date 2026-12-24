@@ -26,6 +26,13 @@ import type { Incident, IncidentSeverity, IncidentStatus } from '../types';
 import { IncidentMap } from '../components/IncidentMap';
 import { IncidentMediaGallery } from '../components/IncidentMediaGallery';
 import { IncidentStatusModal } from '../components/IncidentStatusModal';
+import {
+  extractBranchTimeZone,
+  formatDateInZone,
+  formatDateTimeInZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+} from '../../../utils/timezone';
 
 export const IncidentDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -371,11 +378,14 @@ export const IncidentDetailPage: React.FC = () => {
             >
               <div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', textTransform: 'uppercase' }}>
-                  Time of Event
+                  Time of Event (Branch Time)
                 </div>
-                <div style={{ fontSize: '0.9rem', color: 'var(--color-text)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div
+                  style={{ fontSize: '0.9rem', color: 'var(--color-text)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                  title={formatUtcTooltip(incident.time_of_event)}
+                >
                   <Calendar size={14} color="var(--color-primary)" />
-                  {new Date(incident.time_of_event).toLocaleString()}
+                  {formatDateTimeInZone(incident.time_of_event, extractBranchTimeZone(incident))}
                 </div>
               </div>
 
@@ -551,8 +561,11 @@ export const IncidentDetailPage: React.FC = () => {
                   <span style={{ fontWeight: 600, color: incident.reviewed_at ? 'var(--color-info)' : 'var(--color-text-muted)' }}>
                     Review Step
                   </span>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                    {incident.reviewed_at ? new Date(incident.reviewed_at).toLocaleDateString() : 'Pending'}
+                  <span
+                    style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}
+                    title={formatUtcTooltip(incident.reviewed_at)}
+                  >
+                    {incident.reviewed_at ? formatDateTimeInZone(incident.reviewed_at, extractBranchTimeZone(incident)) : 'Pending'}
                   </span>
                 </div>
                 {incident.reviewed_by_name && (
@@ -580,8 +593,11 @@ export const IncidentDetailPage: React.FC = () => {
                   <span style={{ fontWeight: 600, color: incident.approved_at ? 'var(--color-success)' : 'var(--color-text-muted)' }}>
                     Approval Sign-Off
                   </span>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                    {incident.approved_at ? new Date(incident.approved_at).toLocaleDateString() : 'Pending'}
+                  <span
+                    style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}
+                    title={formatUtcTooltip(incident.approved_at)}
+                  >
+                    {incident.approved_at ? formatDateTimeInZone(incident.approved_at, extractBranchTimeZone(incident)) : 'Pending'}
                   </span>
                 </div>
                 {incident.approved_by_name && (
@@ -608,8 +624,11 @@ export const IncidentDetailPage: React.FC = () => {
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <span style={{ fontWeight: 600, color: 'var(--color-text)' }}>Closed & Finalised</span>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                      {new Date(incident.closed_at).toLocaleDateString()}
+                    <span
+                      style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}
+                      title={formatUtcTooltip(incident.closed_at)}
+                    >
+                      {formatDateTimeInZone(incident.closed_at, extractBranchTimeZone(incident))}
                     </span>
                   </div>
                   {incident.closed_by_name && (
@@ -657,14 +676,17 @@ export const IncidentDetailPage: React.FC = () => {
                       <span style={{ fontWeight: 600, fontSize: '0.82rem', color: 'var(--color-text)' }}>
                         {step.action}
                       </span>
-                      <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>
-                        {new Date(step.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      <span
+                        style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}
+                        title={formatUtcTooltip(step.created_at)}
+                      >
+                        {formatTimeInZone(step.created_at, extractBranchTimeZone(incident))}
                       </span>
                     </div>
 
                     <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
                       By {step.performer_name || 'System User'} ({step.role}) &bull;{' '}
-                      {new Date(step.created_at).toLocaleDateString()}
+                      {formatDateInZone(step.created_at, extractBranchTimeZone(incident))}
                     </div>
 
                     {step.note && (

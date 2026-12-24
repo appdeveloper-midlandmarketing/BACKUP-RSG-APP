@@ -11,9 +11,12 @@ import {
   ReportSummaryChips,
   type LightboxImageItem,
 } from './ReportShared';
+import type { BranchTimeZoneMap } from '../../utils/timezone';
 
 export interface WeeklyReportViewProps {
   report: WeeklyReportResponse;
+  branchTzMap?: BranchTimeZoneMap;
+  fallbackTz?: string;
   todayStr: string;
   sectionResetKey: string;
   onRetry: () => void;
@@ -29,6 +32,8 @@ const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export const WeeklyReportView: React.FC<WeeklyReportViewProps> = ({
   report,
+  branchTzMap,
+  fallbackTz,
   todayStr,
   sectionResetKey,
   onRetry,
@@ -265,6 +270,8 @@ export const WeeklyReportView: React.FC<WeeklyReportViewProps> = ({
         <SectionErrorBoundary sectionName="Incidents" resetKey={sectionResetKey} onRetry={onRetry}>
           <ReportIncidentsCard
             incidents={report.incidents}
+            branchTzMap={branchTzMap}
+            fallbackTz={fallbackTz}
             downloadingIncidentId={downloadingIncidentId}
             onDownloadIncidentPdf={onDownloadIncidentPdf}
             onOpenLightbox={onOpenLightbox}
@@ -272,7 +279,12 @@ export const WeeklyReportView: React.FC<WeeklyReportViewProps> = ({
           />
         </SectionErrorBoundary>
         <SectionErrorBoundary sectionName="Exceptions" resetKey={sectionResetKey} onRetry={onRetry}>
-          <ReportExceptionsCard exceptions={report.exceptions} showDate />
+          <ReportExceptionsCard
+            exceptions={report.exceptions}
+            branchTzMap={branchTzMap}
+            fallbackTz={fallbackTz}
+            showDate
+          />
         </SectionErrorBoundary>
       </div>
     </div>

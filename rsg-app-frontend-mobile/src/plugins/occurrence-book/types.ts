@@ -28,6 +28,8 @@ export interface OccurrenceEntry {
   entry_number: string;
   branch_id: string;
   branch_name?: string;
+  branchTimeZone?: string | null;
+  branch_timezone?: string | null;
   shift_id?: string | null;
   shift_name?: string | null;
   author_id: string;
@@ -86,6 +88,8 @@ export interface OccurrenceHandover {
   handover_number: string;
   branch_id: string;
   branch_name?: string;
+  branchTimeZone?: string | null;
+  branch_timezone?: string | null;
   shift_id?: string | null;
   shift_name?: string | null;
   offgoing_guard_id: string;

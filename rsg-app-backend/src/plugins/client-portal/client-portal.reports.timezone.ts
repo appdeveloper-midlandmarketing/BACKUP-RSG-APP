@@ -7,6 +7,8 @@
  * - An overnight shift belongs to the calendar day it starts.
  */
 
+import { getActiveLocationTimeZone } from '../../utils/timezone';
+
 export const DEFAULT_REPORT_TIMEZONE = 'Europe/London';
 
 export interface LocalDateTimeParts {
@@ -22,7 +24,8 @@ export interface LocalDateTimeParts {
 }
 
 export function resolveTimezone(tz?: string | null): string {
-  const candidate = tz?.trim() || DEFAULT_REPORT_TIMEZONE;
+  const activeLocationTz = getActiveLocationTimeZone();
+  const candidate = activeLocationTz || tz?.trim() || DEFAULT_REPORT_TIMEZONE;
   try {
     Intl.DateTimeFormat('en-GB', { timeZone: candidate }).format(new Date());
     return candidate;

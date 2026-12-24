@@ -1,6 +1,7 @@
 import { Linking } from 'react-native';
 import * as Location from 'expo-location';
 import { Branch } from '../types/shift';
+import { syncLocationTimeZoneFromCoords } from '../utils/timezone';
 
 export const MAX_ALLOWED_ACCURACY_METERS = 150; // In accordance with RSG domain rules
 
@@ -228,6 +229,11 @@ export const locationService = {
           { accuracy, required: maxAccuracyMeters }
         );
       }
+
+      syncLocationTimeZoneFromCoords(
+        position.coords.latitude,
+        position.coords.longitude
+      ).catch(() => {});
 
       return {
         lat: position.coords.latitude,

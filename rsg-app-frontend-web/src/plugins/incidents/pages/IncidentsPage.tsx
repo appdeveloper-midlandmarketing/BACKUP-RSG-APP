@@ -24,6 +24,12 @@ import { ErrorBanner } from '../../../components/common/ErrorBanner';
 import { incidentsApi } from '../api';
 import type { Incident, IncidentSeverity, IncidentStatus } from '../types';
 import { CreateIncidentModal } from '../components/CreateIncidentModal';
+import {
+  extractBranchTimeZone,
+  formatDateInZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+} from '../../../utils/timezone';
 
 export const IncidentsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -657,7 +663,7 @@ export const IncidentsPage: React.FC = () => {
                   Reported By / Branch
                 </th>
                 <th style={{ padding: '12px 16px', fontSize: '0.78rem', color: 'var(--color-text-muted)', textTransform: 'uppercase' }}>
-                  Date & Time
+                  Date & Time (Branch Time)
                 </th>
                 <th style={{ padding: '12px 16px', fontSize: '0.78rem', color: 'var(--color-text-muted)', textAlign: 'right' }}>
                   Action
@@ -718,10 +724,13 @@ export const IncidentsPage: React.FC = () => {
                         {incident.branch_name || 'Branch'}
                       </div>
                     </td>
-                    <td style={{ padding: '14px 16px', fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
-                      <div>{new Date(incident.time_of_event).toLocaleDateString()}</div>
+                    <td
+                      style={{ padding: '14px 16px', fontSize: '0.82rem', color: 'var(--color-text-muted)' }}
+                      title={formatUtcTooltip(incident.time_of_event)}
+                    >
+                      <div>{formatDateInZone(incident.time_of_event, extractBranchTimeZone(incident))}</div>
                       <div style={{ fontSize: '0.75rem' }}>
-                        {new Date(incident.time_of_event).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {formatTimeInZone(incident.time_of_event, extractBranchTimeZone(incident))}
                       </div>
                     </td>
                     <td style={{ padding: '14px 16px', textAlign: 'right' }}>

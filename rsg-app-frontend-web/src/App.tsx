@@ -1,6 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import {
+  getActiveLocationTimeZone,
+  initBrowserGpsLocationTimeZone,
+  subscribeLocationTimeZone,
+} from './utils/timezone';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AppLayout } from './components/layout/AppLayout';
@@ -73,10 +78,26 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   return <>{children}</>;
 };
 
+const LocationTimezoneBoundary: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const qc = useQueryClient();
+  const [activeTz, setActiveTz] = useState<string>(() => getActiveLocationTimeZone());
+
+  useEffect(() => {
+    initBrowserGpsLocationTimeZone();
+    return subscribeLocationTimeZone((nextTz) => {
+      setActiveTz(nextTz);
+      qc.invalidateQueries();
+    });
+  }, [qc]);
+
+  return <React.Fragment key={activeTz}>{children}</React.Fragment>;
+};
+
 export const App: React.FC = () => {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
+        <LocationTimezoneBoundary>
         <AuthProvider>
           <BrowserRouter>
             <Routes>
@@ -121,6 +142,7 @@ export const App: React.FC = () => {
             </Routes>
           </BrowserRouter>
         </AuthProvider>
+        </LocationTimezoneBoundary>
       </QueryClientProvider>
     </ErrorBoundary>
   );

@@ -6,6 +6,7 @@ import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
+import { enrichBranchWithTimeZone, resolveTimeZone } from '../../utils/timezone';
 import { verifyGeofence } from '../attendance/attendance.geofence';
 import {
   generateShortPatrolToken,
@@ -67,6 +68,7 @@ export class PatrolService {
             lat: true,
             lng: true,
             radius_m: true,
+            timezone: true,
           },
         },
       },
@@ -160,14 +162,22 @@ export class PatrolService {
       ...(isActive !== undefined ? { is_active: isActive } : {}),
     };
 
-    return prisma.patrolQr.findMany({
-      where,
-      include: {
-        branch: { select: { id: true, name: true, address: true } },
-        _count: { select: { scans: true } },
-      },
-      orderBy: { created_at: 'desc' },
-    });
+    return prisma.patrolQr
+      .findMany({
+        where,
+        include: {
+          branch: { select: { id: true, name: true, address: true, timezone: true } },
+          _count: { select: { scans: true } },
+        },
+        orderBy: { created_at: 'desc' },
+      })
+      .then((items) =>
+        items.map((qr) => ({
+          ...qr,
+          branchTimeZone: qr.branch?.timezone ? resolveTimeZone(qr.branch.timezone, 'Europe/London') : null,
+          branch: qr.branch ? enrichBranchWithTimeZone(qr.branch) : qr.branch,
+        }))
+      );
   }
 
   /**
@@ -324,7 +334,7 @@ export class PatrolService {
         qr: {
           include: {
             branch: {
-              select: { id: true, name: true, address: true, radius_m: true },
+              select: { id: true, name: true, address: true, radius_m: true, timezone: true },
             },
           },
         },
@@ -401,7 +411,7 @@ export class PatrolService {
         include: {
           qr: {
             include: {
-              branch: { select: { id: true, name: true, address: true } },
+              branch: { select: { id: true, name: true, address: true, timezone: true } },
             },
           },
           user: { select: { id: true, name: true, email: true } },
@@ -410,8 +420,24 @@ export class PatrolService {
       prisma.patrolScan.count({ where }),
     ]);
 
+    const enrichedScans = scans.map((s) => {
+      const tz = s.qr?.branch?.timezone
+        ? resolveTimeZone(s.qr.branch.timezone, 'Europe/London')
+        : null;
+      return {
+        ...s,
+        branchTimeZone: tz,
+        qr: s.qr
+          ? {
+              ...s.qr,
+              branch: s.qr.branch ? enrichBranchWithTimeZone(s.qr.branch) : s.qr.branch,
+            }
+          : s.qr,
+      };
+    });
+
     return {
-      scans,
+      scans: enrichedScans,
       pagination: {
         page,
         limit,

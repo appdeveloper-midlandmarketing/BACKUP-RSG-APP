@@ -23,6 +23,8 @@ import { api } from '../services/api';
 import { locationService } from '../services/location';
 import { generateRequestId } from '../utils/uuid';
 import { PatrolScanResult } from '../types/patrol';
+import { useAuth } from '../context/AuthContext';
+import { formatTimeInZone, resolveBranchTimeZone } from '../utils/timezone';
 
 interface ScanLogEntry {
   id: string;
@@ -34,6 +36,7 @@ interface ScanLogEntry {
 }
 
 export const PatrolScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
+  const { user } = useAuth();
   const { isUnfolded, horizontalPadding, maxContentWidth } = useResponsiveLayout();
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState<boolean>(false);
@@ -67,10 +70,12 @@ export const PatrolScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
       setLastScanResult(scanData as PatrolScanResult);
 
+      const scanTz = resolveBranchTimeZone(scanData, user?.branch);
+      const displayIso = scanData.server_time || scanData.device_time || loc.device_time;
       const logItem: ScanLogEntry = {
         id: requestId,
         tokenPreview: rawToken.slice(0, 16) + '...',
-        timestamp: new Date().toLocaleTimeString(),
+        timestamp: formatTimeInZone(displayIso, scanTz, { includeSeconds: true }),
         status: isOfflineResult ? 'pending' : 'synced',
         isAnomaly: scanData.is_anomaly || false,
         anomalyReason: scanData.anomaly_reason,

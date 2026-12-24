@@ -7,7 +7,22 @@ import {
   listBranchesQuerySchema,
   deleteBranchSchema,
   branchHistoryQuerySchema,
+  detectTimezoneQuerySchema,
 } from './branch.validation';
+
+export const detectTimezoneHandler = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<Response | void> => {
+  try {
+    const query = detectTimezoneQuerySchema.parse(req.query);
+    const result = branchService.detectTimezone(query.lat, query.lng);
+    return sendSuccess(res, result, 200);
+  } catch (error) {
+    next(error);
+  }
+};
 
 export const createBranchHandler = async (
   req: Request,

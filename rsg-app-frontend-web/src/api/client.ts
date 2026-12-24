@@ -4,6 +4,8 @@
  * them cleanly without colliding with frontend routes.
  */
 
+import { getActiveLocationTimeZone } from '../utils/timezone';
+
 export interface User {
   id: string;
   name: string;
@@ -108,6 +110,9 @@ export async function apiFetch<T>(
     }
     if (!(options.body instanceof FormData) && !h.has('Content-Type')) {
       h.set('Content-Type', 'application/json');
+    }
+    if (!h.has('X-Client-Timezone')) {
+      h.set('X-Client-Timezone', getActiveLocationTimeZone());
     }
     return h;
   };
@@ -323,6 +328,13 @@ export const api = {
     return apiFetch<any>(`/branches?${q}`);
   },
   getBranch: (id: string) => apiFetch<any>(`/branches/${id}`),
+  detectBranchTimezone: (lat: number, lng: number) =>
+    apiFetch<{
+      timeZone: string;
+      timezone: string;
+      timeZoneLabel: string;
+      source: string;
+    }>(`/branches/detect-timezone?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`),
   createBranch: (data: any) =>
     apiFetch<any>('/branches', { method: 'POST', body: JSON.stringify(data) }),
   updateBranch: (id: string, data: any) =>

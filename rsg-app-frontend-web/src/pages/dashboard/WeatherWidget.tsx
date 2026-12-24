@@ -11,6 +11,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { api } from '../../api/client';
+import { setActiveLocationTimeZone } from '../../utils/timezone';
 import { usePageVisible } from './clockStore';
 import { parseBranchCoordinates } from './globeDataUtils';
 import type { DashboardBranchOption } from './dashboardTypes';
@@ -427,6 +428,9 @@ const WeatherWidget: React.FC<WeatherWidgetProps> = React.memo(
 
     useEffect(() => {
       onTimeZoneChange?.(resolvedTimeZone);
+      if (resolvedTimeZone) {
+        setActiveLocationTimeZone(resolvedTimeZone);
+      }
     }, [onTimeZoneChange, resolvedTimeZone]);
 
     const info = useMemo(() => {

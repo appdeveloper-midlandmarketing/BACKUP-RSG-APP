@@ -19,6 +19,7 @@ import { Card } from '../../components/common/Card';
 import { Badge } from '../../components/common/Badge';
 import { permissionsApi } from './api';
 import type { PermissionRequest } from './types';
+import { formatShiftRangeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 export const OvertimeDetailsScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { user } = useAuth();
@@ -71,10 +72,12 @@ export const OvertimeDetailsScreen: React.FC<{ navigation: any }> = ({ navigatio
     try {
       await permissionsApi.respondToRequest(item.id, action);
       await loadData();
+      const itemTz = resolveBranchTimeZone(item, user?.branch);
+      const rangeStr = formatShiftRangeInZone(item.start_time, item.end_time, itemTz, item.permission_date);
       AppAlert.alert(
         action === 'accept' ? 'Overtime Assigned' : 'Declined',
         action === 'accept'
-          ? `Overtime shift (${item.start_time}–${item.end_time}) on ${item.permission_date} is now assigned to you.`
+          ? `Overtime shift (${rangeStr}) on ${item.permission_date} is now assigned to you.`
           : 'Your response has been recorded.'
       );
     } catch (err: any) {
@@ -164,7 +167,7 @@ export const OvertimeDetailsScreen: React.FC<{ navigation: any }> = ({ navigatio
                         color={theme.colors.primary}
                       />
                       <Text style={styles.metaChipText}>
-                        {item.start_time} - {item.end_time} ({item.hours}h)
+                        {formatShiftRangeInZone(item.start_time, item.end_time, resolveBranchTimeZone(item, user?.branch), item.permission_date)} ({item.hours}h)
                       </Text>
                     </View>
                   </View>
@@ -242,7 +245,7 @@ export const OvertimeDetailsScreen: React.FC<{ navigation: any }> = ({ navigatio
                         color={theme.colors.primary}
                       />
                       <Text style={styles.metaChipText}>
-                        {item.start_time} - {item.end_time}
+                        {formatShiftRangeInZone(item.start_time, item.end_time, resolveBranchTimeZone(item, user?.branch), item.permission_date)}
                       </Text>
                     </View>
                     <View style={styles.metaChip}>

@@ -6,8 +6,9 @@ services:
     image: mysql:8.0
     container_name: rsg-db
     restart: unless-stopped
-    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-time-zone=+00:00
     environment:
+      TZ: UTC
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rsg_root_pass}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-rsg_db}
       MYSQL_USER: ${MYSQL_USER:-rsg_user}
@@ -41,6 +42,7 @@ services:
       rsg-db:
         condition: service_healthy
     environment:
+      TZ: UTC
       PORT: 4000
       NODE_ENV: development
       DATABASE_URL: mysql://${MYSQL_USER:-rsg_user}:${MYSQL_PASSWORD:-rsg_pass_2026}@rsg-db:3306/${MYSQL_DATABASE:-rsg_db}
@@ -85,6 +87,7 @@ services:
       rsg-db:
         condition: service_healthy
     environment:
+      TZ: UTC
       PMA_HOST: rsg-db
       PMA_PORT: 3306
       PMA_USER: ${MYSQL_USER:-rsg_user}

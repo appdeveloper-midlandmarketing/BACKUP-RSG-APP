@@ -5,32 +5,37 @@ import { env } from '../../config/env';
 import { recordAuditLog } from '../../utils/audit';
 import { notifyAttendanceCompleted } from '../../plugins';
 import {
+  addDaysPlainDate,
+  computeShiftWindowUtc,
+  getDayOfWeekPlainDate,
+  getLocalPartsInTimeZone,
+  getTimeZoneShortLabel,
+  resolveTimeZone,
+} from '../../utils/timezone';
+import {
   roundTimeToMinutes,
-  getShiftScheduledMinutes,
-  getWallClockInfo,
   getAttendanceDateKey,
   getShiftOccurrenceDateStr,
   syncDailyBreakForUserDate,
 } from './attendance.service';
 
 /**
- * Scan for missed check-ins after the grace period, mark absent, and generate an alert.
+ * Scan for missed check-ins after the grace period, evaluated per BRANCH in each branch's IANA time zone.
+ * Marks absent and generates an alert without relying on server or UTC time.
  */
 export const runAutoAbsentJob = async (): Promise<{ markedAbsent: number; alertsCreated: number }> => {
   const now = new Date();
-  const todayStr = now.toISOString().split('T')[0];
-  const [currentH, currentM] = [now.getUTCHours(), now.getUTCMinutes()];
-  const currentTotalMinutes = currentH * 60 + currentM;
+  // Broad UTC window (+/- 1 day) so branches anywhere from UTC-12 to UTC+14 are included
+  const utcTodayStr = now.toISOString().slice(0, 10);
+  const queryStartMax = new Date(`${addDaysPlainDate(utcTodayStr, 1)}T23:59:59.999Z`);
+  const queryEndMin = new Date(`${addDaysPlainDate(utcTodayStr, -1)}T00:00:00.000Z`);
 
-  const today = new Date(`${todayStr}T00:00:00.000Z`);
-
-  // Find all active shift assignments today
   const activeAssignments = await prisma.shiftAssignment.findMany({
     where: {
-      start_date: { lte: today },
-      OR: [{ end_date: null }, { end_date: { gte: today } }],
+      start_date: { lte: queryStartMax },
+      OR: [{ end_date: null }, { end_date: { gte: queryEndMin } }],
       user: { status: 'active' },
-      shift: { is_active: true },
+      shift: { is_active: true, deleted_at: null },
     },
     include: {
       user: true,
@@ -42,41 +47,67 @@ export const runAutoAbsentJob = async (): Promise<{ markedAbsent: number; alerts
   let alertsCreated = 0;
 
   for (const assignment of activeAssignments) {
-    // Check if today is excluded
+    const shift = assignment.shift;
+    const branch = shift.branch;
+    const branchTz = resolveTimeZone(branch?.timezone, 'Europe/London');
+
+    const localNow = getLocalPartsInTimeZone(now, branchTz);
+    const branchToday = localNow.date;
+    const branchYesterday = addDaysPlainDate(branchToday, -1);
+    const isOvernight = shift.end_time <= shift.start_time;
+
+    // Evaluate branch today, plus branch yesterday for overnight shifts whose grace window crossed local midnight
+    const candidateDates = isOvernight ? [branchYesterday, branchToday] : [branchToday];
+
+    const assignStartStr = assignment.start_date.toISOString().slice(0, 10);
+    const assignEndStr = assignment.end_date ? assignment.end_date.toISOString().slice(0, 10) : null;
     const excluded = Array.isArray(assignment.excluded_dates)
       ? (assignment.excluded_dates as string[])
       : [];
-    if (excluded.includes(todayStr)) {
-      continue;
-    }
+    const daysOfWeek =
+      Array.isArray(assignment.days_of_week) && assignment.days_of_week.length > 0
+        ? (assignment.days_of_week as number[])
+        : null;
 
-    const [startH, startM] = assignment.shift.start_time.split(':').map(Number);
-    const shiftStartMinutes = startH * 60 + startM;
+    for (const occDate of candidateDates) {
+      if (occDate < assignStartStr) continue;
+      if (assignEndStr && occDate > assignEndStr) continue;
+      if (excluded.includes(occDate)) continue;
+      if (daysOfWeek && !daysOfWeek.includes(getDayOfWeekPlainDate(occDate))) continue;
 
-    // Check if grace period has passed (and not overnight wrapped)
-    const thresholdMinutes = shiftStartMinutes + env.AUTO_ABSENT_GRACE_MINUTES;
+      const shiftWindow = computeShiftWindowUtc(occDate, shift.start_time, shift.end_time, branchTz);
+      const graceThresholdUtc = new Date(
+        shiftWindow.startUtc.getTime() + env.AUTO_ABSENT_GRACE_MINUTES * 60 * 1000
+      );
 
-    // If shift started today and current time passed the grace threshold
-    if (currentTotalMinutes >= thresholdMinutes) {
-      // Check if an attendance record already exists for this shift & user today
-      const startOfDay = new Date(`${todayStr}T00:00:00.000Z`);
-      const endOfDay = new Date(`${todayStr}T23:59:59.999Z`);
+      // Must have passed the grace threshold in UTC
+      if (now.getTime() < graceThresholdUtc.getTime()) {
+        continue;
+      }
+
+      // For yesterday's overnight shift, only evaluate while we're still within its active window + 2h
+      if (occDate === branchYesterday && now.getTime() > shiftWindow.endUtc.getTime() + 2 * 60 * 60 * 1000) {
+        continue;
+      }
+
+      // Check if an attendance record already exists for this shift occurrence (using branch-anchored UTC window)
+      const searchStartUtc = new Date(shiftWindow.startUtc.getTime() - 4 * 60 * 60 * 1000);
+      const searchEndUtc = new Date(shiftWindow.endUtc.getTime() + 2 * 60 * 60 * 1000);
+      const requestId = `auto-absent-${assignment.user_id}-${assignment.shift_id}-${occDate}`;
 
       const existingRecord = await prisma.attendance.findFirst({
         where: {
           user_id: assignment.user_id,
           shift_id: assignment.shift_id,
           OR: [
-            { check_in_at: { gte: startOfDay, lte: endOfDay } },
-            { server_time: { gte: startOfDay, lte: endOfDay } },
+            { request_id: requestId },
+            { check_in_at: { gte: searchStartUtc, lte: searchEndUtc } },
+            { check_in_at: null, server_time: { gte: searchStartUtc, lte: searchEndUtc } },
           ],
         },
       });
 
       if (!existingRecord) {
-        const requestId = `auto-absent-${assignment.user_id}-${assignment.shift_id}-${todayStr}`;
-
-        // Create absent record
         await prisma.attendance.upsert({
           where: { request_id: requestId },
           update: {},
@@ -96,15 +127,15 @@ export const runAutoAbsentJob = async (): Promise<{ markedAbsent: number; alerts
         });
         markedAbsent++;
 
-        // Create alert record
+        const tzLabel = getTimeZoneShortLabel(branchTz, shiftWindow.startUtc);
         await prisma.alert.create({
           data: {
-            branch_id: assignment.shift.branch_id,
+            branch_id: shift.branch_id,
             owner_id: assignment.user_id,
             type: 'missed_patrol',
             severity: 'medium',
             status: 'open',
-            message: `Missed check-in: ${assignment.user.name} for '${assignment.shift.name}' (${assignment.shift.start_time}–${assignment.shift.end_time}) at ${assignment.shift.branch.name}. Marked absent.`,
+            message: `Missed check-in: ${assignment.user.name} for '${shift.name}' (${shift.start_time}–${shift.end_time} ${tzLabel}) at ${branch.name}. Marked absent.`,
           },
         });
         alertsCreated++;
@@ -117,12 +148,13 @@ export const runAutoAbsentJob = async (): Promise<{ markedAbsent: number; alerts
 
 /**
  * Scan for active shifts where user has auto_checkout enabled and the effective shift end
- * (scheduled end_time, extended by overtime_limit_hours when overtime_enabled is true) has passed.
+ * (scheduled end_time in the BRANCH IANA timezone, extended ONLY when the guard has an
+ * active assigned overtime duty in permission_requests) has passed.
+ * DST-safe via exact UTC shift window calculation.
  */
 export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> => {
   const now = new Date();
 
-  // Find all active check-ins where user has auto_checkout flag
   const activeRecords = await prisma.attendance.findMany({
     where: {
       status: 'checked_in',
@@ -145,25 +177,58 @@ export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> 
       const [endH, endM] = record.shift.end_time.split(':').map(Number);
       if (Number.isNaN(endH) || Number.isNaN(endM)) continue;
 
-      const shiftEndMinutes = endH * 60 + endM;
-      const isOvernight = record.shift.end_time < record.shift.start_time;
-
-      const tz = record.shift.branch?.timezone;
-      const nowWall = getWallClockInfo(now, undefined, tz);
+      const branchTz = resolveTimeZone(record.shift.branch?.timezone, 'Europe/London');
       const shiftDateStr = getShiftOccurrenceDateStr(record.check_in_at, record.shift);
+      const shiftWindow = computeShiftWindowUtc(
+        shiftDateStr,
+        record.shift.start_time,
+        record.shift.end_time,
+        branchTz
+      );
 
-      const scheduledEndFromShiftDay = isOvernight ? 1440 + shiftEndMinutes : shiftEndMinutes;
-      const overtimeExtensionMinutes = record.shift.overtime_enabled
-        ? Math.max(0, record.shift.overtime_limit_hours || 0) * 60
-        : 0;
-      const effectiveEndFromShiftDay = scheduledEndFromShiftDay + overtimeExtensionMinutes;
+      let effectiveEndUtcMs = shiftWindow.endUtc.getTime();
+      let hasAssignedOvertime = false;
 
-      const shiftDayMs = Date.parse(`${shiftDateStr}T00:00:00Z`);
-      const nowDayMs = Date.parse(`${nowWall.dateStr}T00:00:00Z`);
-      const daysDiff = Math.round((nowDayMs - shiftDayMs) / (24 * 60 * 60 * 1000));
-      const nowFromShiftDay = daysDiff * 1440 + nowWall.minutesFromMidnight;
+      // Only extend beyond scheduled shift end if the guard has an active assigned overtime duty
+      try {
+        const nextDate = new Date(`${shiftDateStr}T00:00:00.000Z`);
+        nextDate.setUTCDate(nextDate.getUTCDate() + 1);
+        const nextDateStr = nextDate.toISOString().split('T')[0];
 
-      const shouldCheckout = nowFromShiftDay >= effectiveEndFromShiftDay;
+        const assignedOvertimes = await prisma.$queryRawUnsafe<
+          Array<{ permission_date: string; start_time: string; end_time: string }>
+        >(
+          `SELECT permission_date, start_time, end_time
+           FROM permission_requests
+           WHERE assigned_guard_id = ?
+             AND status = 'assigned'
+             AND permission_date IN (?, ?)`,
+          record.user_id,
+          shiftDateStr,
+          nextDateStr
+        );
+
+        for (const ot of assignedOvertimes) {
+          if (!ot.permission_date || !ot.start_time || !ot.end_time) continue;
+          const otWindow = computeShiftWindowUtc(
+            ot.permission_date,
+            ot.start_time,
+            ot.end_time,
+            branchTz
+          );
+          const startsNearOrAfterShift =
+            otWindow.startUtc.getTime() >= shiftWindow.startUtc.getTime() - 60 * 60 * 1000 &&
+            otWindow.startUtc.getTime() <= shiftWindow.endUtc.getTime() + 2 * 60 * 60 * 1000;
+          if (startsNearOrAfterShift && otWindow.endUtc.getTime() > effectiveEndUtcMs) {
+            effectiveEndUtcMs = otWindow.endUtc.getTime();
+            hasAssignedOvertime = true;
+          }
+        }
+      } catch {
+        // permission_requests table may not exist in isolated test runs
+      }
+
+      const shouldCheckout = now.getTime() >= effectiveEndUtcMs;
 
       if (shouldCheckout) {
         const checkOutTime = roundTimeToMinutes(now, env.ATTENDANCE_ROUNDING_MINUTES);
@@ -202,10 +267,7 @@ export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> 
 
         let overtimeHours = 0;
         if (record.shift.overtime_enabled) {
-          const scheduledMinutes = getShiftScheduledMinutes(
-            record.shift.start_time,
-            record.shift.end_time
-          );
+          const scheduledMinutes = shiftWindow.grossMinutes;
           if (netMinutes > scheduledMinutes) {
             const extra = netMinutes - scheduledMinutes;
             const capped = Math.min(extra, record.shift.overtime_limit_hours * 60);
@@ -226,8 +288,8 @@ export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> 
             is_on_break: false,
             break_started_at: null,
             system_generated: true,
-            notes: record.shift.overtime_enabled
-              ? 'Auto check-out: Scheduled shift and overtime limit completed'
+            notes: hasAssignedOvertime
+              ? 'Auto check-out: Scheduled shift and assigned overtime completed'
               : 'Auto check-out: Scheduled shift duration completed',
           },
         });
@@ -235,7 +297,8 @@ export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> 
         await syncDailyBreakForUserDate(
           prisma,
           record.user_id,
-          getAttendanceDateKey(record)
+          getAttendanceDateKey(record, branchTz),
+          branchTz
         );
 
         await recordAuditLog({
@@ -248,6 +311,7 @@ export const runAutoCheckoutJob = async (): Promise<{ autoCheckedOut: number }> 
             hours_worked: hoursWorked,
             overtime_hours: overtimeHours,
             lunch_deduction: appliedLunch,
+            branch_timezone: branchTz,
           },
         });
 

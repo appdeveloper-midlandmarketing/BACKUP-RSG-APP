@@ -4,6 +4,12 @@ import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
 import {
+  detectTimeZoneFromCoordinates,
+  enrichBranchWithTimeZone,
+  getTimeZoneShortLabel,
+  isValidIanaTimeZone,
+} from '../../utils/timezone';
+import {
   CreateBranchInput,
   UpdateBranchInput,
   ListBranchesQuery,
@@ -15,8 +21,29 @@ const DEFAULT_CLIENT_ID = '00000000-0000-0000-0000-000000000001';
 
 export class BranchService {
   /**
+   * Detect an IANA time zone offline from geographic coordinates.
+   */
+  detectTimezone(lat: number, lng: number) {
+    const timeZone = detectTimeZoneFromCoordinates(lat, lng);
+    if (!timeZone) {
+      throw new AppError(
+        'TIMEZONE_DETECTION_FAILED',
+        'Could not detect a time zone from these coordinates. Please select a time zone manually.',
+        400
+      );
+    }
+    return {
+      timeZone,
+      timezone: timeZone,
+      timeZoneLabel: getTimeZoneShortLabel(timeZone),
+      source: 'map_pin' as const,
+    };
+  }
+
+  /**
    * Create a new branch with geolocation and geofence radius.
    * Associates with client_id (defaults to default client if not specified).
+   * Detects IANA timezone from coordinates if not explicitly supplied.
    * Logs BRANCH_CREATED in audit_logs.
    */
   async createBranch(input: CreateBranchInput, managerId: string, req?: Request) {
@@ -48,6 +75,20 @@ export class BranchService {
       throw new AppError('ADDRESS_TOO_LONG', 'Address is too long (maximum 1000 characters)', 400);
     }
 
+    const explicitTz = input.timeZone ?? input.timezone;
+    const resolvedTimezone =
+      explicitTz && isValidIanaTimeZone(explicitTz)
+        ? explicitTz.trim()
+        : detectTimeZoneFromCoordinates(input.lat, input.lng);
+
+    if (!resolvedTimezone) {
+      throw new AppError(
+        'TIMEZONE_REQUIRED',
+        'A branch cannot be saved without a valid IANA time zone. Set a map pin or choose a time zone.',
+        400
+      );
+    }
+
     const branch = await prisma.branch.create({
       data: {
         client_id: clientId,
@@ -56,6 +97,7 @@ export class BranchService {
         lat: new Prisma.Decimal(input.lat),
         lng: new Prisma.Decimal(input.lng),
         radius_m: input.radius_m,
+        timezone: resolvedTimezone,
         is_active: input.is_active,
       },
       include: {
@@ -81,12 +123,13 @@ export class BranchService {
         lat: Number(branch.lat),
         lng: Number(branch.lng),
         radius_m: branch.radius_m,
+        timezone: branch.timezone,
         is_active: branch.is_active,
       },
       req,
     });
 
-    return branch;
+    return enrichBranchWithTimeZone(branch);
   }
 
   /**
@@ -142,7 +185,7 @@ export class BranchService {
     ]);
 
     return {
-      items,
+      items: items.map((b) => enrichBranchWithTimeZone(b)),
       pagination: {
         total,
         page,
@@ -184,12 +227,13 @@ export class BranchService {
       throw new AppError('BRANCH_NOT_FOUND', `Branch with ID '${id}' was not found`, 404);
     }
 
-    return branch;
+    return enrichBranchWithTimeZone(branch);
   }
 
   /**
-   * Update branch metadata (address, lat/lng coordinates, radius_m, name, client_id).
-   * Logs BRANCH_UPDATED in audit_logs.
+   * Update branch metadata (address, lat/lng coordinates, radius_m, name, client_id, timezone).
+   * Auto-detects timezone when coordinates change and no explicit timezone override is passed.
+   * Requires confirmation when changing the timezone of a branch that has shifts, and writes to audit log.
    */
   async updateBranch(
     id: string,
@@ -197,7 +241,7 @@ export class BranchService {
     managerId: string,
     req?: Request
   ) {
-    await this.getBranchById(id);
+    const existing = await this.getBranchById(id);
 
     const updateData: Prisma.BranchUpdateInput = {};
 
@@ -213,6 +257,56 @@ export class BranchService {
 
     if (input.address && input.address.length > 1000) {
       throw new AppError('ADDRESS_TOO_LONG', 'Address is too long (maximum 1000 characters)', 400);
+    }
+
+    const prevLat = Number(existing.lat);
+    const prevLng = Number(existing.lng);
+    const nextLat = input.lat !== undefined ? input.lat : prevLat;
+    const nextLng = input.lng !== undefined ? input.lng : prevLng;
+    const coordsChanged =
+      (input.lat !== undefined && Math.abs(input.lat - prevLat) > 1e-6) ||
+      (input.lng !== undefined && Math.abs(input.lng - prevLng) > 1e-6);
+
+    const explicitTz = input.timeZone ?? input.timezone;
+    let nextTimezone = existing.timezone;
+
+    if (explicitTz !== undefined) {
+      if (!isValidIanaTimeZone(explicitTz)) {
+        throw new AppError('INVALID_TIMEZONE', 'Invalid IANA time zone provided', 400);
+      }
+      nextTimezone = explicitTz.trim();
+    } else if (coordsChanged) {
+      const detected = detectTimeZoneFromCoordinates(nextLat, nextLng);
+      if (detected) {
+        nextTimezone = detected;
+      }
+    }
+
+    if (!nextTimezone || !isValidIanaTimeZone(nextTimezone)) {
+      throw new AppError(
+        'TIMEZONE_REQUIRED',
+        'A branch cannot be saved without a valid IANA time zone.',
+        400
+      );
+    }
+
+    const timezoneChanged = nextTimezone !== existing.timezone;
+    let affectedShiftsCount = 0;
+
+    if (timezoneChanged) {
+      affectedShiftsCount = await prisma.shift.count({
+        where: { branch_id: id, deleted_at: null },
+      });
+
+      if (affectedShiftsCount > 0 && !input.confirm_timezone_change) {
+        throw new AppError(
+          'TIMEZONE_CHANGE_CONFIRMATION_REQUIRED',
+          `This changes when ${affectedShiftsCount} shifts start in real time`,
+          409
+        );
+      }
+
+      updateData.timezone = nextTimezone;
     }
 
     if (input.name !== undefined) updateData.name = input.name;
@@ -233,6 +327,13 @@ export class BranchService {
             code: true,
           },
         },
+        _count: {
+          select: {
+            users: true,
+            shifts: true,
+            patrol_qrs: true,
+          },
+        },
       },
     });
 
@@ -243,11 +344,35 @@ export class BranchService {
       entityId: id,
       details: {
         updatedFields: input,
+        ...(timezoneChanged
+          ? {
+              old_timezone: existing.timezone,
+              new_timezone: nextTimezone,
+              affected_shifts_count: affectedShiftsCount,
+            }
+          : {}),
       },
       req,
     });
 
-    return updated;
+    if (timezoneChanged) {
+      await recordAuditLog({
+        userId: managerId,
+        action: 'BRANCH_TIMEZONE_CHANGED',
+        entity: 'branches',
+        entityId: id,
+        details: {
+          branch_name: updated.name,
+          old_timezone: existing.timezone,
+          new_timezone: nextTimezone,
+          affected_shifts_count: affectedShiftsCount,
+          confirmed: Boolean(input.confirm_timezone_change),
+        },
+        req,
+      });
+    }
+
+    return enrichBranchWithTimeZone(updated);
   }
 
   /**
@@ -278,7 +403,7 @@ export class BranchService {
       req,
     });
 
-    return updated;
+    return enrichBranchWithTimeZone(updated);
   }
 
   /**
@@ -341,7 +466,7 @@ export class BranchService {
 
     return {
       message: `Branch '${branch.name}' has been moved to Branch History`,
-      branch: updated,
+      branch: enrichBranchWithTimeZone(updated),
     };
   }
 
@@ -399,7 +524,7 @@ export class BranchService {
 
     return {
       message: `Branch '${restored.name}' restored successfully from Branch History`,
-      branch: restored,
+      branch: enrichBranchWithTimeZone(restored),
     };
   }
 
@@ -450,22 +575,25 @@ export class BranchService {
     const userMap = new Map<string, string>();
     users.forEach((u) => userMap.set(u.id, u.name || u.email));
 
-    const formattedItems = items.map((b) => ({
-      id: b.id,
-      name: b.name,
-      address: b.address,
-      lat: Number(b.lat),
-      lng: Number(b.lng),
-      radius_m: b.radius_m,
-      client_id: b.client_id,
-      client_name: b.client?.name || '—',
-      client_code: b.client?.code || '—',
-      deleted_at: b.deleted_at,
-      deleted_by_name: (b.deleted_by && userMap.get(b.deleted_by)) || 'Administrator',
-      delete_reason: b.delete_reason || '—',
-      created_at: b.created_at,
-      is_deleted: true,
-    }));
+    const formattedItems = items.map((b) =>
+      enrichBranchWithTimeZone({
+        id: b.id,
+        name: b.name,
+        address: b.address,
+        lat: Number(b.lat),
+        lng: Number(b.lng),
+        radius_m: b.radius_m,
+        timezone: b.timezone,
+        client_id: b.client_id,
+        client_name: b.client?.name || '—',
+        client_code: b.client?.code || '—',
+        deleted_at: b.deleted_at,
+        deleted_by_name: (b.deleted_by && userMap.get(b.deleted_by)) || 'Administrator',
+        delete_reason: b.delete_reason || '—',
+        created_at: b.created_at,
+        is_deleted: true,
+      })
+    );
 
     return {
       items: formattedItems,

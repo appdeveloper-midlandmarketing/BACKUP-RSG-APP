@@ -18,6 +18,8 @@ import { Card } from '../../components/common/Card';
 import { permissionsApi } from './api';
 import { RequestPermissionModal } from './RequestPermissionModal';
 import type { PermissionRequest, PermissionStatus } from './types';
+import { useAuth } from '../../context/AuthContext';
+import { formatShiftRangeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 function getStatusBadge(status: PermissionStatus): {
   label: string;
@@ -65,6 +67,7 @@ function getStatusBadge(status: PermissionStatus): {
 }
 
 export const PermissionsScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'incoming' | 'mine'>('incoming');
   const [incoming, setIncoming] = useState<PermissionRequest[]>([]);
   const [myRequests, setMyRequests] = useState<PermissionRequest[]>([]);
@@ -102,9 +105,11 @@ export const PermissionsScreen: React.FC<{ navigation: any }> = ({ navigation })
   const handleRespond = (item: PermissionRequest, action: 'accept' | 'decline') => {
     const title =
       action === 'accept' ? 'Accept Cover Request?' : 'Decline Cover Request?';
+    const itemTz = resolveBranchTimeZone(item, user?.branch);
+    const rangeStr = formatShiftRangeInZone(item.start_time, item.end_time, itemTz, item.permission_date);
     const msg =
       action === 'accept'
-        ? `You will be assigned to cover ${item.guard_name} on ${item.permission_date} (${item.start_time}–${item.end_time}).`
+        ? `You will be assigned to cover ${item.guard_name} on ${item.permission_date} (${rangeStr}).`
         : 'If all notified guards decline, this will be escalated to Admin to assign another guard.';
 
     AppAlert.alert(title, msg, [
@@ -265,7 +270,7 @@ export const PermissionsScreen: React.FC<{ navigation: any }> = ({ navigation })
                       color={theme.colors.textMuted}
                     />
                     <Text style={styles.metaText}>
-                      {item.permission_date} • {item.start_time} – {item.end_time} ({item.hours}h)
+                      {item.permission_date} • {formatShiftRangeInZone(item.start_time, item.end_time, resolveBranchTimeZone(item, user?.branch), item.permission_date)} ({item.hours}h)
                     </Text>
                   </View>
 

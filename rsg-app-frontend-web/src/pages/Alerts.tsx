@@ -17,6 +17,12 @@ import { Table } from '../components/common/Table';
 import type { Column } from '../components/common/Table';
 import { Modal } from '../components/common/Modal';
 import { ErrorBanner } from '../components/common/ErrorBanner';
+import {
+  extractBranchTimeZone,
+  formatDateInZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+} from '../utils/timezone';
 
 export const Alerts: React.FC = () => {
   const queryClient = useQueryClient();
@@ -131,15 +137,21 @@ export const Alerts: React.FC = () => {
     },
     {
       key: 'created_at',
-      header: 'Detected Time',
-      render: (row) => (
-        <div style={{ fontFamily: 'monospace', fontSize: '12px' }}>
-          <div>{new Date(row.created_at).toLocaleTimeString()}</div>
-          <div style={{ color: 'var(--color-text-dim)', fontSize: '11px' }}>
-            {new Date(row.created_at).toLocaleDateString()}
+      header: 'Detected Time (Branch Time)',
+      render: (row) => {
+        const tz = extractBranchTimeZone(row);
+        return (
+          <div
+            style={{ fontFamily: 'monospace', fontSize: '12px' }}
+            title={formatUtcTooltip(row.created_at)}
+          >
+            <div>{formatTimeInZone(row.created_at, tz, { includeSeconds: true })}</div>
+            <div style={{ color: 'var(--color-text-dim)', fontSize: '11px' }}>
+              {formatDateInZone(row.created_at, tz)}
+            </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       key: 'status',

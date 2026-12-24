@@ -3,6 +3,7 @@
 # Stage 1: Build TypeScript into production bundle
 FROM node:22-bookworm-slim AS builder
 
+ENV TZ=UTC
 WORKDIR /app
 
 # Install OpenSSL for Prisma engine binary
@@ -33,6 +34,7 @@ RUN apt-get update && apt-get install -y \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
+ENV TZ=UTC
 ENV NODE_ENV=development
 ENV PORT=4000
 

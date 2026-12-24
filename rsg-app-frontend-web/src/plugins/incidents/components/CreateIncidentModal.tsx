@@ -3,10 +3,18 @@ import { Modal } from '../../../components/common/Modal';
 import { Button } from '../../../components/common/Button';
 import { Upload, X, AlertCircle, FileText, Video, Image as ImageIcon } from 'lucide-react';
 import type { IncidentCategory, IncidentSeverity } from '../types';
+import {
+  extractBranchTimeZone,
+  formatZoneDisplay,
+  isoToZonedDateTimeLocal,
+  zonedDateTimeLocalToIso,
+} from '../../../utils/timezone';
 
 interface BranchOption {
   id: string;
   name: string;
+  timeZone?: string | null;
+  timezone?: string | null;
 }
 
 interface CreateIncidentModalProps {
@@ -29,11 +37,16 @@ export const CreateIncidentModal: React.FC<CreateIncidentModalProps> = ({
   const [title, setTitle] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [branchId, setBranchId] = useState('');
+  const selectedBranch = branches.find((b) => b.id === branchId);
+  const selectedBranchTz = extractBranchTimeZone(selectedBranch);
+
   const [severity, setSeverity] = useState<IncidentSeverity>('medium');
   const [locationName, setLocationName] = useState('');
   const [lat, setLat] = useState<string>('');
   const [lng, setLng] = useState<string>('');
-  const [timeOfEvent, setTimeOfEvent] = useState(new Date().toISOString().slice(0, 16));
+  const [timeOfEvent, setTimeOfEvent] = useState(() =>
+    isoToZonedDateTimeLocal(new Date(), extractBranchTimeZone(branches[0]))
+  );
   const [description, setDescription] = useState('');
   const [actionsTaken, setActionsTaken] = useState('');
   const [witnesses, setWitnesses] = useState('');
@@ -53,6 +66,7 @@ export const CreateIncidentModal: React.FC<CreateIncidentModalProps> = ({
   React.useEffect(() => {
     if (branches.length > 0 && !branchId) {
       setBranchId(branches[0].id);
+      setTimeOfEvent(isoToZonedDateTimeLocal(new Date(), extractBranchTimeZone(branches[0])));
     }
   }, [branches, branchId]);
 
@@ -128,7 +142,12 @@ export const CreateIncidentModal: React.FC<CreateIncidentModalProps> = ({
     formData.append('location_name', locationName.trim());
     if (lat) formData.append('lat', lat);
     if (lng) formData.append('lng', lng);
-    formData.append('time_of_event', new Date(timeOfEvent).toISOString());
+    const isoTime = zonedDateTimeLocalToIso(timeOfEvent, selectedBranchTz);
+    if (!isoTime) {
+      setError('Please enter a valid time of event.');
+      return;
+    }
+    formData.append('time_of_event', isoTime);
     formData.append('description', description.trim());
     formData.append('actions_taken', actionsTaken.trim());
     if (witnesses.trim()) formData.append('witnesses', witnesses.trim());
@@ -315,6 +334,11 @@ export const CreateIncidentModal: React.FC<CreateIncidentModalProps> = ({
                 boxSizing: 'border-box',
               }}
             />
+            {selectedBranch && (
+              <div style={{ marginTop: '4px', fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                Times are in {formatZoneDisplay(selectedBranchTz)}
+              </div>
+            )}
           </div>
         </div>
 

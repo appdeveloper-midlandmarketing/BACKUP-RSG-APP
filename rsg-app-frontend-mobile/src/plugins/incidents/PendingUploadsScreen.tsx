@@ -19,12 +19,15 @@ import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
 import { syncManager } from './syncManager';
 import type { MobileIncident } from './types';
+import { useAuth } from '../../context/AuthContext';
+import { formatTimeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 interface PendingUploadsScreenProps {
   navigation: any;
 }
 
 export const PendingUploadsScreen: React.FC<PendingUploadsScreenProps> = ({ navigation }) => {
+  const { user } = useAuth();
   const [pendingList, setPendingList] = useState<MobileIncident[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -144,7 +147,7 @@ export const PendingUploadsScreen: React.FC<PendingUploadsScreenProps> = ({ navi
           <View style={styles.metaItem}>
             <MaterialCommunityIcons name="clock-time-four-outline" size={14} color="#71717a" />
             <Text style={styles.metaText}>
-              {new Date(item.time_of_event).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {formatTimeInZone(item.time_of_event, resolveBranchTimeZone(item, user?.branch))}
             </Text>
           </View>
         </View>

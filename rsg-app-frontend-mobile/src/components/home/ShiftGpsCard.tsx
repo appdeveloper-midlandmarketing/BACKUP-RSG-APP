@@ -17,6 +17,7 @@ import {
   GeofenceCheckResult,
   LocationErrorType,
 } from '../../services/location';
+import { formatShiftRangeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
@@ -25,6 +26,9 @@ interface ShiftGpsCardProps {
   branch?: {
     name: string;
     radius_m: number;
+    timezone?: string | null;
+    timeZone?: string | null;
+    timeZoneLabel?: string | null;
   } | null;
   isClockedIn: boolean;
   locationSnapshot: LocationSnapshot | null;
@@ -218,6 +222,8 @@ export const ShiftGpsCard: React.FC<ShiftGpsCardProps> = ({
   });
 
   const branchName = branch?.name ?? 'HOMES';
+  const branchTz = resolveBranchTimeZone(shift, branch);
+  const shiftWindowLabel = formatShiftRangeInZone(shift.start_time, shift.end_time, branchTz);
 
   return (
     <Animated.View
@@ -245,7 +251,7 @@ export const ShiftGpsCard: React.FC<ShiftGpsCardProps> = ({
               {shift.name}
             </Text>
             <Text style={styles.shiftSubtitle} numberOfLines={1}>
-              {branchName} · {shift.start_time} – {shift.end_time}
+              {branchName} · {shiftWindowLabel}
             </Text>
           </View>
 

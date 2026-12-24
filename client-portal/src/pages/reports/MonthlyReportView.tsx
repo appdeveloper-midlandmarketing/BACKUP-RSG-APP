@@ -17,9 +17,12 @@ import {
   ReportSummaryChips,
   type LightboxImageItem,
 } from './ReportShared';
+import type { BranchTimeZoneMap } from '../../utils/timezone';
 
 export interface MonthlyReportViewProps {
   report: MonthlyReportResponse;
+  branchTzMap?: BranchTimeZoneMap;
+  fallbackTz?: string;
   todayStr: string;
   minWeekStart: string;
   sectionResetKey: string;
@@ -37,6 +40,8 @@ const HEATMAP_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
   report,
+  branchTzMap,
+  fallbackTz,
   todayStr,
   minWeekStart,
   sectionResetKey,
@@ -293,6 +298,8 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
       <SectionErrorBoundary sectionName="Incidents" resetKey={sectionResetKey} onRetry={onRetry}>
         <ReportIncidentsCard
           incidents={report.incidents}
+          branchTzMap={branchTzMap}
+          fallbackTz={fallbackTz}
           downloadingIncidentId={downloadingIncidentId}
           onDownloadIncidentPdf={onDownloadIncidentPdf}
           onOpenLightbox={onOpenLightbox}

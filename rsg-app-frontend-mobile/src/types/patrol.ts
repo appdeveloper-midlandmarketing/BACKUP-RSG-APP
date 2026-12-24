@@ -21,6 +21,15 @@ export interface PatrolScanResult {
   anomaly_reason?: string | null;
   checkpoint_name?: string;
   branch_name?: string;
+  branchTimeZone?: string | null;
+  branchTimeZoneLabel?: string | null;
+  branch?: {
+    id?: string;
+    name?: string;
+    timezone?: string | null;
+    timeZone?: string | null;
+    timeZoneLabel?: string | null;
+  } | null;
 }
 
 export interface PatrolQrItem {

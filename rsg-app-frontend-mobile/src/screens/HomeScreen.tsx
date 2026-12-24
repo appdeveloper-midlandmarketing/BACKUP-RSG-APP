@@ -44,13 +44,16 @@ import {
 } from '../plugins/livenessCheckIn';
 import { getPluginHomeWidgets, notifyMobileAttendanceEvent } from '../plugins';
 import { WelfareCountdownBadge, welfareCheckPlugin } from '../plugins/welfare-check';
-
-const toIsoDate = (d: Date): string => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
+import {
+  addDaysPlain,
+  formatPlainDate,
+  formatTimeInZone,
+  formatWallClockWithZone,
+  getLocalPartsInZone,
+  isDeviceTimeZoneDifferent,
+  parsePlainDate,
+  resolveBranchTimeZone,
+} from '../utils/timezone';
 
 const DATE_CARD_WIDTH = 62;
 const DATE_CARD_HEIGHT = 62;
@@ -61,14 +64,22 @@ const DATE_STRIP_END_OFFSET = 7;
 const TODAY_DATE_INDEX = -DATE_STRIP_START_OFFSET;
 const INITIAL_VISIBLE_DATE_INDEX = -3 - DATE_STRIP_START_OFFSET;
 
-const formatTime12 = (iso?: string | null): string => {
+const formatBranchTime = (iso: string | null | undefined, timeZone: string): string => {
   if (!iso) return '--:--';
-  const parsed = new Date(iso);
-  if (isNaN(parsed.getTime())) return '--:--';
-  return parsed.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const formatted = formatTimeInZone(iso, timeZone);
+  return formatted === '—' ? '--:--' : formatted;
+};
+
+const getRecordBranchDate = (
+  rec: Partial<AttendanceRecord>,
+  fallbackBranch: unknown
+): string | null => {
+  const raw = rec.check_in_at || rec.device_time || rec.created_at || rec.date;
+  if (!raw) return null;
+  const str = String(raw);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const recTz = resolveBranchTimeZone(rec, fallbackBranch);
+  return getLocalPartsInZone(str, recTz).date;
 };
 
 export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
@@ -77,14 +88,44 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { user, refreshUser } = useAuth();
   const { pendingCount, isSyncing, syncNow } = useOffline();
 
-  const todayStr = useMemo(() => toIsoDate(new Date()), []);
-  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
-
   const [rotaList, setRotaList] = useState<RotaItem[]>([]);
   const [attendanceHistory, setAttendanceHistory] = useState<AttendanceRecord[]>([]);
   const [activeShift, setActiveShift] = useState<Shift | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [currentAttendance, setCurrentAttendance] = useState<Partial<AttendanceRecord> | null>(null);
+
+  const activeBranchTz = useMemo(
+    () => resolveBranchTimeZone(activeShift, currentAttendance, user?.branch),
+    [activeShift, currentAttendance, user?.branch]
+  );
+
+  const [branchNow, setBranchNow] = useState<Date>(() => new Date());
+  const branchNowParts = useMemo(
+    () => getLocalPartsInZone(branchNow, activeBranchTz),
+    [branchNow, activeBranchTz]
+  );
+  const todayStr = branchNowParts.date;
+  const nowMinutes = branchNowParts.minutesSinceMidnight;
+
+  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const prevTodayRef = useRef<string>(todayStr);
+  useEffect(() => {
+    if (prevTodayRef.current !== todayStr) {
+      if (selectedDate === prevTodayRef.current) {
+        setSelectedDate(todayStr);
+      }
+      prevTodayRef.current = todayStr;
+    }
+  }, [todayStr, selectedDate]);
+
+  const showBranchTimeNote = useMemo(
+    () => isDeviceTimeZoneDifferent(activeBranchTz),
+    [activeBranchTz]
+  );
+  const branchCurrentTimeStr = useMemo(
+    () => formatTimeInZone(branchNow, activeBranchTz),
+    [branchNow, activeBranchTz]
+  );
   const [isClockedIn, setIsClockedIn] = useState<boolean>(false);
   const [isAttendancePending, setIsAttendancePending] = useState<boolean>(false);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
@@ -146,15 +187,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const hasNotifiedBreakExceededRef = useRef<boolean>(false);
   const scheduledBreakNotifRef = useRef<{ id: string; fireAtMs: number } | null>(null);
 
-  const [nowMinutes, setNowMinutes] = useState<number>(() => {
-    const d = new Date();
-    return d.getHours() * 60 + d.getMinutes();
-  });
-
   useEffect(() => {
     const id = setInterval(() => {
-      const d = new Date();
-      setNowMinutes(d.getHours() * 60 + d.getMinutes());
+      setBranchNow(new Date());
     }, 15000);
     return () => clearInterval(id);
   }, []);
@@ -198,21 +233,11 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     const startMinutes = Number.isNaN(sh) || Number.isNaN(sm) ? 0 : sh * 60 + sm;
     const endMinutes = eh * 60 + em;
     const isOvernight = endMinutes < startMinutes;
-    const scheduledEndFromStartDay = isOvernight ? 1440 + endMinutes : endMinutes;
-    const overtimeExtensionMinutes = activeShift.overtime_enabled
-      ? Math.max(0, activeShift.overtime_limit_hours || 0) * 60
-      : 0;
-    const effectiveEndMinutes = (scheduledEndFromStartDay + overtimeExtensionMinutes) % 1440;
-    const effectiveIsOvernight =
-      scheduledEndFromStartDay + overtimeExtensionMinutes >= 1440
-        ? effectiveEndMinutes < startMinutes
-        : isOvernight;
+    const pastShiftEnd = isOvernight
+      ? nowMinutes >= endMinutes && nowMinutes < startMinutes
+      : nowMinutes >= endMinutes;
 
-    const pastEffectiveEnd = effectiveIsOvernight
-      ? nowMinutes >= effectiveEndMinutes && nowMinutes < startMinutes
-      : nowMinutes >= effectiveEndMinutes;
-
-    if (pastEffectiveEnd && lastAutoRefreshMinuteRef.current !== nowMinutes) {
+    if (pastShiftEnd && lastAutoRefreshMinuteRef.current !== nowMinutes) {
       lastAutoRefreshMinuteRef.current = nowMinutes;
       loadShiftData();
     }
@@ -226,9 +251,8 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     return () => clearInterval(id);
   }, [isClockedIn]);
 
-  // Scrollable date strip centered near today
+  // Scrollable date strip centered near branch today (plain-date arithmetic)
   const dateStrip = useMemo(() => {
-    const base = new Date();
     const items: Array<{
       iso: string;
       dayNum: string;
@@ -236,13 +260,12 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       isToday: boolean;
     }> = [];
     for (let offset = DATE_STRIP_START_OFFSET; offset <= DATE_STRIP_END_OFFSET; offset += 1) {
-      const d = new Date(base);
-      d.setDate(base.getDate() + offset);
-      const iso = toIsoDate(d);
+      const iso = addDaysPlain(todayStr, offset);
+      const parsed = parsePlainDate(iso);
       items.push({
         iso,
-        dayNum: String(d.getDate()).padStart(2, '0'),
-        weekday: d.toLocaleDateString(undefined, { weekday: 'short' }),
+        dayNum: String(parsed?.day ?? 1).padStart(2, '0'),
+        weekday: formatPlainDate(iso, { weekday: 'short' }),
         isToday: iso === todayStr,
       });
     }
@@ -352,8 +375,8 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
       if (!activeAtt || (activeAtt.status !== 'checked_in' && activeAtt.status !== 'in_progress')) {
         const todayHistory = history.filter((rec) => {
-          const raw = rec.check_in_at || rec.device_time || rec.created_at || rec.date;
-          return raw ? String(raw).slice(0, 10) === todayStr : false;
+          const recDate = getRecordBranchDate(rec, userRef.current?.branch);
+          return recDate === todayStr;
         });
         const historyDailyBreak = (() => {
           let maxDaily: number | null = null;
@@ -430,24 +453,31 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
       const pickBestTodayRotaItem = (items: RotaItem[]): RotaItem | undefined => {
         const now = new Date();
-        const todayDow = now.getDay();
-        const curMin = now.getHours() * 60 + now.getMinutes();
+
+        const getItemBranchNow = (r: RotaItem) => {
+          const itemTz = resolveBranchTimeZone(r, r.shift, userRef.current?.branch);
+          return getLocalPartsInZone(now, itemTz);
+        };
 
         const matching = items.filter((r) => {
+          const parts = getItemBranchNow(r);
+          const itemToday = parts.date;
+          const itemDow = parts.weekday;
           const start = String(r.start_date || '').slice(0, 10);
           const end = r.end_date ? String(r.end_date).slice(0, 10) : null;
-          const isExcluded = Boolean(r.excluded_dates?.includes(todayStr));
+          const isExcluded = Boolean(r.excluded_dates?.includes(itemToday));
           const dowMatches =
             !r.days_of_week ||
             !Array.isArray(r.days_of_week) ||
             r.days_of_week.length === 0 ||
-            r.days_of_week.includes(todayDow);
-          return start <= todayStr && (!end || end >= todayStr) && !isExcluded && dowMatches;
+            r.days_of_week.includes(itemDow);
+          return start <= itemToday && (!end || end >= itemToday) && !isExcluded && dowMatches;
         });
 
         if (matching.length <= 1) return matching[0];
 
         const activeNow = matching.find((r) => {
+          const curMin = getItemBranchNow(r).minutesSinceMidnight;
           const [sh, sm] = (r.shift?.start_time || '00:00').split(':').map(Number);
           const [eh, em] = (r.shift?.end_time || '23:59').split(':').map(Number);
           const sMin = sh * 60 + sm;
@@ -461,6 +491,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
         const upcoming = [...matching]
           .map((r) => {
+            const curMin = getItemBranchNow(r).minutesSinceMidnight;
             const [sh, sm] = (r.shift?.start_time || '00:00').split(':').map(Number);
             return { r, diff: sh * 60 + sm - curMin };
           })
@@ -494,21 +525,27 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       if (cachedRota && cachedRota.length > 0) {
         setRotaList(cachedRota);
         const now = new Date();
-        const todayDow = now.getDay();
-        const curMin = now.getHours() * 60 + now.getMinutes();
+        const getItemBranchNow = (r: RotaItem) => {
+          const itemTz = resolveBranchTimeZone(r, r.shift, userRef.current?.branch);
+          return getLocalPartsInZone(now, itemTz);
+        };
         const matchingCached = cachedRota.filter((r) => {
+          const parts = getItemBranchNow(r);
+          const itemToday = parts.date;
+          const itemDow = parts.weekday;
           const start = String(r.start_date || '').slice(0, 10);
           const end = r.end_date ? String(r.end_date).slice(0, 10) : null;
-          const isExcluded = Boolean(r.excluded_dates?.includes(todayStr));
+          const isExcluded = Boolean(r.excluded_dates?.includes(itemToday));
           const dowMatches =
             !r.days_of_week ||
             !Array.isArray(r.days_of_week) ||
             r.days_of_week.length === 0 ||
-            r.days_of_week.includes(todayDow);
-          return start <= todayStr && (!end || end >= todayStr) && !isExcluded && dowMatches;
+            r.days_of_week.includes(itemDow);
+          return start <= itemToday && (!end || end >= itemToday) && !isExcluded && dowMatches;
         });
         const todayItem =
           matchingCached.find((r) => {
+            const curMin = getItemBranchNow(r).minutesSinceMidnight;
             const [sh, sm] = (r.shift?.start_time || '00:00').split(':').map(Number);
             const [eh, em] = (r.shift?.end_time || '23:59').split(':').map(Number);
             const sMin = sh * 60 + sm;
@@ -959,7 +996,6 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         device_time: loc.device_time,
         method: 'gps',
         request_id: requestId,
-        tz_offset_minutes: -new Date().getTimezoneOffset(),
       });
 
       const activeBreakElapsed =
@@ -1085,7 +1121,6 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       request_id: requestId,
       check_in_photo_url: options?.checkInPhotoUrl ?? null,
       liveness_verified: options?.livenessVerified ?? false,
-      tz_offset_minutes: -new Date().getTimezoneOffset(),
     });
 
     const recordData: any =
@@ -1276,11 +1311,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
               await authStorage.setDutyStartTime(parsed > nowEpoch ? nowEpoch : parsed);
             }
 
+            const activeTz = resolveBranchTimeZone(active, activeShiftRef.current, userRef.current?.branch);
             const timeStr = active.check_in_at
-              ? new Date(active.check_in_at).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
+              ? formatTimeInZone(active.check_in_at, activeTz)
               : 'earlier';
             AppAlert.alert(
               'Already Checked In',
@@ -1333,15 +1366,18 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     currentAttendance?.check_in_time ||
     currentAttendance?.check_in_at;
 
-  // Compute attendance metrics for selected date & current month
+  // Compute attendance metrics for selected date & current month (in branch timezone)
   const selectedDayRecords = useMemo(() => {
     return attendanceHistory.filter((rec) => {
-      const raw = rec.check_in_at || rec.device_time || rec.created_at || rec.date;
-      return raw ? String(raw).slice(0, 10) === selectedDate : false;
+      return getRecordBranchDate(rec, user?.branch) === selectedDate;
     });
-  }, [attendanceHistory, selectedDate]);
+  }, [attendanceHistory, selectedDate, user?.branch]);
 
   const selectedDayAttendance = selectedDayRecords[0];
+  const selectedDayTz = useMemo(
+    () => resolveBranchTimeZone(selectedDayAttendance, activeShift, user?.branch),
+    [selectedDayAttendance, activeShift, user?.branch]
+  );
 
   const selectedDayTotalBreakSeconds = useMemo(() => {
     if (selectedDayRecords.length === 0) return null;
@@ -1364,8 +1400,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     const days = new Set<string>();
     for (const rec of attendanceHistory) {
       if (rec.status === 'absent') continue;
-      const raw = rec.check_in_at || rec.device_time || rec.created_at || rec.date;
-      const dayKey = raw ? String(raw).slice(0, 10) : '';
+      const dayKey = getRecordBranchDate(rec, user?.branch) || '';
       if (dayKey.startsWith(monthPrefix)) {
         days.add(dayKey);
       }
@@ -1374,14 +1409,14 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       days.add(todayStr);
     }
     return days.size;
-  }, [attendanceHistory, monthPrefix, isClockedIn, todayStr]);
+  }, [attendanceHistory, monthPrefix, isClockedIn, todayStr, user?.branch]);
 
   const isViewingToday = selectedDate === todayStr;
 
   const checkInDisplay = isViewingToday && isClockedIn
-    ? formatTime12(checkInTimestamp)
+    ? formatBranchTime(checkInTimestamp, activeBranchTz)
     : selectedDayAttendance?.check_in_at
-      ? formatTime12(selectedDayAttendance.check_in_at)
+      ? formatBranchTime(selectedDayAttendance.check_in_at, selectedDayTz)
       : '--:--';
 
   const checkInSub = isViewingToday && isClockedIn
@@ -1393,13 +1428,13 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         ? 'Late Arrival'
         : 'On Time'
       : activeShift
-        ? `Starts ${activeShift.start_time}`
+        ? `Starts ${formatWallClockWithZone(activeShift.start_time, activeBranchTz, selectedDate)}`
         : 'Not Checked In';
 
   const checkOutDisplay = isViewingToday && isClockedIn
     ? formatTimer(elapsedSeconds)
     : selectedDayAttendance?.check_out_at
-      ? formatTime12(selectedDayAttendance.check_out_at)
+      ? formatBranchTime(selectedDayAttendance.check_out_at, selectedDayTz)
       : '--:--';
 
   const checkOutSub = isViewingToday && isClockedIn
@@ -1409,7 +1444,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     : selectedDayAttendance?.check_out_at
       ? 'Go Home'
       : activeShift
-        ? `Ends ${activeShift.end_time}`
+        ? `Ends ${formatWallClockWithZone(activeShift.end_time, activeBranchTz, selectedDate)}`
         : 'Awaiting Shift';
 
   const totalBreakSeconds = isClockedIn
@@ -1576,8 +1611,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
   const selectedDateLabel = useMemo(() => {
     if (isViewingToday) return 'Today Attendance Log';
-    const parsed = new Date(`${selectedDate}T12:00:00`);
-    return parsed.toLocaleDateString(undefined, {
+    return formatPlainDate(selectedDate, {
       weekday: 'short',
       month: 'short',
       day: 'numeric',
@@ -1600,7 +1634,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     if (isClockedIn && (isOnBreak || totalBreakSeconds > 0)) {
       const breakStartLabel =
         isOnBreak && breakStartMs !== null
-          ? `Started ${formatTime12(new Date(breakStartMs).toISOString())}`
+          ? `Started ${formatBranchTime(new Date(breakStartMs).toISOString(), activeBranchTz)}`
           : activeShift?.name || branch?.name || 'Active Duty';
       items.push({
         id: 'live-break',
@@ -1618,7 +1652,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         id: 'live-checkin',
         title: 'Check In',
         subtitle: activeShift?.name || branch?.name || 'Active Duty',
-        time: formatTime12(checkInTimestamp),
+        time: formatBranchTime(checkInTimestamp, activeBranchTz),
         status: isAttendancePending ? 'Pending' : 'On Duty',
         isRed: true,
         icon: 'login',
@@ -1627,6 +1661,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 
     for (const rec of attendanceHistory.slice(0, activityLimit + 1)) {
       if (isClockedIn && rec.id === currentAttendance?.id) continue;
+      const recTz = resolveBranchTimeZone(rec, activeShift, user?.branch);
       const recBreakSeconds =
         typeof rec.break_seconds === 'number'
           ? rec.break_seconds
@@ -1635,7 +1670,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         id: rec.id,
         title: rec.check_out_at ? 'Shift Completed' : 'Check In',
         subtitle: rec.shift?.name || branch?.name || 'Guard Shift',
-        time: formatTime12(rec.check_out_at || rec.check_in_at || rec.device_time),
+        time: formatBranchTime(rec.check_out_at || rec.check_in_at || rec.device_time, recTz),
         status: rec.status.replace('_', ' '),
         isRed: rec.status === 'late' || rec.status === 'absent',
         icon: rec.check_out_at ? 'check-circle-outline' : 'login',
@@ -1651,8 +1686,10 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     totalBreakSeconds,
     breakStartMs,
     checkInTimestamp,
-    activeShift?.name,
+    activeShift,
+    activeBranchTz,
     branch?.name,
+    user?.branch,
     isAttendancePending,
     attendanceHistory,
     currentAttendance?.id,
@@ -1921,6 +1958,18 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                   </View>
                 )}
               </View>
+              {showBranchTimeNote && (
+                <View style={styles.branchTimeNoteRow}>
+                  <MaterialCommunityIcons
+                    name="clock-outline"
+                    size={13}
+                    color={theme.colors.textMuted}
+                  />
+                  <Text style={styles.branchTimeNoteText}>
+                    Branch time: {branchCurrentTimeStr}
+                  </Text>
+                </View>
+              )}
 
               {/* 2x2 Attendance Metric Grid (matches uploaded UI kit) */}
               <View style={styles.metricsGrid}>
@@ -2101,7 +2150,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                         : !activeShift
                           ? 'No Shift Assigned'
                           : isBeforeShiftStart
-                            ? `Enable at ${activeShift.start_time}`
+                            ? `Enable at ${formatWallClockWithZone(activeShift.start_time, activeBranchTz, todayStr)}`
                             : isAfterShiftEnd
                               ? 'Shift Ended'
                               : 'Swipe to Check In'
@@ -2126,9 +2175,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                       : !activeShift
                         ? 'No shift on your rota today'
                         : isBeforeShiftStart
-                          ? `Early check-in is restricted. Check-in opens at ${activeShift.start_time}`
+                          ? `Early check-in is restricted. Check-in opens at ${formatWallClockWithZone(activeShift.start_time, activeBranchTz, todayStr)}`
                           : isAfterShiftEnd
-                            ? `Shift ended at ${activeShift.end_time}. Check-in is closed.`
+                            ? `Shift ended at ${formatWallClockWithZone(activeShift.end_time, activeBranchTz, todayStr)}. Check-in is closed.`
                             : 'Swipe right to check in'}
                 </Text>
               </View>
@@ -2212,7 +2261,9 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                       </Text>
                     </View>
                     <Text style={styles.activityTime}>
-                      {activeShift ? activeShift.start_time : '--:--'}
+                      {activeShift
+                        ? formatWallClockWithZone(activeShift.start_time, activeBranchTz, todayStr)
+                        : '--:--'}
                     </Text>
                   </View>
                 </Card>
@@ -2736,6 +2787,18 @@ const styles = StyleSheet.create({
   },
   welfareBadgeSlot: {
     flexShrink: 0,
+  },
+  branchTimeNoteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: -theme.spacing.xs,
+    marginBottom: theme.spacing.sm,
+  },
+  branchTimeNoteText: {
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: '600',
+    color: theme.colors.textMuted,
   },
   metricsGrid: {
     flexDirection: 'row',

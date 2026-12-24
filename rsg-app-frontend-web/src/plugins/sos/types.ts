@@ -45,6 +45,8 @@ export interface SosAlert {
   user_photo_url?: string;
   shift_name?: string;
   branch_name?: string;
+  branch_timezone?: string | null;
+  branchTimeZone?: string | null;
   branch_address?: string;
   branch_lat?: number;
   branch_lng?: number;

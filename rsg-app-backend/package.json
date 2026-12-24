@@ -16,6 +16,7 @@
     "docs:openapi": "tsx src/scripts/export-swagger.ts",
     "reset:test-data": "tsx src/scripts/reset-test-data.ts",
     "import:old-pay-rates": "tsx src/scripts/import-old-pay-rates.ts",
+    "migrate:branch-timezones": "tsx src/scripts/migrate-branch-timezones.ts",
     "test": "jest --runInBand"
   },
   "prisma": {
@@ -37,6 +38,7 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
+    "geo-tz": "^8.1.11",
     "helmet": "^8.0.0",
     "jpeg-js": "^0.4.4",
     "jsonwebtoken": "^9.0.3",

@@ -8,13 +8,19 @@ import {
   UserX,
 } from 'lucide-react';
 import type { ClientOpenExceptionItem } from '../../types';
-import { formatTimeAgo } from './dashboardTypes';
+import {
+  formatCompactBranchTime,
+  formatViewerLocalTooltip,
+  resolveRecordTimeZone,
+  type BranchTimeZoneMap,
+} from '../../utils/timezone';
 
 interface OpenExceptionsCardProps {
   isLoading: boolean;
   error?: string | null;
   onRetry: () => void;
   exceptions: ClientOpenExceptionItem[];
+  branchTzMap?: BranchTimeZoneMap;
   onViewAll: () => void;
   onNavigate: (path: string) => void;
 }
@@ -45,7 +51,7 @@ function getSeverityStyle(severity?: string): { isSerious: boolean; edgeColor: s
 }
 
 export const OpenExceptionsCard: React.FC<OpenExceptionsCardProps> = React.memo(
-  ({ isLoading, error, onRetry, exceptions, onViewAll, onNavigate }) => {
+  ({ isLoading, error, onRetry, exceptions, branchTzMap, onViewAll, onNavigate }) => {
     const visible = exceptions.slice(0, 3);
 
     return (
@@ -126,7 +132,10 @@ export const OpenExceptionsCard: React.FC<OpenExceptionsCardProps> = React.memo(
                 const label = getExceptionLabel(ex.type);
                 const titleText = ex.message?.trim() ? `${label}: ${ex.message.trim()}` : label;
                 const branchLabel = ex.branch_name || 'Assigned Site';
-                const subText = `${branchLabel} • ${formatTimeAgo(ex.created_at)}`;
+                const exTz = resolveRecordTimeZone(ex, branchTzMap);
+                const formattedTime = formatCompactBranchTime(ex.created_at, exTz);
+                const subText = `${branchLabel} • ${formattedTime}`;
+                const viewerTooltip = formatViewerLocalTooltip(ex.created_at);
 
                 return (
                   <article
@@ -157,7 +166,7 @@ export const OpenExceptionsCard: React.FC<OpenExceptionsCardProps> = React.memo(
                       >
                         {titleText}
                       </div>
-                      <div className="cp-exception-sub cp-num" title={subText}>
+                      <div className="cp-exception-sub cp-num" title={viewerTooltip || subText}>
                         {subText}
                       </div>
                     </div>

@@ -37,26 +37,35 @@ import {
   formatHoursFromMinutes,
   formatMoneyPence,
   formatShortDayDate,
+  formatTimeOnly,
   formatWeekRange,
   getDayChipMeta,
   getDayRowTitle,
   getMondayOfWeekYmd,
   getTodayYmd,
 } from './utils';
+import { resolveBranchTimeZone } from '../../utils/timezone';
 
 export const MyPayScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { user } = useAuth();
   const userId = user?.id || '';
   const insets = useSafeAreaInsets();
 
-  const currentMondayYmd = useMemo(() => getMondayOfWeekYmd(getTodayYmd()), []);
+  const [liveData, setLiveData] = useState<GuardLivePayrollResponse | null>(null);
+  const branchTz = useMemo(
+    () => resolveBranchTimeZone(liveData?.active_shift, liveData?.timezone, user?.branch),
+    [liveData?.active_shift, liveData?.timezone, user?.branch]
+  );
+  const currentMondayYmd = useMemo(
+    () => getMondayOfWeekYmd(liveData?.today || getTodayYmd(branchTz)),
+    [liveData?.today, branchTz]
+  );
   const [selectedMonday, setSelectedMonday] = useState(currentMondayYmd);
   const selectedSunday = useMemo(() => addDaysYmd(selectedMonday, 6), [selectedMonday]);
 
   const [hideAmounts, setHideAmounts] = useState(false);
   const [currency, setCurrency] = useState('GBP');
   const [detail, setDetail] = useState<GuardPeriodDetailResponse | null>(null);
-  const [liveData, setLiveData] = useState<GuardLivePayrollResponse | null>(null);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
@@ -368,7 +377,7 @@ export const MyPayScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
               color={theme.colors.warning}
             />
             <Text style={styles.offlineBannerText}>
-              Offline view · Last updated {formatDateTimeCompact(lastUpdated)}
+              Offline view · Last updated {formatDateTimeCompact(lastUpdated, branchTz)}
             </Text>
           </View>
         )}
@@ -440,6 +449,12 @@ export const MyPayScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                         {liveData.active_shift.shift_name || 'Active shift'}
                         {liveData.active_shift.branch_name
                           ? ` · ${liveData.active_shift.branch_name}`
+                          : ''}
+                        {liveData.active_shift.check_in_at
+                          ? ` · In ${formatTimeOnly(
+                              liveData.active_shift.check_in_at,
+                              resolveBranchTimeZone(liveData.active_shift, branchTz)
+                            )}`
                           : ''}
                       </Text>
                       <Text style={styles.liveShiftAmount}>
@@ -595,6 +610,7 @@ export const MyPayScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
                         navigation.navigate('PayDayDetail', {
                           day,
                           currency,
+                          branchTimeZone: resolveBranchTimeZone(day, day.attendance, branchTz),
                           weekRange: formatWeekRange(
                             detail.period.start_date,
                             detail.period.end_date

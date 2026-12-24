@@ -17,6 +17,12 @@ import { CreateHandoverModal } from '../components/CreateHandoverModal';
 import { HandoverDetailModal } from '../components/HandoverDetailModal';
 import { SettingsTab } from '../components/SettingsTab';
 import {
+  extractBranchTimeZone,
+  formatDateTimeInZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+} from '../../../utils/timezone';
+import {
   BookOpen,
   Calendar,
   Building2,
@@ -42,7 +48,7 @@ export const OccurrenceBookPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'entries' | 'handovers' | 'settings'>('entries');
 
   // Branch & Date selection (empty = All Branches / All Dates)
-  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  const [branches, setBranches] = useState<{ id: string; name: string; timeZone?: string | null; timezone?: string | null }[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
   const [selectedDate, setSelectedDate] = useState<string>('');
 
@@ -580,7 +586,7 @@ export const OccurrenceBookPage: React.FC = () => {
                 <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
                   <thead>
                     <tr style={{ borderBottom: '1px solid var(--color-border)', color: 'var(--color-text-muted)' }}>
-                      <th style={{ padding: '12px 16px' }}>Time (UTC)</th>
+                      <th style={{ padding: '12px 16px' }}>Time (Branch Time)</th>
                       <th style={{ padding: '12px 16px' }}>Branch</th>
                       <th style={{ padding: '12px 16px' }}>Ref #</th>
                       <th style={{ padding: '12px 16px' }}>Type</th>
@@ -593,12 +599,9 @@ export const OccurrenceBookPage: React.FC = () => {
                   </thead>
                   <tbody>
                     {entries.map((entry) => {
-                      const timeStr = new Date(entry.time_of_event).toLocaleString('en-GB', {
-                        timeZone: 'UTC',
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
+                      const entryTz = extractBranchTimeZone(entry);
+                      const timeStr = formatDateTimeInZone(entry.time_of_event, entryTz, {
+                        includeYear: false,
                       });
                       return (
                         <tr
@@ -610,7 +613,10 @@ export const OccurrenceBookPage: React.FC = () => {
                           }}
                           onClick={() => setDetailEntry(entry)}
                         >
-                          <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--color-primary)', whiteSpace: 'nowrap' }}>
+                          <td
+                            style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--color-primary)', whiteSpace: 'nowrap' }}
+                            title={formatUtcTooltip(entry.time_of_event)}
+                          >
                             {timeStr}
                           </td>
                           <td style={{ padding: '14px 16px', color: 'var(--color-text-muted)' }}>
@@ -873,13 +879,11 @@ export const OccurrenceBookPage: React.FC = () => {
                               <span style={{ color: 'var(--color-text-dim)', fontSize: '12px' }}>0 open</span>
                             )}
                           </td>
-                          <td style={{ padding: '14px 16px', color: 'var(--color-text-dim)' }}>
-                            {new Date(ho.ack_deadline_at).toLocaleTimeString('en-GB', {
-                              timeZone: 'UTC',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}{' '}
-                            UTC
+                          <td
+                            style={{ padding: '14px 16px', color: 'var(--color-text-dim)', whiteSpace: 'nowrap' }}
+                            title={formatUtcTooltip(ho.ack_deadline_at)}
+                          >
+                            {formatTimeInZone(ho.ack_deadline_at, extractBranchTimeZone(ho))}
                           </td>
                           <td style={{ padding: '14px 16px' }}>
                             <span

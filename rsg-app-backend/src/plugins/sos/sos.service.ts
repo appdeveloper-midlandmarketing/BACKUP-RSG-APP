@@ -4,6 +4,7 @@ import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
 import { initSosDb } from './sos.db';
+import { resolveTimeZone } from '../../utils/timezone';
 import {
   TriggerSosInput,
   AcknowledgeSosInput,
@@ -556,6 +557,7 @@ export class SosService {
          sh.name as shift_name,
          b.name as branch_name,
          b.address as branch_address,
+         b.timezone as branch_timezone,
          b.lat as branch_lat,
          b.lng as branch_lng
        FROM sos_alerts s
@@ -628,6 +630,7 @@ export class SosService {
       shift_name: row.shift_name,
       branch_name: row.branch_name,
       branch_address: row.branch_address,
+      branchTimeZone: row.branch_timezone ? resolveTimeZone(row.branch_timezone, 'Europe/London') : null,
       branch_lat: row.branch_lat ? Number(row.branch_lat) : undefined,
       branch_lng: row.branch_lng ? Number(row.branch_lng) : undefined,
       history,
@@ -691,7 +694,8 @@ export class SosService {
          u.photo_url as user_photo_url,
          sh.name as shift_name,
          b.name as branch_name,
-         b.address as branch_address
+         b.address as branch_address,
+         b.timezone as branch_timezone
        FROM sos_alerts s
        JOIN users u ON s.user_id = u.id
        JOIN branches b ON s.branch_id = b.id
@@ -734,6 +738,7 @@ export class SosService {
       shift_name: r.shift_name,
       branch_name: r.branch_name,
       branch_address: r.branch_address,
+      branchTimeZone: r.branch_timezone ? resolveTimeZone(r.branch_timezone, 'Europe/London') : null,
     }));
 
     return {
@@ -770,7 +775,8 @@ export class SosService {
          u.email as user_email,
          u.phone as user_phone,
          sh.name as shift_name,
-         b.name as branch_name
+         b.name as branch_name,
+         b.timezone as branch_timezone
        FROM sos_alerts s
        JOIN users u ON s.user_id = u.id
        JOIN branches b ON s.branch_id = b.id
@@ -802,6 +808,7 @@ export class SosService {
       user_phone: r.user_phone,
       shift_name: r.shift_name,
       branch_name: r.branch_name,
+      branchTimeZone: r.branch_timezone ? resolveTimeZone(r.branch_timezone, 'Europe/London') : null,
     }));
 
     const unacknowledgedCount = activeAlerts.filter((a) => a.status === 'active').length;

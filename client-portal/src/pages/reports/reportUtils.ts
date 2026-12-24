@@ -19,6 +19,12 @@ import type {
   WorkingTimeRow,
   WorkingTimeStatus,
 } from '../../types';
+import {
+  FALLBACK_BRANCH_TIMEZONE,
+  formatTimeInZone,
+  getTodayInZone,
+  getViewerTimeZone,
+} from '../../utils/timezone';
 
 const VIEW_STORAGE_KEY = 'rsg_client_reports_last_view';
 const BRANCH_STORAGE_KEY = 'rsg_client_reports_last_branch';
@@ -57,18 +63,8 @@ export function saveStoredReportPrefs(view: ReportPeriodType, branchId: string):
   }
 }
 
-export function getTodayInTimezone(timeZone = 'Europe/London'): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: timeZone || 'Europe/London',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-  } catch {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  }
+export function getTodayInTimezone(timeZone = FALLBACK_BRANCH_TIMEZONE): string {
+  return getTodayInZone(timeZone || FALLBACK_BRANCH_TIMEZONE);
 }
 
 export function isValidPlainDate(dateStr: string): boolean {
@@ -300,15 +296,12 @@ export function formatLongMonthLabel(monthStr: string): string {
   return `${LONG_MONTHS[m - 1]} ${y}`;
 }
 
-export function formatHhmm(isoStr: string | null | undefined): string {
+export function formatHhmm(
+  isoStr: string | null | undefined,
+  timeZone?: string | null
+): string {
   if (!isoStr) return '--:--';
-  const dt = new Date(isoStr);
-  if (Number.isNaN(dt.getTime())) return '--:--';
-  return dt.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  return formatTimeInZone(isoStr, timeZone || getViewerTimeZone());
 }
 
 export function parseReportsHash(hash: string): {
@@ -460,6 +453,7 @@ function safeWorkingTimeRows(raw: unknown): WorkingTimeRow[] {
     date: safeStr(r.date),
     branch_id: safeStr(r.branch_id),
     branch_name: safeStr(r.branch_name, 'Site'),
+    branchTimeZone: safeStrOrNull(r.branchTimeZone ?? r.branch_timezone),
     guard_name: safeStr(r.guard_name, 'Guard'),
     shift_name: safeStr(r.shift_name, 'Shift'),
     scheduled_start: safeStrOrNull(r.scheduled_start),
@@ -504,6 +498,7 @@ function safeSecurityLog(raw: unknown): SecurityLogSection {
         entry_number: safeStr(e.entry_number),
         branch_id: safeStr(e.branch_id),
         branch_name: safeStr(e.branch_name, 'Site'),
+        branchTimeZone: safeStrOrNull(e.branchTimeZone ?? e.branch_timezone),
         time: safeStr(e.time || e.occurred_at),
         local_time: safeStr(e.local_time, '--:--'),
         type: safeStr(e.type, 'other'),
@@ -536,6 +531,7 @@ function safeIncidents(raw: unknown): ReportIncidentItem[] {
     incident_number: safeStr(inc.incident_number, 'INC'),
     branch_id: safeStr(inc.branch_id),
     branch_name: safeStr(inc.branch_name, 'Site'),
+    branchTimeZone: safeStrOrNull(inc.branchTimeZone ?? inc.branch_timezone),
     category: safeStr(inc.category, 'Incident'),
     severity: safeStr(inc.severity, 'medium'),
     status: inc.status === 'closed' ? 'closed' : 'approved',
@@ -563,6 +559,7 @@ function safeExceptions(raw: unknown): ReportExceptionItem[] {
     date: safeStr(ex.date),
     branch_id: safeStr(ex.branch_id),
     branch_name: safeStr(ex.branch_name, 'Site'),
+    branchTimeZone: safeStrOrNull(ex.branchTimeZone ?? ex.branch_timezone),
     guard_name: safeStr(ex.guard_name, 'Guard'),
     shift_name: safeStr(ex.shift_name, 'Shift'),
     scheduled_start: safeStrOrNull(ex.scheduled_start),
@@ -624,7 +621,9 @@ export function normalizeDailyReport(raw: unknown): DailyReportResponse | null {
     ? raw.branches.filter(isRecord).map((b) => ({
         branch_id: safeStr(b.branch_id),
         branch_name: safeStr(b.branch_name, 'Site'),
-        timezone: safeStr(b.timezone, 'Europe/London'),
+        timezone: safeStr(b.timeZone ?? b.timezone, FALLBACK_BRANCH_TIMEZONE),
+        timeZone: safeStrOrNull(b.timeZone) ?? undefined,
+        timeZoneLabel: safeStrOrNull(b.timeZoneLabel) ?? undefined,
         is_partial: Boolean(b.is_partial ?? b.isPartial),
         summary: safeSummary(b.summary),
         working_time: safeWorkingTimeRows(b.working_time),

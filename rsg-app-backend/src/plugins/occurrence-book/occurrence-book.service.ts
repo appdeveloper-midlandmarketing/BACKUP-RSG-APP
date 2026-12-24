@@ -24,6 +24,12 @@ import {
   UpdateHandoverTemplateInput,
 } from './occurrence-book.validation';
 import { generateDailyOccurrenceReportPdf } from './occurrence-book.pdf';
+import {
+  addDaysPlainDate,
+  getDayBoundsUtc,
+  getTodayInTimeZone,
+  resolveTimeZone,
+} from '../../utils/timezone';
 
 export class OccurrenceBookService {
   /**
@@ -265,7 +271,7 @@ export class OccurrenceBookService {
     entryId: string
   ): Promise<OccurrenceEntry> {
     const rows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT e.*, b.name AS branch_name, u.name AS author_name, s.name AS shift_name
+      `SELECT e.*, b.name AS branch_name, b.timezone AS branch_timezone, u.name AS author_name, s.name AS shift_name
        FROM occurrence_entries e
        JOIN branches b ON b.id = e.branch_id
        JOIN users u ON u.id = e.author_id
@@ -297,6 +303,7 @@ export class OccurrenceBookService {
       entry_number: row.entry_number,
       branch_id: row.branch_id,
       branch_name: row.branch_name,
+      branchTimeZone: row.branch_timezone ? resolveTimeZone(row.branch_timezone, 'Europe/London') : null,
       shift_id: row.shift_id,
       shift_name: row.shift_name,
       author_id: row.author_id,
@@ -325,26 +332,50 @@ export class OccurrenceBookService {
     let whereClause = 'WHERE 1=1';
 
     // Role check / Branch constraint
-    if (user.role === 'employee' && user.branch_id) {
+    const effectiveBranchId =
+      user.role === 'employee' && user.branch_id ? user.branch_id : query.branch_id;
+    if (effectiveBranchId) {
       whereClause += ' AND e.branch_id = ?';
-      params.push(user.branch_id);
-    } else if (query.branch_id) {
-      whereClause += ' AND e.branch_id = ?';
-      params.push(query.branch_id);
+      params.push(effectiveBranchId);
     }
 
-    // Date filter
+    let filterBranchTz: string | null = null;
+    if (effectiveBranchId && (query.date || query.start_date || query.end_date)) {
+      const br = await prisma.branch.findUnique({
+        where: { id: effectiveBranchId },
+        select: { timezone: true },
+      });
+      if (br?.timezone) {
+        filterBranchTz = resolveTimeZone(br.timezone, 'Europe/London');
+      }
+    }
+
+    // Date filter (branch-timezone aware when branch is known)
     if (query.date) {
-      whereClause += ' AND DATE(e.time_of_event) = ?';
-      params.push(query.date);
+      if (filterBranchTz) {
+        const { startUtc, endUtc } = getDayBoundsUtc(query.date, filterBranchTz);
+        whereClause += ' AND e.time_of_event >= ? AND e.time_of_event <= ?';
+        params.push(startUtc, endUtc);
+      } else {
+        whereClause += ' AND DATE(e.time_of_event) = ?';
+        params.push(query.date);
+      }
     } else {
       if (query.start_date) {
+        const start =
+          /^\d{4}-\d{2}-\d{2}$/.test(query.start_date) && filterBranchTz
+            ? getDayBoundsUtc(query.start_date, filterBranchTz).startUtc
+            : new Date(query.start_date);
         whereClause += ' AND e.time_of_event >= ?';
-        params.push(new Date(query.start_date));
+        params.push(start);
       }
       if (query.end_date) {
+        const end =
+          /^\d{4}-\d{2}-\d{2}$/.test(query.end_date) && filterBranchTz
+            ? getDayBoundsUtc(query.end_date, filterBranchTz).endUtc
+            : new Date(query.end_date);
         whereClause += ' AND e.time_of_event <= ?';
-        params.push(new Date(query.end_date));
+        params.push(end);
       }
     }
 
@@ -378,7 +409,7 @@ export class OccurrenceBookService {
     const offset = (page - 1) * limit;
 
     const dataRows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT e.*, b.name AS branch_name, u.name AS author_name, s.name AS shift_name
+      `SELECT e.*, b.name AS branch_name, b.timezone AS branch_timezone, u.name AS author_name, s.name AS shift_name
        FROM occurrence_entries e
        JOIN branches b ON b.id = e.branch_id
        JOIN users u ON u.id = e.author_id
@@ -411,6 +442,7 @@ export class OccurrenceBookService {
       entry_number: row.entry_number,
       branch_id: row.branch_id,
       branch_name: row.branch_name,
+      branchTimeZone: row.branch_timezone ? resolveTimeZone(row.branch_timezone, 'Europe/London') : null,
       shift_id: row.shift_id,
       shift_name: row.shift_name,
       author_id: row.author_id,
@@ -680,6 +712,7 @@ export class OccurrenceBookService {
     const rows: any[] = await prisma.$queryRawUnsafe(
       `SELECT ho.*,
               b.name AS branch_name,
+              b.timezone AS branch_timezone,
               u1.name AS offgoing_guard_name,
               u2.name AS incoming_guard_name,
               u3.name AS acknowledged_by_name,
@@ -755,8 +788,26 @@ export class OccurrenceBookService {
     }
 
     if (query.date) {
-      whereClause += ' AND DATE(ho.created_at) = ?';
-      params.push(query.date);
+      if (query.branch_id) {
+        const br = await prisma.branch.findUnique({
+          where: { id: query.branch_id },
+          select: { timezone: true },
+        });
+        if (br?.timezone) {
+          const { startUtc, endUtc } = getDayBoundsUtc(
+            query.date,
+            resolveTimeZone(br.timezone, 'Europe/London')
+          );
+          whereClause += ' AND ho.created_at >= ? AND ho.created_at <= ?';
+          params.push(startUtc, endUtc);
+        } else {
+          whereClause += ' AND DATE(ho.created_at) = ?';
+          params.push(query.date);
+        }
+      } else {
+        whereClause += ' AND DATE(ho.created_at) = ?';
+        params.push(query.date);
+      }
     }
 
     if (query.status && query.status !== 'all') {
@@ -777,6 +828,7 @@ export class OccurrenceBookService {
     const dataRows: any[] = await prisma.$queryRawUnsafe(
       `SELECT ho.*,
               b.name AS branch_name,
+              b.timezone AS branch_timezone,
               u1.name AS offgoing_guard_name,
               u2.name AS incoming_guard_name,
               u3.name AS acknowledged_by_name,
@@ -859,12 +911,15 @@ export class OccurrenceBookService {
     dateStr?: string
   ): Promise<{ pdfBuffer: Buffer; filename: string }> {
     const branch = await this.verifyBranchAccess(user, branchId);
-    const targetDate = dateStr || new Date().toISOString().substring(0, 10);
+    const branchTz = resolveTimeZone(branch.timezone, 'Europe/London');
+    const targetDate = dateStr || getTodayInTimeZone(branchTz);
+    const { startUtc: dayStartUtc, endUtc: dayEndUtc } = getDayBoundsUtc(targetDate, branchTz);
+    const { startUtc: prevDayStartUtc } = getDayBoundsUtc(addDaysPlainDate(targetDate, -1), branchTz);
 
-    // Retrieve non-hidden entries for this branch on targetDate (covering 00:00:00 to 23:59:59 UTC)
-    // plus any shift entries spanning overnight
+    // Retrieve non-hidden entries for this branch on targetDate in the branch's IANA time zone
+    // plus any overnight shift entries starting the previous local day
     const entriesData: any[] = await prisma.$queryRawUnsafe(
-      `SELECT e.*, b.name AS branch_name, u.name AS author_name, s.name AS shift_name
+      `SELECT e.*, b.name AS branch_name, b.timezone AS branch_timezone, u.name AS author_name, s.name AS shift_name
        FROM occurrence_entries e
        JOIN branches b ON b.id = e.branch_id
        JOIN users u ON u.id = e.author_id
@@ -872,17 +927,18 @@ export class OccurrenceBookService {
        WHERE e.branch_id = ?
          AND e.is_hidden_from_report = FALSE
          AND (
-           DATE(e.time_of_event) = ?
+           (e.time_of_event >= ? AND e.time_of_event <= ?)
            OR (
              s.start_time > s.end_time
-             AND (DATE(e.time_of_event) = DATE_SUB(?, INTERVAL 1 DAY) OR DATE(e.time_of_event) = ?)
+             AND e.time_of_event >= ? AND e.time_of_event <= ?
            )
          )
        ORDER BY e.time_of_event ASC`,
       branchId,
-      targetDate,
-      targetDate,
-      targetDate
+      dayStartUtc,
+      dayEndUtc,
+      prevDayStartUtc,
+      dayEndUtc
     );
 
     const entryIds = entriesData.map((r) => r.id);
@@ -904,6 +960,7 @@ export class OccurrenceBookService {
       entry_number: row.entry_number,
       branch_id: row.branch_id,
       branch_name: row.branch_name,
+      branchTimeZone: row.branch_timezone ? resolveTimeZone(row.branch_timezone, 'Europe/London') : null,
       shift_id: row.shift_id,
       shift_name: row.shift_name,
       author_id: row.author_id,
@@ -922,6 +979,7 @@ export class OccurrenceBookService {
     const handoverData: any[] = await prisma.$queryRawUnsafe(
       `SELECT ho.*,
               b.name AS branch_name,
+              b.timezone AS branch_timezone,
               u1.name AS offgoing_guard_name,
               u2.name AS incoming_guard_name,
               u3.name AS acknowledged_by_name,
@@ -1175,6 +1233,7 @@ export class OccurrenceBookService {
       handover_number: row.handover_number,
       branch_id: row.branch_id,
       branch_name: row.branch_name,
+      branchTimeZone: row.branch_timezone ? resolveTimeZone(row.branch_timezone, 'Europe/London') : null,
       shift_id: row.shift_id,
       shift_name: row.shift_name,
       offgoing_guard_id: row.offgoing_guard_id,

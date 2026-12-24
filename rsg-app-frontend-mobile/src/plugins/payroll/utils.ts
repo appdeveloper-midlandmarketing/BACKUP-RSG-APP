@@ -1,4 +1,10 @@
 import { theme } from '../../theme';
+import {
+  formatDateTimeInZone,
+  formatTimeInZone,
+  getActiveLocationTimeZone,
+  getTodayInZone,
+} from '../../utils/timezone';
 import type {
   DayDisplayStatus,
   GuardDailyPayView,
@@ -26,12 +32,8 @@ const SHORT_MONTHS = [
   'Dec',
 ];
 
-export function getTodayYmd(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+export function getTodayYmd(timeZone?: string): string {
+  return getTodayInZone(timeZone || getActiveLocationTimeZone());
 }
 
 export function addDaysYmd(ymd: string, delta: number): string {
@@ -103,23 +105,22 @@ export function formatHoursFromMinutes(minutes: number | null | undefined): stri
   return `${sign}${h}h ${m}m`;
 }
 
-export function formatTimeOnly(iso?: string | null): string {
+export function formatTimeOnly(
+  iso?: string | null,
+  timeZone?: string
+): string {
   if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const formatted = formatTimeInZone(iso, timeZone || getActiveLocationTimeZone());
+  return formatted === '—' ? iso : formatted;
 }
 
-export function formatDateTimeCompact(iso?: string | null): string {
+export function formatDateTimeCompact(
+  iso?: string | null,
+  timeZone?: string
+): string {
   if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const formatted = formatDateTimeInZone(iso, timeZone || getActiveLocationTimeZone());
+  return formatted === '—' ? iso : formatted;
 }
 
 export function deriveDayDisplayStatus(day: GuardDailyPayView): DayDisplayStatus {

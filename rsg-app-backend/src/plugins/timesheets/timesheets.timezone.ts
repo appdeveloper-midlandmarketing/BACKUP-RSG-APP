@@ -8,6 +8,8 @@
  *   elapsed durations without off-by-one-hour bugs.
  */
 
+import { getActiveLocationTimeZone } from '../../utils/timezone';
+
 const DEFAULT_TIMEZONE = 'Europe/London';
 
 export interface LocalDateTimeParts {
@@ -26,7 +28,8 @@ export interface LocalDateTimeParts {
  * Validates and returns a safe IANA timezone string, falling back to Europe/London.
  */
 export function resolveTimezone(tz?: string | null): string {
-  const candidate = tz?.trim() || DEFAULT_TIMEZONE;
+  const activeLocationTz = getActiveLocationTimeZone();
+  const candidate = activeLocationTz || tz?.trim() || DEFAULT_TIMEZONE;
   try {
     Intl.DateTimeFormat('en-GB', { timeZone: candidate }).format(new Date());
     return candidate;

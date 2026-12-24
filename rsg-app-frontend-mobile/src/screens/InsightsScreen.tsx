@@ -18,21 +18,19 @@ import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { api } from '../services/api';
 import { AttendanceRecord } from '../types/attendance';
+import { formatDateInZone, formatTimeInZone, resolveBranchTimeZone } from '../utils/timezone';
 
 type PeriodFilter = 'week' | 'month' | 'all';
 
-const formatTimeShort = (iso?: string | null): string => {
+const formatTimeShort = (iso: string | null | undefined, timeZone: string): string => {
   if (!iso) return '--:--';
-  const parsed = new Date(iso);
-  if (isNaN(parsed.getTime())) return '--:--';
-  return parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const formatted = formatTimeInZone(iso, timeZone);
+  return formatted === '—' ? '--:--' : formatted;
 };
 
-const formatDateShort = (iso?: string | null): string => {
+const formatDateShort = (iso: string | null | undefined, timeZone: string): string => {
   if (!iso) return 'Unknown Date';
-  const parsed = new Date(iso);
-  if (isNaN(parsed.getTime())) return String(iso).slice(0, 10);
-  return parsed.toLocaleDateString(undefined, {
+  return formatDateInZone(iso, timeZone, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -71,17 +69,12 @@ export const InsightsScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
 
   const filteredRecords = useMemo(() => {
     if (period === 'all') return records;
-    const now = new Date();
-    const cutoff = new Date(now);
-    if (period === 'week') {
-      cutoff.setDate(now.getDate() - 7);
-    } else {
-      cutoff.setDate(now.getDate() - 30);
-    }
+    const days = period === 'week' ? 7 : 30;
+    const cutoffMs = Date.now() - days * 86_400_000;
     return records.filter((r) => {
       const raw = r.check_in_at || r.device_time || r.created_at;
       if (!raw) return false;
-      return new Date(raw).getTime() >= cutoff.getTime();
+      return new Date(raw).getTime() >= cutoffMs;
     });
   }, [records, period]);
 
@@ -134,8 +127,9 @@ export const InsightsScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
     return recent.map((r) => {
       const hours = Number(r.hours_worked) || 0;
       const rawDate = r.check_in_at || r.device_time || r.created_at;
+      const recTz = resolveBranchTimeZone(r, user?.branch);
       const dayLabel = rawDate
-        ? new Date(rawDate).toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 3)
+        ? formatDateInZone(rawDate, recTz, { weekday: 'short' }).slice(0, 3)
         : 'Day';
       const heightPct = Math.max(10, Math.round((hours / maxHours) * 100));
       return {
@@ -146,7 +140,7 @@ export const InsightsScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
         isLateOrAbsent: r.status === 'late' || r.status === 'absent',
       };
     });
-  }, [filteredRecords]);
+  }, [filteredRecords, user?.branch]);
 
   const getBadgeVariant = (status: string) => {
     switch (status) {
@@ -352,7 +346,9 @@ export const InsightsScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
             </Text>
           </Card>
         ) : (
-          filteredRecords.slice(0, 15).map((item) => (
+          filteredRecords.slice(0, 15).map((item) => {
+            const itemTz = resolveBranchTimeZone(item, user?.branch);
+            return (
             <Card key={item.id} style={styles.logCard}>
               <View style={styles.logTopRow}>
                 <View style={{ flex: 1 }}>
@@ -360,7 +356,7 @@ export const InsightsScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                     {item.shift?.name || 'Security Shift'}
                   </Text>
                   <Text style={styles.logDate}>
-                    {formatDateShort(item.check_in_at || item.device_time || item.created_at)}
+                    {formatDateShort(item.check_in_at || item.device_time || item.created_at, itemTz)}
                   </Text>
                 </View>
                 <Badge
@@ -371,10 +367,10 @@ export const InsightsScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
 
               <View style={styles.logMetaRow}>
                 <Text style={styles.logMetaText}>
-                  In: <Text style={styles.logMetaStrong}>{formatTimeShort(item.check_in_at)}</Text>
+                  In: <Text style={styles.logMetaStrong}>{formatTimeShort(item.check_in_at, itemTz)}</Text>
                 </Text>
                 <Text style={styles.logMetaText}>
-                  Out: <Text style={styles.logMetaStrong}>{formatTimeShort(item.check_out_at)}</Text>
+                  Out: <Text style={styles.logMetaStrong}>{formatTimeShort(item.check_out_at, itemTz)}</Text>
                 </Text>
                 <Text style={styles.logMetaText}>
                   Net:{' '}
@@ -386,7 +382,8 @@ export const InsightsScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                 </Text>
               </View>
             </Card>
-          ))
+            );
+          })
         )}
             </>
           );

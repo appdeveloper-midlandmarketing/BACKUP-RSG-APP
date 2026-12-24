@@ -6,6 +6,14 @@ import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
 import { notifyPushEvent } from '../../plugins';
 import {
+  addDaysPlainDate,
+  enrichBranchWithTimeZone,
+  getDayBoundsUtc,
+  getTimeZoneShortLabel,
+  getTodayInTimeZone,
+  resolveTimeZone,
+} from '../../utils/timezone';
+import {
   CreateShiftInput,
   UpdateShiftInput,
   AssignShiftInput,
@@ -260,6 +268,28 @@ function mergeLeaveExcludedDates(
   return Array.from(set);
 }
 
+function enrichShiftWithBranchTimeZone<T extends { branch?: any }>(shift: T): T & {
+  branchTimeZone: string | null;
+  branchTimeZoneLabel: string | null;
+} {
+  const rawTz = shift.branch?.timezone;
+  const branchTimeZone = rawTz ? resolveTimeZone(rawTz, 'Europe/London') : null;
+  const branchTimeZoneLabel = branchTimeZone ? getTimeZoneShortLabel(branchTimeZone) : null;
+  if (shift.branch) {
+    return {
+      ...shift,
+      branchTimeZone,
+      branchTimeZoneLabel,
+      branch: enrichBranchWithTimeZone(shift.branch),
+    };
+  }
+  return {
+    ...shift,
+    branchTimeZone,
+    branchTimeZoneLabel,
+  };
+}
+
 export class ShiftService {
   /**
    * Create a new shift for a branch.
@@ -287,7 +317,7 @@ export class ShiftService {
       },
       include: {
         branch: {
-          select: { id: true, name: true },
+          select: { id: true, name: true, timezone: true },
         },
       },
     });
@@ -307,7 +337,7 @@ export class ShiftService {
       req,
     });
 
-    return shift;
+    return enrichShiftWithBranchTimeZone(shift);
   }
 
   /**
@@ -336,7 +366,7 @@ export class ShiftService {
         orderBy: { created_at: 'desc' },
         include: {
           branch: {
-            select: { id: true, name: true },
+            select: { id: true, name: true, timezone: true },
           },
           shift_assignments: {
             include: {
@@ -366,18 +396,20 @@ export class ShiftService {
     );
     const leaveMap = await getApprovedLeaveDatesByUsers(allUserIds);
 
-    const enrichedItems = items.map((s: any) => ({
-      ...s,
-      shift_assignments: (s.shift_assignments || []).map((a: any) => ({
-        ...a,
-        excluded_dates: mergeLeaveExcludedDates(
-          a.excluded_dates,
-          leaveMap.get(a.user_id),
-          a.start_date,
-          a.end_date
-        ),
-      })),
-    }));
+    const enrichedItems = items.map((s: any) =>
+      enrichShiftWithBranchTimeZone({
+        ...s,
+        shift_assignments: (s.shift_assignments || []).map((a: any) => ({
+          ...a,
+          excluded_dates: mergeLeaveExcludedDates(
+            a.excluded_dates,
+            leaveMap.get(a.user_id),
+            a.start_date,
+            a.end_date
+          ),
+        })),
+      })
+    );
 
     return {
       items: enrichedItems,
@@ -411,7 +443,7 @@ export class ShiftService {
       throw new AppError('SHIFT_NOT_FOUND', `Shift with ID '${id}' was not found`, 404);
     }
 
-    return shift;
+    return enrichShiftWithBranchTimeZone(shift);
   }
 
   /**
@@ -450,7 +482,7 @@ export class ShiftService {
     const updated = await prisma.shift.update({
       where: { id },
       data: updateData,
-      include: { branch: { select: { id: true, name: true } } },
+      include: { branch: { select: { id: true, name: true, timezone: true } } },
     });
 
     await recordAuditLog({
@@ -462,7 +494,7 @@ export class ShiftService {
       req,
     });
 
-    return updated;
+    return enrichShiftWithBranchTimeZone(updated);
   }
 
   /**
@@ -474,6 +506,7 @@ export class ShiftService {
     const updated = await prisma.shift.update({
       where: { id },
       data: { is_active: isActive },
+      include: { branch: { select: { id: true, name: true, timezone: true } } },
     });
 
     await recordAuditLog({
@@ -485,7 +518,7 @@ export class ShiftService {
       req,
     });
 
-    return updated;
+    return enrichShiftWithBranchTimeZone(updated);
   }
 
   /**
@@ -945,6 +978,10 @@ export class ShiftService {
    */
   async getEmployeeRota(userId: string) {
     const now = new Date();
+    // Query with a 1-day UTC lookback so branches behind UTC still include their local "today"
+    const utcYesterday = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1, 0, 0, 0, 0)
+    );
     const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
 
     const assignments = await prisma.shiftAssignment.findMany({
@@ -955,7 +992,7 @@ export class ShiftService {
         },
         OR: [
           { end_date: null },
-          { end_date: { gte: today } },
+          { end_date: { gte: utcYesterday } },
         ],
       },
       orderBy: {
@@ -972,6 +1009,7 @@ export class ShiftService {
                 lat: true,
                 lng: true,
                 radius_m: true,
+                timezone: true,
               },
             },
           },
@@ -990,12 +1028,21 @@ export class ShiftService {
     const activeAssignments = enrichedAssignments.filter((a: any) => {
       if (a.end_date && a.end_date < a.start_date) return false;
 
+      const branchTz = resolveTimeZone(a.shift?.branch?.timezone, 'Europe/London');
+      const branchTodayStr = getTodayInTimeZone(branchTz, now);
+      const branchToday = new Date(`${branchTodayStr}T00:00:00.000Z`);
+
+      if (a.end_date) {
+        const endStr = a.end_date.toISOString().slice(0, 10);
+        if (endStr < branchTodayStr) return false;
+      }
+
       const excluded = new Set<string>(
         Array.isArray(a.excluded_dates) ? (a.excluded_dates as string[]) : []
       );
       if (excluded.size === 0) return true;
 
-      const aStart = new Date(Math.max(a.start_date.getTime(), today.getTime()));
+      const aStart = new Date(Math.max(a.start_date.getTime(), branchToday.getTime()));
       const aEndMs = a.end_date ? a.end_date.getTime() : Infinity;
       if (aStart.getTime() > aEndMs) return false;
 
@@ -1031,6 +1078,21 @@ export class ShiftService {
           : String(a.end_date).slice(0, 10)
         : null;
 
+      const branchTz = a.shift.branch?.timezone
+        ? resolveTimeZone(a.shift.branch.timezone, 'Europe/London')
+        : null;
+      const enrichedBranch = a.shift.branch
+        ? enrichBranchWithTimeZone({
+            id: a.shift.branch.id,
+            name: a.shift.branch.name,
+            address: a.shift.branch.address,
+            lat: Number(a.shift.branch.lat),
+            lng: Number(a.shift.branch.lng),
+            radius_m: Number(a.shift.branch.radius_m),
+            timezone: a.shift.branch.timezone,
+          })
+        : undefined;
+
       return {
         id: a.id,
         assignment_id: a.id,
@@ -1040,6 +1102,7 @@ export class ShiftService {
         end_date: endStr,
         excluded_dates: a.excluded_dates,
         days_of_week: a.days_of_week,
+        branchTimeZone: branchTz,
         shift: {
           id: a.shift.id,
           branch_id: a.shift.branch_id,
@@ -1050,16 +1113,8 @@ export class ShiftService {
           overtime_enabled: a.shift.overtime_enabled,
           overtime_limit_hours: a.shift.overtime_limit_hours,
           lunch_deduction_minutes: a.shift.lunch_deduction_minutes,
-          branch: a.shift.branch
-            ? {
-                id: a.shift.branch.id,
-                name: a.shift.branch.name,
-                address: a.shift.branch.address,
-                lat: Number(a.shift.branch.lat),
-                lng: Number(a.shift.branch.lng),
-                radius_m: Number(a.shift.branch.radius_m),
-              }
-            : undefined,
+          branchTimeZone: branchTz,
+          branch: enrichedBranch,
         },
       };
     });
@@ -1115,7 +1170,7 @@ export class ShiftService {
 
     // Permissions plugin hook: include accepted/assigned same-branch overtime permission covers in rota
     try {
-      const todayIso = today.toISOString().slice(0, 10);
+      const yesterdayIso = addDaysPlainDate(today.toISOString().slice(0, 10), -1);
       const assignedPerms = await prisma.$queryRawUnsafe<any[]>(
         `
         SELECT id, request_number, branch_id, shift_id, permission_date, start_time, end_time, hours
@@ -1127,7 +1182,7 @@ export class ShiftService {
         ORDER BY permission_date ASC, start_time ASC
         `,
         userId,
-        todayIso
+        yesterdayIso
       );
 
       for (const perm of assignedPerms) {
@@ -1143,6 +1198,7 @@ export class ShiftService {
                     lat: true,
                     lng: true,
                     radius_m: true,
+                    timezone: true,
                   },
                 },
               },
@@ -1162,6 +1218,7 @@ export class ShiftService {
                   lat: true,
                   lng: true,
                   radius_m: true,
+                  timezone: true,
                 },
               },
             },
@@ -1170,15 +1227,36 @@ export class ShiftService {
 
         if (!permShift) continue;
 
+        const permBranchTz = permShift.branch?.timezone
+          ? resolveTimeZone(permShift.branch.timezone, 'Europe/London')
+          : null;
+        const permDateStr = String(perm.permission_date).slice(0, 10);
+        if (permBranchTz && permDateStr < getTodayInTimeZone(permBranchTz, now)) {
+          continue;
+        }
+
+        const enrichedPermBranch = permShift.branch
+          ? enrichBranchWithTimeZone({
+              id: permShift.branch.id,
+              name: permShift.branch.name,
+              address: permShift.branch.address,
+              lat: Number(permShift.branch.lat),
+              lng: Number(permShift.branch.lng),
+              radius_m: Number(permShift.branch.radius_m),
+              timezone: permShift.branch.timezone,
+            })
+          : undefined;
+
         rota.push({
           id: `perm-ot-${perm.id}`,
           assignment_id: `perm-ot-${perm.id}`,
           shift_id: permShift.id,
           user_id: userId,
-          start_date: String(perm.permission_date).slice(0, 10),
-          end_date: String(perm.permission_date).slice(0, 10),
+          start_date: permDateStr,
+          end_date: permDateStr,
           excluded_dates: [],
           days_of_week: null,
+          branchTimeZone: permBranchTz,
           is_overtime_cover: true,
           permission_id: perm.id,
           permission_request_number: perm.request_number,
@@ -1192,16 +1270,8 @@ export class ShiftService {
             overtime_enabled: true,
             overtime_limit_hours: Number(perm.hours ?? permShift.overtime_limit_hours ?? 0),
             lunch_deduction_minutes: 0,
-            branch: permShift.branch
-              ? {
-                  id: permShift.branch.id,
-                  name: permShift.branch.name,
-                  address: permShift.branch.address,
-                  lat: Number(permShift.branch.lat),
-                  lng: Number(permShift.branch.lng),
-                  radius_m: Number(permShift.branch.radius_m),
-                }
-              : undefined,
+            branchTimeZone: permBranchTz,
+            branch: enrichedPermBranch,
           },
         } as any);
       }
@@ -1324,7 +1394,7 @@ export class ShiftService {
     const shift = await prisma.shift.findUnique({
       where: { id: shiftId },
       include: {
-        branch: { select: { id: true, name: true } },
+        branch: { select: { id: true, name: true, timezone: true } },
         shift_assignments: {
           include: {
             user: { select: { id: true, name: true, email: true } },
@@ -1341,10 +1411,11 @@ export class ShiftService {
       throw new AppError('SHIFT_ALREADY_DELETED', 'Shift is already deleted', 400);
     }
 
-    // Check attendance for today
+    // Check attendance for today in the shift's BRANCH time zone
     const now = new Date();
-    const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
-    const todayEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
+    const branchTz = resolveTimeZone(shift.branch?.timezone, 'Europe/London');
+    const branchTodayStr = getTodayInTimeZone(branchTz, now);
+    const { startUtc: todayStart, endUtc: todayEnd } = getDayBoundsUtc(branchTodayStr, branchTz);
 
     const todayAttendance = await prisma.attendance.findFirst({
       where: {
@@ -1384,7 +1455,7 @@ export class ShiftService {
         delete_reason: input.reason || null,
       },
       include: {
-        branch: { select: { id: true, name: true } },
+        branch: { select: { id: true, name: true, timezone: true } },
       },
     });
 
@@ -1403,6 +1474,7 @@ export class ShiftService {
         shift_name: shift.name,
         branch_id: shift.branch_id,
         branch_name: shift.branch?.name,
+        branch_timezone: branchTz,
         start_time: shift.start_time,
         end_time: shift.end_time,
         reason: input.reason || null,
@@ -1414,7 +1486,7 @@ export class ShiftService {
 
     return {
       message: `Shift '${shift.name}' has been deleted and archived to Shift History`,
-      shift: updated,
+      shift: enrichShiftWithBranchTimeZone(updated),
     };
   }
 
@@ -1425,7 +1497,7 @@ export class ShiftService {
     const shift = await prisma.shift.findUnique({
       where: { id: shiftId },
       include: {
-        branch: { select: { id: true, name: true } },
+        branch: { select: { id: true, name: true, timezone: true } },
       },
     });
 
@@ -1450,9 +1522,11 @@ export class ShiftService {
         delete_reason: null,
       },
       include: {
-        branch: { select: { id: true, name: true } },
+        branch: { select: { id: true, name: true, timezone: true } },
       },
     });
+
+    const restoreBranchTz = resolveTimeZone(shift.branch?.timezone, 'Europe/London');
 
     await recordAuditLog({
       userId: managerId,
@@ -1464,6 +1538,7 @@ export class ShiftService {
         shift_name: shift.name,
         branch_id: shift.branch_id,
         branch_name: shift.branch?.name,
+        branch_timezone: restoreBranchTz,
         start_time: shift.start_time,
         end_time: shift.end_time,
         performed_by_name: manager?.name || 'Administrator',
@@ -1473,7 +1548,7 @@ export class ShiftService {
 
     return {
       message: `Shift '${restored.name}' restored successfully`,
-      shift: restored,
+      shift: enrichShiftWithBranchTimeZone(restored),
     };
   }
 
@@ -1537,17 +1612,51 @@ export class ShiftService {
 
     const shifts = await prisma.shift.findMany({
       where: { id: { in: shiftIds } },
-      select: { id: true, deleted_at: true },
+      select: {
+        id: true,
+        deleted_at: true,
+        branch_id: true,
+        branch: { select: { id: true, timezone: true } },
+      },
     });
     const shiftDeletedMap = new Map<string, boolean>();
+    const shiftBranchTzMap = new Map<string, string>();
     shifts.forEach((s) => {
       shiftDeletedMap.set(s.id, Boolean(s.deleted_at));
+      if (s.branch?.timezone) {
+        shiftBranchTzMap.set(s.id, resolveTimeZone(s.branch.timezone, 'Europe/London'));
+      }
     });
+
+    const branchIds = Array.from(
+      new Set(
+        rawLogs
+          .map((log: any) => ((log.details as any) || {}).branch_id)
+          .filter(Boolean)
+      )
+    ) as string[];
+    const branchTzMap = new Map<string, string>();
+    if (branchIds.length > 0) {
+      const branchRows = await prisma.branch.findMany({
+        where: { id: { in: branchIds } },
+        select: { id: true, timezone: true },
+      });
+      for (const b of branchRows) {
+        branchTzMap.set(b.id, resolveTimeZone(b.timezone, 'Europe/London'));
+      }
+    }
 
     const items = rawLogs.map((log: any) => {
       const details = (log.details as any) || {};
       const shiftId = details.shift_id || (log.entity === 'shifts' ? log.entity_id : null);
       const isShiftDeleted = shiftId ? shiftDeletedMap.get(shiftId) ?? false : false;
+      const branchTimeZone =
+        (details.branch_id && branchTzMap.get(details.branch_id)) ||
+        (shiftId && shiftBranchTzMap.get(shiftId)) ||
+        (details.branch_timezone ? resolveTimeZone(details.branch_timezone, 'Europe/London') : null);
+      const branchTimeZoneLabel = branchTimeZone
+        ? getTimeZoneShortLabel(branchTimeZone, new Date(log.created_at))
+        : null;
 
       // Extract employee name(s)
       let employeeName = details.employee_name || '—';
@@ -1566,7 +1675,10 @@ export class ShiftService {
         performed_by: details.performed_by_name || log.user?.name || log.user?.email || 'Administrator',
         shift_id: shiftId,
         shift_name: details.shift_name || '—',
+        branch_id: details.branch_id || null,
         branch_name: details.branch_name || '—',
+        branchTimeZone,
+        branchTimeZoneLabel,
         start_time: details.start_time,
         end_time: details.end_time,
         time: details.start_time && details.end_time ? `${details.start_time} - ${details.end_time}` : '—',

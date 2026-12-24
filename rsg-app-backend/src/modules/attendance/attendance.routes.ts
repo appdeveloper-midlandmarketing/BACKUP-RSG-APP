@@ -28,7 +28,7 @@ router.use(authenticate);
  *     tags:
  *       - Attendance
  *     summary: Employee shift check-in
- *     description: Checks in to an assigned shift. Enforces geofencing, single active shift, early start restrictions, and 5-minute clock rounding. Idempotent via request_id.
+ *     description: Checks in to an assigned shift. Enforces geofencing, single active shift, early start restrictions (evaluated in the branch IANA time zone), and 5-minute clock rounding. Idempotent via request_id. Response includes additive branchTimeZone.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -82,7 +82,7 @@ router.use(authenticate);
  *                 example: 330
  *     responses:
  *       201:
- *         description: Check-in successful
+ *         description: Check-in successful (includes additive branchTimeZone and branch timeZone/timeZoneLabel)
  *       400:
  *         description: Validation or GPS accuracy error
  *         content:

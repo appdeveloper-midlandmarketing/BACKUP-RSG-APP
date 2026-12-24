@@ -2,6 +2,13 @@ import React, { useCallback, useState } from 'react';
 import { ArrowRight, Clock, MapPin, RefreshCw, Users } from 'lucide-react';
 import { useSecondTick } from './clockStore';
 import { formatHms, getInitials } from './dashboardTypes';
+import {
+  extractBranchTimeZone,
+  formatShiftRangeInZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+  isCheckInLateInBranchZone,
+} from '../../utils/timezone';
 
 const INITIAL_VISIBLE_ROWS = 5;
 const VIRTUAL_THRESHOLD = 10;
@@ -64,19 +71,10 @@ function computeShiftProgress(
 function isCheckInLate(
   status?: string,
   checkInAt?: string | null,
-  startTime?: string | null
+  startTime?: string | null,
+  branchTimeZone?: string | null
 ): boolean {
-  if (status?.toLowerCase() === 'late') return true;
-  if (!checkInAt || !startTime) return false;
-  const parts = startTime.split(':').map(Number);
-  if (parts.length < 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return false;
-  const checkDate = new Date(checkInAt);
-  if (Number.isNaN(checkDate.getTime())) return false;
-  const scheduled = new Date(checkDate);
-  scheduled.setHours(parts[0], parts[1], 0, 0);
-  // Grace of 15 minutes if same day
-  const diffMin = (checkDate.getTime() - scheduled.getTime()) / 60000;
-  return diffMin > 15 && diffMin < 360;
+  return isCheckInLateInBranchZone(status, checkInAt, startTime, branchTimeZone);
 }
 
 const OfficerAvatar: React.FC<{ name?: string; photoUrl?: string | null }> = React.memo(
@@ -120,12 +118,20 @@ const RosterRow: React.FC<{
 }> = React.memo(({ row, clientName, showWelfareDot, welfareStatus = 'none', style }) => {
   const officerName = row.user?.name || 'Security Officer';
   const branchName = row.shift?.branch?.name || 'Main Branch';
+  const branchTz = extractBranchTimeZone(row);
+  const clockInDisplay = row.check_in_at ? formatTimeInZone(row.check_in_at, branchTz) : null;
+  const clockInUtcTooltip = formatUtcTooltip(row.check_in_at);
+  const shiftWindowDisplay =
+    row.shift?.start_time && row.shift?.end_time
+      ? formatShiftRangeInZone(row.shift.start_time, row.shift.end_time, branchTz, row.check_in_at)
+      : null;
   const locationLabel = clientName ? `${clientName} • ${branchName}` : branchName;
   const priorWorkedSeconds = Number(row.prior_worked_seconds ?? 0);
   const isLate = isCheckInLate(
     row.status,
     row.first_check_in_at || row.check_in_at,
-    row.shift?.start_time
+    row.shift?.start_time,
+    branchTz
   );
   const progressPct = computeShiftProgress(
     row.check_in_at,
@@ -177,9 +183,24 @@ const RosterRow: React.FC<{
         </div>
       </div>
 
-      <div className="dash-roster-progress-col" title={`Shift progress: ${progressPct}%`}>
+      <div
+        className="dash-roster-progress-col"
+        title={
+          [
+            `Shift progress: ${progressPct}%`,
+            shiftWindowDisplay ? `Shift: ${shiftWindowDisplay}` : null,
+            clockInDisplay ? `Clock in (branch time): ${clockInDisplay}` : null,
+            clockInUtcTooltip,
+          ]
+            .filter(Boolean)
+            .join(' • ')
+        }
+      >
         <div className="dash-roster-progress-meta">
-          <span>{row.shift?.name || 'Shift'}</span>
+          <span>
+            {row.shift?.name || 'Shift'}
+            {clockInDisplay ? ` • In ${clockInDisplay}` : ''}
+          </span>
           <span className="dash-num">{progressPct}%</span>
         </div>
         <div

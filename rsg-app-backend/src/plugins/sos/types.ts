@@ -34,6 +34,7 @@ export interface SosAlert {
   shift_name?: string;
   branch_name?: string;
   branch_address?: string;
+  branchTimeZone?: string | null;
   branch_lat?: number;
   branch_lng?: number;
   history?: SosHistoryItem[];

@@ -6,6 +6,9 @@ export interface Branch {
   lng: number;
   radius_m: number;
   is_active: boolean;
+  timezone?: string | null;
+  timeZone?: string | null;
+  timeZoneLabel?: string | null;
 }
 
 export interface Shift {
@@ -19,6 +22,8 @@ export interface Shift {
   overtime_limit_hours: number;
   lunch_deduction_minutes: number;
   is_active: boolean;
+  branchTimeZone?: string | null;
+  branchTimeZoneLabel?: string | null;
   branch?: Branch;
 }
 
@@ -31,5 +36,7 @@ export interface RotaItem {
   end_date: string | null;
   excluded_dates?: string[];
   days_of_week?: number[] | null;
+  branchTimeZone?: string | null;
+  branchTimeZoneLabel?: string | null;
   shift: Shift;
 }

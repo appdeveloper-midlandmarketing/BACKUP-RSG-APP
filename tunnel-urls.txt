@@ -28,3 +28,33 @@ Backend API:        https://april-contents-libs-columnists.trycloudflare.com
 Mobile .env (rsg-app-frontend-mobile/.env):
 EXPO_PUBLIC_API_URL=https://april-contents-libs-columnists.trycloudflare.com
 
+==========================================
+RSG App - Cloudflare Tunnel URLs (2026-12-23 12:43:24)
+==========================================
+Admin (Web Portal): https://necklace-disk-specializing-personalized.trycloudflare.com
+Client Portal:      https://prophet-receiver-depends-dvd.trycloudflare.com
+Backend API:        https://raising-pending-had-battery.trycloudflare.com
+
+Mobile .env (rsg-app-frontend-mobile/.env):
+EXPO_PUBLIC_API_URL=https://raising-pending-had-battery.trycloudflare.com
+
+==========================================
+RSG App - Cloudflare Tunnel URLs (2026-12-24 12:19:38)
+==========================================
+Admin (Web Portal): https://quarterly-creating-pounds-meter.trycloudflare.com
+Client Portal:      Pending - check Client Portal tunnel window
+Backend API:        https://webmasters-cattle-openings-nelson.trycloudflare.com
+
+Mobile .env (rsg-app-frontend-mobile/.env):
+EXPO_PUBLIC_API_URL=https://webmasters-cattle-openings-nelson.trycloudflare.com
+
+==========================================
+RSG App - Cloudflare Tunnel URLs (2026-12-24 15:13:41)
+==========================================
+Admin (Web Portal): https://calculated-rings-favorites-excluding.trycloudflare.com
+Client Portal:      https://person-ending-publications-influences.trycloudflare.com
+Backend API:        https://strategy-september-motorola-soul.trycloudflare.com
+
+Mobile .env (rsg-app-frontend-mobile/.env):
+EXPO_PUBLIC_API_URL=https://strategy-september-motorola-soul.trycloudflare.com
+

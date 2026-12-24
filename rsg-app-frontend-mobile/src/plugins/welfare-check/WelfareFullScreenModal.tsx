@@ -12,10 +12,12 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { ActiveWelfareCheck } from './types';
 import { theme } from '../../theme';
+import { formatTimeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 interface WelfareFullScreenModalProps {
   visible: boolean;
   activeCheck: ActiveWelfareCheck | null;
+  branchTimeZone?: string | null;
   remainingSeconds: number;
   isSubmitting: boolean;
   successMessage: string | null;
@@ -27,6 +29,7 @@ interface WelfareFullScreenModalProps {
 export const WelfareFullScreenModal: React.FC<WelfareFullScreenModalProps> = ({
   visible,
   activeCheck,
+  branchTimeZone,
   remainingSeconds,
   isSubmitting,
   successMessage,
@@ -35,6 +38,11 @@ export const WelfareFullScreenModal: React.FC<WelfareFullScreenModalProps> = ({
   onDismiss,
 }) => {
   if (!visible || !activeCheck) return null;
+
+  const resolvedTz = resolveBranchTimeZone(activeCheck, branchTimeZone);
+  const scheduledDisplay = activeCheck.scheduled_time
+    ? formatTimeInZone(activeCheck.scheduled_time, resolvedTz)
+    : null;
 
   const minutes = Math.floor(remainingSeconds / 60);
   const seconds = remainingSeconds % 60;
@@ -84,6 +92,14 @@ export const WelfareFullScreenModal: React.FC<WelfareFullScreenModalProps> = ({
                 {activeCheck.branch_name}
               </Text>
             </View>
+            {scheduledDisplay && scheduledDisplay !== '—' && (
+              <View style={styles.cardRow}>
+                <Text style={styles.label}>Scheduled:</Text>
+                <Text style={styles.value} numberOfLines={1}>
+                  {scheduledDisplay}
+                </Text>
+              </View>
+            )}
           </View>
 
           {/* Countdown Clock Display */}

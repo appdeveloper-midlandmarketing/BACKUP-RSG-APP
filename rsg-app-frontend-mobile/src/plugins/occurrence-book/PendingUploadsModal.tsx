@@ -17,18 +17,24 @@ import { Card } from '../../components/common/Card';
 import type { OccurrencePendingUpload } from './types';
 import { occurrenceStorage } from './storage';
 import { occurrenceSyncManager } from './syncManager';
+import { useAuth } from '../../context/AuthContext';
+import { formatDateTimeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 interface PendingUploadsModalProps {
   visible: boolean;
   onClose: () => void;
   onSynced: () => void;
+  branchTimeZone?: string | null;
 }
 
 export const PendingUploadsModal: React.FC<PendingUploadsModalProps> = ({
   visible,
   onClose,
   onSynced,
+  branchTimeZone,
 }) => {
+  const { user } = useAuth();
+  const resolvedTz = resolveBranchTimeZone(branchTimeZone, user?.branch);
   const [pendingList, setPendingList] = useState<OccurrencePendingUpload[]>([]);
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
@@ -104,7 +110,7 @@ export const PendingUploadsModal: React.FC<PendingUploadsModalProps> = ({
               )}
             </View>
             <Text style={styles.eventTime}>
-              Event Time: {new Date(item.time_of_event).toLocaleString()}
+              Event Time: {formatDateTimeInZone(item.time_of_event, resolvedTz, { includeYear: true })}
             </Text>
           </View>
 

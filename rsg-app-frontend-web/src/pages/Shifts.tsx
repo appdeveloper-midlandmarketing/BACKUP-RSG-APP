@@ -33,6 +33,12 @@ import { Table } from '../components/common/Table';
 import type { Column } from '../components/common/Table';
 import { Modal } from '../components/common/Modal';
 import { ErrorBanner } from '../components/common/ErrorBanner';
+import {
+  addDaysPlainDate,
+  extractBranchTimeZone,
+  formatShiftRangeInZone,
+  formatZoneDisplay,
+} from '../utils/timezone';
 
 const toIsoDateString = (d: Date): string => {
   const year = d.getFullYear();
@@ -431,12 +437,11 @@ export const Shifts: React.FC = () => {
     setAssignModalShift(shift);
     if (prefillDate) {
       setStartDate(prefillDate);
-      const startObj = new Date(prefillDate);
-      const endObj = new Date(startObj.getTime() + 30 * 24 * 60 * 60 * 1000);
-      setEndDate(toIsoDateString(endObj));
+      setEndDate(addDaysPlainDate(prefillDate, 30));
     } else {
-      setStartDate(toIsoDateString(new Date()));
-      setEndDate(toIsoDateString(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)));
+      const baseToday = toIsoDateString(new Date());
+      setStartDate(baseToday);
+      setEndDate(addDaysPlainDate(baseToday, 30));
     }
     setSelectedDays([1, 2, 3, 4, 5, 6, 0]);
     setSelectedUserId('');
@@ -548,7 +553,7 @@ export const Shifts: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Clock size={14} style={{ color: 'var(--color-primary)' }} />
           <span style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '13px' }}>
-            {row.start_time} - {row.end_time}
+            {formatShiftRangeInZone(row.start_time, row.end_time, extractBranchTimeZone(row))}
           </span>
         </div>
       ),
@@ -1011,7 +1016,7 @@ export const Shifts: React.FC = () => {
                         >
                           <Clock size={12} />
                           <span>
-                            {shift.start_time} - {shift.end_time}
+                            {formatShiftRangeInZone(shift.start_time, shift.end_time, extractBranchTimeZone(shift))}
                           </span>
                         </div>
                         <div style={{ marginTop: '8px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -1210,7 +1215,7 @@ export const Shifts: React.FC = () => {
                                         fontFamily: 'monospace',
                                       }}
                                     >
-                                      {shift.start_time} - {shift.end_time}
+                                      {formatShiftRangeInZone(shift.start_time, shift.end_time, extractBranchTimeZone(shift))}
                                     </div>
                                   </div>
                                 ))}
@@ -1250,7 +1255,7 @@ export const Shifts: React.FC = () => {
                                       }}
                                     >
                                       <div>
-                                        Perm {p.start_time}-{p.end_time} ({p.hours}h)
+                                        Perm {formatShiftRangeInZone(p.start_time, p.end_time, extractBranchTimeZone(shift))} ({p.hours}h)
                                       </div>
                                       <div style={{ color: 'var(--color-text)' }}>
                                         {isAssigned
@@ -1284,7 +1289,7 @@ export const Shifts: React.FC = () => {
                                     }}
                                   >
                                     <div>
-                                      OT Cover {p.start_time}-{p.end_time}
+                                      OT Cover {formatShiftRangeInZone(p.start_time, p.end_time, extractBranchTimeZone(shift))}
                                     </div>
                                     <div style={{ color: 'var(--color-text)' }}>
                                       For: {p.guard_name}
@@ -1405,6 +1410,15 @@ export const Shifts: React.FC = () => {
               required
             />
           </div>
+          {branchId && (() => {
+            const selectedBranch = allBranches.find((b: any) => b.id === branchId);
+            if (!selectedBranch) return null;
+            return (
+              <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '-8px' }}>
+                Times are in {formatZoneDisplay(extractBranchTimeZone(selectedBranch))}
+              </div>
+            );
+          })()}
 
           <Input
             label="Lunch Deduction (min)"
@@ -1607,6 +1621,16 @@ export const Shifts: React.FC = () => {
               required
             />
           </div>
+          {editBranchId && (() => {
+            const selectedBranch =
+              allBranches.find((b: any) => b.id === editBranchId) || editModalShift?.branch;
+            if (!selectedBranch) return null;
+            return (
+              <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '-8px' }}>
+                Times are in {formatZoneDisplay(extractBranchTimeZone(selectedBranch))}
+              </div>
+            );
+          })()}
 
           <Input
             label="Lunch Deduction (min)"
@@ -1746,6 +1770,13 @@ export const Shifts: React.FC = () => {
               required
             />
           </div>
+
+          {assignModalShift && (
+            <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '-8px' }}>
+              Shift window: <strong>{formatShiftRangeInZone(assignModalShift.start_time, assignModalShift.end_time, extractBranchTimeZone(assignModalShift))}</strong>{' '}
+              — Times are in {formatZoneDisplay(extractBranchTimeZone(assignModalShift))}
+            </div>
+          )}
 
           {/* Days of Week Selector */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>

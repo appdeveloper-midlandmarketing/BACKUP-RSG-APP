@@ -58,6 +58,16 @@ import {
 import { DailyReportView } from './reports/DailyReportView';
 import { WeeklyReportView } from './reports/WeeklyReportView';
 import { MonthlyReportView } from './reports/MonthlyReportView';
+import {
+  buildBranchTimeZoneMap,
+  FALLBACK_BRANCH_TIMEZONE,
+  formatBranchZoneName,
+  formatViewerLocalTooltip,
+  getBranchTimeZone,
+  getTodayInZone,
+  getUniqueBranchTimeZones,
+  getViewerTimeZone,
+} from '../utils/timezone';
 import './dashboard/dashboard.css';
 import './reports/reports.css';
 
@@ -127,13 +137,18 @@ export const Reports: React.FC = () => {
   const branches: ClientBranchItem[] = Array.isArray(branchesQuery.data) ? branchesQuery.data : [];
 
   // Initialize view, period, and branch safely from URL hash -> localStorage/memory -> defaults (Daily, today)
-  const initialRef = useRef<{ view: ReportPeriodType; period: string; branchId: string } | null>(null);
+  const initialRef = useRef<{
+    view: ReportPeriodType;
+    period: string;
+    branchId: string;
+    hasExplicitPeriod: boolean;
+  } | null>(null);
   if (!initialRef.current) {
     const rawHash = typeof window !== 'undefined' ? window.location.hash : '';
     const hasNonEmptyHash = Boolean(rawHash && rawHash.replace(/^#/, '').trim());
     const parsed = parseReportsHash(rawHash);
     const stored = loadStoredReportPrefs();
-    const todayDefault = getTodayInTimezone('Europe/London');
+    const todayDefault = getTodayInTimezone(getViewerTimeZone());
 
     // If a non-empty hash has an invalid/unknown view or period, fall back cleanly to Daily + today
     const initView: ReportPeriodType =
@@ -151,6 +166,7 @@ export const Reports: React.FC = () => {
         : stored.branchId || '';
 
     let initPeriod = parsed.view && parsed.period ? parsed.period : '';
+    const hasExplicitPeriod = Boolean(initPeriod);
     if (!initPeriod) {
       initPeriod =
         initView === 'daily'
@@ -164,16 +180,50 @@ export const Reports: React.FC = () => {
       view: initView,
       period: initPeriod,
       branchId: initBranch,
+      hasExplicitPeriod,
     };
   }
 
   const [view, setView] = useState<ReportPeriodType>(initialRef.current.view);
   const [period, setPeriod] = useState<string>(initialRef.current.period);
   const [branchId, setBranchId] = useState<string>(initialRef.current.branchId);
+  const hasUserNavigatedRef = useRef<boolean>(initialRef.current.hasExplicitPeriod);
+
+  const branchTzMap = useMemo(() => buildBranchTimeZoneMap(branches), [branches]);
+
+  const activeTimezone = useMemo(() => {
+    if (branchId) {
+      const b = branches.find((br) => br.id === branchId);
+      if (b) return getBranchTimeZone(b);
+    }
+    const uniqueZones = getUniqueBranchTimeZones(branches);
+    if (uniqueZones.length >= 1) {
+      return uniqueZones[0];
+    }
+    return FALLBACK_BRANCH_TIMEZONE;
+  }, [branchId, branches]);
+
+  const hasMixedBranchZones = useMemo(() => {
+    if (branchId) return false;
+    return getUniqueBranchTimeZones(branches).length > 1;
+  }, [branchId, branches]);
+
+  // Compute branch-local "today". When "All branches" mixes zones, use the latest calendar date
+  // among the client's branches so no branch's local today is blocked as a future date.
+  const todayStr = useMemo(() => {
+    if (!branchId && branches.length > 1) {
+      const dates = getUniqueBranchTimeZones(branches).map((tz) => getTodayInZone(tz));
+      if (dates.length > 0) {
+        return dates.sort()[dates.length - 1];
+      }
+    }
+    return getTodayInTimezone(activeTimezone);
+  }, [branchId, branches, activeTimezone]);
 
   // User-initiated state & hash update (never triggered on mount or hashchange -> prevents loops)
   const updateUserSelection = useCallback(
     (nextView: ReportPeriodType, nextPeriod: string, nextBranchId: string) => {
+      hasUserNavigatedRef.current = true;
       setView(nextView);
       setPeriod(nextPeriod);
       setBranchId(nextBranchId);
@@ -182,6 +232,20 @@ export const Reports: React.FC = () => {
     },
     []
   );
+
+  // Sync initial default period to branch local today once branches load (if user didn't pass a hash period)
+  useEffect(() => {
+    if (!branchesQuery.isSuccess || hasUserNavigatedRef.current) return;
+    const expectedPeriod =
+      view === 'daily'
+        ? todayStr
+        : view === 'weekly'
+        ? getMondayOfWeek(todayStr)
+        : todayStr.slice(0, 7);
+    if (period !== expectedPeriod) {
+      setPeriod(expectedPeriod);
+    }
+  }, [branchesQuery.isSuccess, view, todayStr, period]);
 
   // Reset unknown branchId once branches finish loading
   useEffect(() => {
@@ -195,9 +259,10 @@ export const Reports: React.FC = () => {
     const onHashChange = () => {
       const raw = window.location.hash;
       const parsed = parseReportsHash(raw);
-      const fallbackToday = getTodayInTimezone('Europe/London');
+      const fallbackToday = getTodayInTimezone(activeTimezone);
 
       if (parsed.view && parsed.period) {
+        hasUserNavigatedRef.current = true;
         setView(parsed.view);
         setPeriod(parsed.period);
         setBranchId(parsed.branchId ?? '');
@@ -209,19 +274,8 @@ export const Reports: React.FC = () => {
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [activeTimezone]);
 
-  const activeTimezone = useMemo(() => {
-    if (branchId) {
-      return branches.find((b) => b.id === branchId)?.timezone || 'Europe/London';
-    }
-    if (branches.length === 1) {
-      return branches[0].timezone || 'Europe/London';
-    }
-    return 'Europe/London';
-  }, [branchId, branches]);
-
-  const todayStr = getTodayInTimezone(activeTimezone);
   const currentMonday = getMondayOfWeek(todayStr);
   const currentMonth = todayStr.slice(0, 7);
   const minDate = getTwentyFourMonthsAgoDate(todayStr);
@@ -666,8 +720,21 @@ export const Reports: React.FC = () => {
               )}
 
               {activeReport?.generatedAt && (
-                <span className="cp-chip-neutral cp-num">
-                  Generated at {formatHhmm(activeReport.generatedAt)}
+                <span
+                  className="cp-chip-neutral cp-num"
+                  title={formatViewerLocalTooltip(activeReport.generatedAt)}
+                >
+                  Generated at{' '}
+                  {formatHhmm(
+                    activeReport.generatedAt,
+                    hasMixedBranchZones ? getViewerTimeZone() : activeTimezone
+                  )}
+                </span>
+              )}
+
+              {!hasMixedBranchZones && branches.length > 0 && (
+                <span className="cp-chip-neutral">
+                  {formatBranchZoneName(activeTimezone)}
                 </span>
               )}
 
@@ -785,7 +852,27 @@ export const Reports: React.FC = () => {
                   className="cp-select"
                   aria-label="Filter report by branch"
                   value={branchId}
-                  onChange={(e) => updateUserSelection(view, period, e.target.value)}
+                  onChange={(e) => {
+                    const nextBranchId = e.target.value;
+                    const nextTz = nextBranchId
+                      ? getBranchTimeZone(branches.find((br) => br.id === nextBranchId))
+                      : getUniqueBranchTimeZones(branches)[0] || activeTimezone;
+                    const nextToday = nextBranchId
+                      ? getTodayInZone(nextTz)
+                      : getUniqueBranchTimeZones(branches)
+                          .map((z) => getTodayInZone(z))
+                          .sort()
+                          .pop() || todayStr;
+                    let clampedPeriod = period;
+                    if (view === 'daily' && period > nextToday) {
+                      clampedPeriod = nextToday;
+                    } else if (view === 'weekly' && period > getMondayOfWeek(nextToday)) {
+                      clampedPeriod = getMondayOfWeek(nextToday);
+                    } else if (view === 'monthly' && period > nextToday.slice(0, 7)) {
+                      clampedPeriod = nextToday.slice(0, 7);
+                    }
+                    updateUserSelection(view, clampedPeriod, nextBranchId);
+                  }}
                 >
                   <option value="">All branches</option>
                   {branches.map((b) => (
@@ -942,6 +1029,8 @@ export const Reports: React.FC = () => {
             {view === 'daily' && normalizedDaily && (
               <DailyReportView
                 report={normalizedDaily}
+                branchTzMap={branchTzMap}
+                fallbackTz={activeTimezone}
                 isAllBranches={!branchId}
                 sectionResetKey={`${view}:${period}:${branchId}`}
                 onRetry={() => activeQuery.refetch()}
@@ -954,6 +1043,8 @@ export const Reports: React.FC = () => {
             {view === 'weekly' && normalizedWeekly && (
               <WeeklyReportView
                 report={normalizedWeekly}
+                branchTzMap={branchTzMap}
+                fallbackTz={activeTimezone}
                 todayStr={todayStr}
                 sectionResetKey={`${view}:${period}:${branchId}`}
                 onRetry={() => activeQuery.refetch()}
@@ -969,6 +1060,8 @@ export const Reports: React.FC = () => {
             {view === 'monthly' && normalizedMonthly && (
               <MonthlyReportView
                 report={normalizedMonthly}
+                branchTzMap={branchTzMap}
+                fallbackTz={activeTimezone}
                 todayStr={todayStr}
                 minWeekStart={minMonday}
                 sectionResetKey={`${view}:${period}:${branchId}`}

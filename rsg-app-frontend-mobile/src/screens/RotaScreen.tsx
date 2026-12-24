@@ -19,8 +19,16 @@ import { theme } from '../theme';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { api } from '../services/api';
 import { RotaItem } from '../types/shift';
+import { useAuth } from '../context/AuthContext';
+import {
+  formatShiftRangeInZone,
+  getDayOfWeekPlain,
+  getTodayInZone,
+  resolveBranchTimeZone,
+} from '../utils/timezone';
 
 export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
+  const { user } = useAuth();
   const { isUnfolded, horizontalPadding, paneGap, bottomTabClearance } = useResponsiveLayout();
   const [rotaItems, setRotaItems] = useState<RotaItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -50,18 +58,26 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     }, [])
   );
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-
-  const todayShifts = rotaItems.filter((item) => {
+  const isItemActiveToday = (item: RotaItem): boolean => {
+    const itemTz = resolveBranchTimeZone(item, item.shift, user?.branch);
+    const itemTodayStr = getTodayInZone(itemTz);
     const start = String(item.start_date || '').slice(0, 10);
     const end = item.end_date ? String(item.end_date).slice(0, 10) : null;
-    const isExcluded = Boolean(item.excluded_dates?.includes(todayStr));
-    return start <= todayStr && (!end || end >= todayStr) && !isExcluded;
-  });
+    const isExcluded = Boolean(item.excluded_dates?.includes(itemTodayStr));
+    if (start > itemTodayStr || (end && end < itemTodayStr) || isExcluded) return false;
+    if (Array.isArray(item.days_of_week) && item.days_of_week.length > 0) {
+      return item.days_of_week.includes(getDayOfWeekPlain(itemTodayStr));
+    }
+    return true;
+  };
+
+  const todayShifts = rotaItems.filter(isItemActiveToday);
 
   const upcomingShifts = rotaItems.filter((item) => {
+    const itemTz = resolveBranchTimeZone(item, item.shift, user?.branch);
+    const itemTodayStr = getTodayInZone(itemTz);
     const end = item.end_date ? String(item.end_date).slice(0, 10) : null;
-    return !end || end >= todayStr;
+    return !end || end >= itemTodayStr;
   });
 
   const filteredRota =
@@ -74,12 +90,12 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const renderShiftCard = (item: RotaItem, key?: string) => {
     const shift = item.shift;
     const branch = shift.branch;
+    const itemTz = resolveBranchTimeZone(item, shift, user?.branch);
+    const itemTodayStr = getTodayInZone(itemTz);
     const start = String(item.start_date || '').slice(0, 10);
     const end = item.end_date ? String(item.end_date).slice(0, 10) : null;
-    const isToday =
-      start <= todayStr &&
-      (!end || end >= todayStr) &&
-      !item.excluded_dates?.includes(todayStr);
+    const isToday = isItemActiveToday(item);
+    const timeWindowLabel = formatShiftRangeInZone(shift.start_time, shift.end_time, itemTz, itemTodayStr);
 
     return (
       <Card
@@ -119,7 +135,7 @@ export const RotaScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           <View style={styles.metaCell}>
             <Text style={styles.metaCellLabel}>Time Window</Text>
             <Text style={styles.metaCellValue}>
-              {shift.start_time} - {shift.end_time}
+              {timeWindowLabel}
             </Text>
           </View>
 

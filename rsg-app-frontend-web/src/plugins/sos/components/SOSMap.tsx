@@ -3,6 +3,11 @@ import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from 'react-le
 import L from 'leaflet';
 import { ExternalLink, MapPin } from 'lucide-react';
 import type { SosAlert } from '../types';
+import {
+  extractBranchTimeZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+} from '../../../utils/timezone';
 
 interface SOSMapProps {
   alert: SosAlert;
@@ -195,7 +200,9 @@ export const SOSMap: React.FC<SOSMapProps> = ({ alert, height = '320px' }) => {
               <strong>🚨 Guard SOS Location</strong>
               <div>Guard: {alert.user_name || 'Security Officer'}</div>
               <div>Branch: {alert.branch_name}</div>
-              <div>Time: {new Date(alert.server_time).toLocaleTimeString()}</div>
+              <div title={formatUtcTooltip(alert.server_time)}>
+                Time: {formatTimeInZone(alert.server_time, extractBranchTimeZone(alert), { includeSeconds: true })}
+              </div>
             </div>
           </Popup>
         </Marker>

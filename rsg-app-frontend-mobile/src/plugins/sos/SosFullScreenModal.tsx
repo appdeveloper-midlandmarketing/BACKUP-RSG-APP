@@ -16,6 +16,12 @@ import { SosMobileAlert, SosStatus } from './types';
 import { sosMobileApi } from './api';
 import { sosStorage } from './storage';
 import { theme } from '../../theme';
+import { useAuth } from '../../context/AuthContext';
+import {
+  formatDateTimeInZone,
+  formatTimeInZone,
+  resolveBranchTimeZone,
+} from '../../utils/timezone';
 
 interface SosFullScreenModalProps {
   visible: boolean;
@@ -32,6 +38,8 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
   onAlertUpdated,
   controlRoomPhone,
 }) => {
+  const { user } = useAuth();
+  const branchTz = resolveBranchTimeZone(alert, user?.branch);
   const [isUpdatingSafety, setIsUpdatingSafety] = useState(false);
   const [safetyDialogVisible, setSafetyDialogVisible] = useState(false);
   const [safetyNote, setSafetyNote] = useState('');
@@ -282,7 +290,7 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
                     ? 'Device is currently offline. Retrying automatically in background.'
                     : isSending
                     ? 'Transmitting encrypted panic signal and GPS fix.'
-                    : `Received by RSG server at ${new Date(alert.device_time).toLocaleTimeString()}`}
+                    : `Received by RSG server at ${formatTimeInZone(alert.device_time, branchTz, { includeSeconds: true })}`}
                 </Text>
               </View>
             </View>
@@ -309,7 +317,7 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
                 </Text>
                 <Text style={styles.stepDesc}>
                   {isAcknowledged || isResolved
-                    ? `Manager in active incident response${alert.acknowledged_at ? ` (${new Date(alert.acknowledged_at).toLocaleTimeString()})` : ''}.`
+                    ? `Manager in active incident response${alert.acknowledged_at ? ` (${formatTimeInZone(alert.acknowledged_at, branchTz, { includeSeconds: true })})` : ''}.`
                     : 'A manager must review and acknowledge the live alarm siren.'}
                 </Text>
               </View>
@@ -388,7 +396,7 @@ export const SosFullScreenModal: React.FC<SosFullScreenModalProps> = ({
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>Triggered Time:</Text>
               <Text style={styles.detailValue}>
-                {new Date(alert.device_time).toLocaleTimeString()} ({new Date(alert.device_time).toLocaleDateString()})
+                {formatDateTimeInZone(alert.device_time, branchTz, { includeYear: true, includeSeconds: true })}
               </Text>
             </View>
 

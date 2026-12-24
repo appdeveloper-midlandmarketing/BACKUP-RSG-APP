@@ -12,6 +12,11 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import type { OccurrenceEntry } from '../types';
+import {
+  extractBranchTimeZone,
+  formatDateTimeInZone,
+  formatUtcTooltip,
+} from '../../../utils/timezone';
 
 interface EntryDetailModalProps {
   isOpen: boolean;
@@ -43,11 +48,8 @@ export const EntryDetailModal: React.FC<EntryDetailModalProps> = ({
     }
   };
 
-  const formattedEventTime = new Date(entry.time_of_event).toLocaleString('en-GB', {
-    timeZone: 'UTC',
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  const branchTz = extractBranchTimeZone(entry);
+  const formattedEventTime = formatDateTimeInZone(entry.time_of_event, branchTz);
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Occurrence Entry — ${entry.entry_number}`} maxWidth="750px">
@@ -176,9 +178,11 @@ export const EntryDetailModal: React.FC<EntryDetailModalProps> = ({
 
           <div>
             <div style={{ color: 'var(--color-text-muted)', fontSize: '11px', textTransform: 'uppercase' }}>
-              Time of Event (UTC)
+              Time of Event (Branch Time)
             </div>
-            <div style={{ fontWeight: 600, marginTop: '2px' }}>{formattedEventTime}</div>
+            <div style={{ fontWeight: 600, marginTop: '2px' }} title={formatUtcTooltip(entry.time_of_event)}>
+              {formattedEventTime}
+            </div>
           </div>
 
           <div>
@@ -328,8 +332,11 @@ export const EntryDetailModal: React.FC<EntryDetailModalProps> = ({
                         by {ver.author_name}
                       </span>
                     </div>
-                    <span style={{ fontSize: '11px', color: 'var(--color-text-dim)' }}>
-                      {new Date(ver.created_at).toLocaleString('en-GB', { timeZone: 'UTC' })} UTC
+                    <span
+                      style={{ fontSize: '11px', color: 'var(--color-text-dim)' }}
+                      title={formatUtcTooltip(ver.created_at)}
+                    >
+                      {formatDateTimeInZone(ver.created_at, branchTz, { includeSeconds: true })}
                     </span>
                   </div>
 

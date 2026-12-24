@@ -445,14 +445,16 @@ export class PayrollPhaseCService {
     to_date: string;
     period: PayrollPeriod;
     user_id?: string;
+    branch_id?: string;
     mode: 'period' | 'daily';
   }): Promise<ComputedPeriodOrRangeResult> {
-    const { from_date, to_date, period, user_id, mode } = params;
+    const { from_date, to_date, period, user_id, branch_id, mode } = params;
 
     const baseInput = await payrollDataLoader.loadInputs({
       from_date,
       to_date,
       user_id,
+      branch_id,
     });
 
     // Load period adjustments and resolved/ignored exceptions
@@ -1801,6 +1803,7 @@ export class PayrollPhaseCService {
     generatedBy: string;
     generatedByName: string;
     userId?: string;
+    branchId?: string;
     requestId?: string | null;
     actorForAudit?: PayrollActor;
     req?: Request;
@@ -1815,6 +1818,7 @@ export class PayrollPhaseCService {
       generatedBy,
       generatedByName,
       userId,
+      branchId,
       requestId = null,
       actorForAudit,
       req,
@@ -1855,6 +1859,7 @@ export class PayrollPhaseCService {
       to_date: date,
       period,
       user_id: userId,
+      branch_id: branchId,
       mode: 'daily',
     });
 
@@ -1958,6 +1963,76 @@ export class PayrollPhaseCService {
     }
 
     return {
+      target_date: targetDate,
+      regenerated_dates: processedDates,
+      total_records: totalRecords,
+    };
+  }
+
+  /**
+   * Branch-scoped nightly daily pay runner triggered when a branch's local time reaches
+   * settings.daily_pay_generation_time in that branch's IANA time zone.
+   */
+  async runNightlyDailyPayJobForBranch(
+    branchId: string,
+    branchTimezone: string,
+    targetDateOverride?: string
+  ): Promise<{
+    branch_id: string;
+    timezone: string;
+    target_date: string;
+    regenerated_dates: string[];
+    total_records: number;
+  }> {
+    const settings = await payrollService.getSettings();
+    const branchToday = getTodayInTimeZone(branchTimezone);
+    await ensureUpcomingPeriods(branchToday, settings);
+
+    const targetDate = targetDateOverride || addDaysPlainDate(branchToday, -1);
+
+    const inProgressRows: any[] = await prisma.$queryRawUnsafe(
+      `SELECT DISTINCT pdp.work_date
+       FROM payroll_daily_pay pdp
+       JOIN payroll_periods pp ON pp.id = pdp.period_id
+       JOIN users u ON u.id = pdp.user_id
+       WHERE pdp.status = 'IN_PROGRESS'
+         AND pdp.work_date < ?
+         AND u.branch_id = ?
+         AND pp.status NOT IN ('LOCKED', 'APPROVED')
+       ORDER BY pdp.work_date ASC`,
+      targetDate,
+      branchId
+    );
+
+    const datesToProcess = Array.from(
+      new Set([
+        ...inProgressRows.map((r) => String(r.work_date).slice(0, 10)),
+        targetDate,
+      ])
+    ).sort();
+
+    let totalRecords = 0;
+    const processedDates: string[] = [];
+
+    for (const d of datesToProcess) {
+      const period = await ensurePeriodForDate(d, settings);
+      if (period.status === 'LOCKED' || period.status === 'APPROVED') {
+        continue;
+      }
+      const res = await this.generateDailyPayForDate({
+        date: d,
+        branchId,
+        generatedBy: 'job',
+        generatedByName: 'Nightly Payroll Job',
+        requestId: null,
+      });
+      totalRecords += res.records.length;
+      processedDates.push(d);
+    }
+
+    return {
+      branch_id: branchId,
+      timezone: branchTimezone,
       target_date: targetDate,
       regenerated_dates: processedDates,
       total_records: totalRecords,

@@ -4,6 +4,7 @@ import bcrypt from 'bcrypt';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
+import { enrichBranchWithTimeZone } from '../../utils/timezone';
 import {
   CreateClientInput,
   UpdateClientInput,
@@ -204,7 +205,10 @@ export class ClientService {
       throw new AppError('CLIENT_NOT_FOUND', `Client with ID '${id}' was not found`, 404);
     }
 
-    return client;
+    return {
+      ...client,
+      branches: (client.branches || []).map((b) => enrichBranchWithTimeZone(b)),
+    };
   }
 
   /**

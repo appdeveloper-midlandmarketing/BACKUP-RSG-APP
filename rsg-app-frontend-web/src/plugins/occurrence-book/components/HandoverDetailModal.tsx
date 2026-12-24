@@ -11,6 +11,11 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { OccurrenceHandover } from '../types';
+import {
+  extractBranchTimeZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+} from '../../../utils/timezone';
 
 interface HandoverDetailModalProps {
   isOpen: boolean;
@@ -112,15 +117,13 @@ export const HandoverDetailModal: React.FC<HandoverDetailModalProps> = ({
             </span>
           </div>
 
-          <div style={{ fontSize: '12px', color: 'var(--color-text)' }}>
+          <div
+            style={{ fontSize: '12px', color: 'var(--color-text)' }}
+            title={formatUtcTooltip(handover.ack_deadline_at)}
+          >
             Deadline:{' '}
             <strong>
-              {new Date(handover.ack_deadline_at).toLocaleTimeString('en-GB', {
-                timeZone: 'UTC',
-                hour: '2-digit',
-                minute: '2-digit',
-              })}{' '}
-              UTC
+              {formatTimeInZone(handover.ack_deadline_at, extractBranchTimeZone(handover))}
             </strong>{' '}
             ({handover.ack_deadline_minutes} mins window)
           </div>
@@ -144,8 +147,11 @@ export const HandoverDetailModal: React.FC<HandoverDetailModalProps> = ({
               Offgoing Officer
             </div>
             <div style={{ fontWeight: 600, marginTop: '2px' }}>{handover.offgoing_guard_name || 'Guard'}</div>
-            <div style={{ fontSize: '11px', color: 'var(--color-text-dim)', marginTop: '2px' }}>
-              Logged {new Date(handover.created_at).toLocaleTimeString('en-GB', { timeZone: 'UTC' })} UTC
+            <div
+              style={{ fontSize: '11px', color: 'var(--color-text-dim)', marginTop: '2px' }}
+              title={formatUtcTooltip(handover.created_at)}
+            >
+              Logged {formatTimeInZone(handover.created_at, extractBranchTimeZone(handover), { includeSeconds: true })}
             </div>
           </div>
 
@@ -157,8 +163,11 @@ export const HandoverDetailModal: React.FC<HandoverDetailModalProps> = ({
               {handover.acknowledged_by_name || (isPending ? 'Awaiting Next Guard' : 'Acknowledged')}
             </div>
             {handover.acknowledged_at && (
-              <div style={{ fontSize: '11px', color: 'var(--color-text-dim)', marginTop: '2px' }}>
-                at {new Date(handover.acknowledged_at).toLocaleTimeString('en-GB', { timeZone: 'UTC' })} UTC
+              <div
+                style={{ fontSize: '11px', color: 'var(--color-text-dim)', marginTop: '2px' }}
+                title={formatUtcTooltip(handover.acknowledged_at)}
+              >
+                at {formatTimeInZone(handover.acknowledged_at, extractBranchTimeZone(handover), { includeSeconds: true })}
               </div>
             )}
           </div>

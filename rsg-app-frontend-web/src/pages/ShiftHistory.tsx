@@ -23,6 +23,13 @@ import { Input } from '../components/common/Input';
 import { Table } from '../components/common/Table';
 import type { Column } from '../components/common/Table';
 import { ErrorBanner } from '../components/common/ErrorBanner';
+import {
+  extractBranchTimeZone,
+  formatDateTimeInZone,
+  formatShiftRangeInZone,
+  formatUtcTooltip,
+  formatZoneDisplay,
+} from '../utils/timezone';
 
 export const ShiftHistory: React.FC = () => {
   const navigate = useNavigate();
@@ -48,6 +55,18 @@ export const ShiftHistory: React.FC = () => {
   });
 
   const historyItems = data?.items ?? [];
+
+  const uniqueHistoryZones: string[] = Array.from(
+    new Set<string>(
+      historyItems
+        .map((item: any) => item.branchTimeZone)
+        .filter((z: unknown): z is string => typeof z === 'string' && z.length > 0)
+    )
+  );
+  const shiftHistoryTzNote =
+    uniqueHistoryZones.length === 1
+      ? `Times are in ${formatZoneDisplay(uniqueHistoryZones[0])}`
+      : 'Times are shown in each branch\u2019s local time zone (hover timestamps for UTC).';
 
   const restoreMutation = useMutation({
     mutationFn: (shiftId: string) => api.restoreShift(shiftId),
@@ -144,14 +163,21 @@ export const ShiftHistory: React.FC = () => {
     {
       key: 'time',
       header: 'Time Window',
-      render: (row) => (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Clock size={13} style={{ color: 'var(--color-primary)' }} />
-          <span style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '12px' }}>
-            {row.time}
-          </span>
-        </div>
-      ),
+      render: (row) => {
+        const tz = extractBranchTimeZone(row);
+        const label =
+          row.start_time && row.end_time
+            ? formatShiftRangeInZone(row.start_time, row.end_time, tz, row.created_at)
+            : row.time;
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Clock size={13} style={{ color: 'var(--color-primary)' }} />
+            <span style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '12px' }}>
+              {label}
+            </span>
+          </div>
+        );
+      },
     },
     {
       key: 'employee_name',
@@ -192,18 +218,15 @@ export const ShiftHistory: React.FC = () => {
     },
     {
       key: 'created_at',
-      header: 'When',
+      header: 'When (Branch Time)',
       render: (row) => {
-        const d = new Date(row.created_at);
-        const formatted = d.toLocaleDateString('en-GB', {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        });
+        const tz = extractBranchTimeZone(row);
+        const formatted = formatDateTimeInZone(row.created_at, tz);
         return (
-          <span style={{ fontSize: '12px', color: 'var(--color-text-muted)', fontFamily: 'monospace' }}>
+          <span
+            style={{ fontSize: '12px', color: 'var(--color-text-muted)', fontFamily: 'monospace' }}
+            title={formatUtcTooltip(row.created_at)}
+          >
             {formatted}
           </span>
         );
@@ -344,6 +367,9 @@ export const ShiftHistory: React.FC = () => {
           </h1>
           <p style={{ color: 'var(--color-text-muted)', margin: 0, fontSize: '14px' }}>
             Auditable, immutable archive of deleted shifts and removed guard assignments.
+          </p>
+          <p style={{ color: 'var(--color-text-dim)', margin: '4px 0 0 0', fontSize: '12px' }}>
+            {shiftHistoryTzNote}
           </p>
         </div>
 

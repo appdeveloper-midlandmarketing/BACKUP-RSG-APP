@@ -26,6 +26,13 @@ import {
   type PermissionDurationType,
   type HalfDayPeriod as PermHalfDayPeriod,
 } from '../permissions';
+import { useAuth } from '../../context/AuthContext';
+import {
+  diffDaysPlain,
+  formatShiftRangeInZone,
+  getTodayInZone,
+  resolveBranchTimeZone,
+} from '../../utils/timezone';
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB limit
 const HOUR_PRESETS = [1, 2, 3, 4];
@@ -54,8 +61,10 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
   initialStartDate,
   initialEndDate,
 }) => {
+  const { user } = useAuth();
   const insets = useSafeAreaInsets();
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const branchTz = useMemo(() => resolveBranchTimeZone(user?.branch), [user?.branch]);
+  const todayStr = useMemo(() => getTodayInZone(branchTz), [branchTz]);
 
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [selectedTypeId, setSelectedTypeId] = useState<string>('');
@@ -132,17 +141,12 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
     }
   }, [isSingleDay, isHalfDay]);
 
-  // Calculate day count
+  // Calculate day count (plain YYYY-MM-DD math, never new Date("YYYY-MM-DD"))
   const calculatedDays = useMemo(() => {
     if (!startDate || !endDate) return 0;
     if (endDate < startDate) return 0;
     if (isSingleDay && isHalfDay) return 0.5;
-
-    const start = new Date(`${startDate}T00:00:00`);
-    const end = new Date(`${endDate}T00:00:00`);
-    const diffTime = Math.abs(end.getTime() - start.getTime());
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-    return diffDays;
+    return diffDaysPlain(startDate, endDate) + 1;
   }, [startDate, endDate, isSingleDay, isHalfDay]);
 
   const handlePickImage = async () => {
@@ -639,7 +643,7 @@ export const ApplyLeaveModal: React.FC<ApplyLeaveModalProps> = ({
                     color={theme.colors.primary}
                   />
                   <Text style={styles.permPreviewText}>
-                    Cover Window: {permStartTime} – {permComputedEndTime} (
+                    Cover Window: {formatShiftRangeInZone(permStartTime, permComputedEndTime, branchTz, permDate)} (
                     {permDurationType === 'half_day' ? 4 : permHours}h)
                   </Text>
                 </View>

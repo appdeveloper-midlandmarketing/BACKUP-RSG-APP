@@ -35,6 +35,11 @@ import type {
 } from './GlobeCanvas3D';
 import { StaticEarthFallback } from './StaticEarthFallback';
 import { WidgetErrorBoundary } from './WidgetErrorBoundary';
+import {
+  formatBranchZoneName,
+  formatTimeInZone,
+  getBranchTimeZone,
+} from '../../utils/timezone';
 
 const LazyGlobeCanvas3D = lazy(() => import('./GlobeCanvas3D'));
 
@@ -1078,6 +1083,12 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
                       {formatBranchStatusWords(
                         activeFloatPin.guardsOnDutyCount,
                         activeFloatPin.openExceptions.length
+                      )}{' '}
+                      &bull;{' '}
+                      {formatBranchZoneName(
+                        getBranchTimeZone(activeFloatPin.branch),
+                        new Date(),
+                        activeFloatPin.branch.timeZoneLabel
                       )}
                     </div>
                   </div>
@@ -1127,11 +1138,15 @@ export const GlobeStage: React.FC<GlobeStageProps> = React.memo(
                   <div className="cp-float-guards">
                     {activeFloatPin.branch.on_duty_guards.slice(0, 5).map((g, idx) => {
                       const initials = getInitials(g.name, 'SO');
+                      const bTz = getBranchTimeZone(activeFloatPin.branch);
+                      const inLabel = g.clock_in_time
+                        ? ` • In ${formatTimeInZone(g.clock_in_time, g.branchTimeZone || bTz)}`
+                        : '';
                       return (
                         <span
                           key={`${g.name}-${idx}`}
                           className="cp-float-guard-chip"
-                          title={`On duty (${g.shift})`}
+                          title={`On duty (${g.shift})${inLabel}`}
                         >
                           <span className="cp-float-guard-init">{initials}</span>
                           <span className="cp-float-guard-name">{initials}</span>

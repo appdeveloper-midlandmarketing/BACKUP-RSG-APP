@@ -28,6 +28,13 @@ import { SOSMap } from '../components/SOSMap';
 import { ResolveSosModal } from '../components/ResolveSosModal';
 import { AcknowledgeModal } from '../components/AcknowledgeModal';
 import { AddNoteModal } from '../components/AddNoteModal';
+import {
+  extractBranchTimeZone,
+  formatDateInZone,
+  formatDateTimeInZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+} from '../../../utils/timezone';
 
 export const SOSPage: React.FC = () => {
   const { id: paramId } = useParams<{ id?: string }>();
@@ -563,10 +570,12 @@ export const SOSPage: React.FC = () => {
                       borderTop: '1px solid var(--color-border)',
                     }}
                   >
-                    <span>
-                      Triggered: {new Date(item.server_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                    <span title={formatUtcTooltip(item.server_time)}>
+                      Triggered: {formatTimeInZone(item.server_time, extractBranchTimeZone(item), { includeSeconds: true })}
                     </span>
-                    <span>{new Date(item.server_time).toLocaleDateString()}</span>
+                    <span title={formatUtcTooltip(item.server_time)}>
+                      {formatDateInZone(item.server_time, extractBranchTimeZone(item))}
+                    </span>
                   </div>
                 </div>
               );
@@ -741,14 +750,14 @@ export const SOSPage: React.FC = () => {
                   </div>
                   <div>
                     <div style={{ color: 'var(--color-text-muted)' }}>Device Time (Guard):</div>
-                    <strong style={{ color: 'var(--color-text)' }}>
-                      {new Date(currentAlert.device_time).toLocaleString()}
+                    <strong style={{ color: 'var(--color-text)' }} title={formatUtcTooltip(currentAlert.device_time)}>
+                      {formatDateTimeInZone(currentAlert.device_time, extractBranchTimeZone(currentAlert), { includeSeconds: true })}
                     </strong>
                   </div>
                   <div>
-                    <div style={{ color: 'var(--color-text-muted)' }}>Server Log Time (UTC):</div>
-                    <strong style={{ color: 'var(--color-text)' }}>
-                      {new Date(currentAlert.server_time).toUTCString()}
+                    <div style={{ color: 'var(--color-text-muted)' }}>Server Log Time:</div>
+                    <strong style={{ color: 'var(--color-text)' }} title={formatUtcTooltip(currentAlert.server_time)}>
+                      {formatDateTimeInZone(currentAlert.server_time, extractBranchTimeZone(currentAlert), { includeSeconds: true })}
                     </strong>
                   </div>
                 </div>
@@ -903,8 +912,8 @@ export const SOSPage: React.FC = () => {
                               <span style={{ fontSize: '13px', fontWeight: 700, color: dotColor }}>
                                 {step.action.replace(/_/g, ' ')}
                               </span>
-                              <span style={{ fontSize: '11px', color: 'var(--color-text-dim)' }}>
-                                {new Date(step.created_at).toLocaleString()}
+                              <span style={{ fontSize: '11px', color: 'var(--color-text-dim)' }} title={formatUtcTooltip(step.created_at)}>
+                                {formatDateTimeInZone(step.created_at, extractBranchTimeZone(currentAlert), { includeSeconds: true })}
                               </span>
                             </div>
 

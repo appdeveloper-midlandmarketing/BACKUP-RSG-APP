@@ -15,11 +15,14 @@ import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
 import type { OccurrenceHandover } from './types';
 import { occurrenceBookApi } from './api';
+import { useAuth } from '../../context/AuthContext';
+import { formatDateTimeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 interface HandoverDetailModalProps {
   visible: boolean;
   onClose: () => void;
   handover: OccurrenceHandover | null;
+  branchTimeZone?: string | null;
   onSuccess: () => void;
 }
 
@@ -27,8 +30,10 @@ export const HandoverDetailModal: React.FC<HandoverDetailModalProps> = ({
   visible,
   onClose,
   handover,
+  branchTimeZone,
   onSuccess,
 }) => {
+  const { user } = useAuth();
   const [ackNotes, setAckNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -36,6 +41,7 @@ export const HandoverDetailModal: React.FC<HandoverDetailModalProps> = ({
   if (!handover) return null;
 
   const isPending = handover.status === 'pending' || handover.status === 'overdue';
+  const handoverTz = resolveBranchTimeZone(handover, branchTimeZone, user?.branch);
 
   const handleAcknowledge = async () => {
     setIsSubmitting(true);
@@ -84,7 +90,7 @@ export const HandoverDetailModal: React.FC<HandoverDetailModalProps> = ({
                 />
               </View>
               <Text style={styles.modalSubtitle}>
-                {handover.branch_name || 'Site Location'} • {new Date(handover.created_at).toLocaleString()}
+                {handover.branch_name || 'Site Location'} • {formatDateTimeInZone(handover.created_at, handoverTz, { includeYear: true })}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} disabled={isSubmitting}>
@@ -117,7 +123,7 @@ export const HandoverDetailModal: React.FC<HandoverDetailModalProps> = ({
                   <View style={styles.metaCol}>
                     <Text style={styles.metaLabel}>Acknowledged Time</Text>
                     <Text style={styles.metaValue}>
-                      {new Date(handover.acknowledged_at).toLocaleString()}
+                      {formatDateTimeInZone(handover.acknowledged_at, handoverTz, { includeYear: true })}
                     </Text>
                   </View>
                 </View>

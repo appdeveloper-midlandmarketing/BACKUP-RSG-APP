@@ -10,6 +10,8 @@ import type { Column } from '../components/common/Table';
 import { Modal } from '../components/common/Modal';
 import { ErrorBanner } from '../components/common/ErrorBanner';
 import { LocationPickerMap } from '../components/common/LocationPickerMap';
+import { BranchTimezoneField } from '../components/common/BranchTimezoneField';
+import { extractBranchTimeZone, formatZoneDisplay, isValidIanaTimeZone } from '../utils/timezone';
 
 export const Branches: React.FC = () => {
   const queryClient = useQueryClient();
@@ -26,7 +28,19 @@ export const Branches: React.FC = () => {
   const [lat, setLat] = useState('');
   const [lng, setLng] = useState('');
   const [radiusM, setRadiusM] = useState('150');
+  const [createTimezone, setCreateTimezone] = useState('');
+  const [createTzFromPin, setCreateTzFromPin] = useState(false);
+  const [createTzDetecting, setCreateTzDetecting] = useState(false);
+  const [createTzError, setCreateTzError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Edit Branch timezone states & shift-change confirmation
+  const [editOriginalTimezone, setEditOriginalTimezone] = useState('');
+  const [editTzFromPin, setEditTzFromPin] = useState(false);
+  const [editTzDetecting, setEditTzDetecting] = useState(false);
+  const [editTzError, setEditTzError] = useState<string | null>(null);
+  const [editFormError, setEditFormError] = useState<string | null>(null);
+  const [tzConfirmMessage, setTzConfirmMessage] = useState<string | null>(null);
 
   // Query all clients for selection
   const { data: clientsData } = useQuery({
@@ -68,6 +82,9 @@ export const Branches: React.FC = () => {
       setLat('');
       setLng('');
       setRadiusM('150');
+      setCreateTimezone('');
+      setCreateTzFromPin(false);
+      setCreateTzError(null);
       setFormError(null);
     },
     onError: (err: any) => setFormError(err.message),
@@ -78,9 +95,19 @@ export const Branches: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['branches'] });
       queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['shifts'] });
       setEditBranch(null);
+      setEditFormError(null);
+      setTzConfirmMessage(null);
     },
-    onError: (err: any) => setFormError(err.message),
+    onError: (err: any) => {
+      if (err?.code === 'TIMEZONE_CHANGE_CONFIRMATION_REQUIRED' || err?.status === 409) {
+        setTzConfirmMessage(err.message);
+        setEditFormError(null);
+      } else {
+        setEditFormError(err.message);
+      }
+    },
   });
 
   const disableMutation = useMutation({
@@ -93,9 +120,42 @@ export const Branches: React.FC = () => {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['branches'] }),
   });
 
+  const detectForCreatePin = async (newLat: number, newLng: number) => {
+    setCreateTzDetecting(true);
+    setCreateTzError(null);
+    try {
+      const res = await api.detectBranchTimezone(newLat, newLng);
+      setCreateTimezone(res.timeZone);
+      setCreateTzFromPin(true);
+    } catch (err: any) {
+      setCreateTzError(err?.message || 'Could not detect time zone from this pin. Choose one manually.');
+    } finally {
+      setCreateTzDetecting(false);
+    }
+  };
+
+  const detectForEditPin = async (newLat: number, newLng: number) => {
+    setEditTzDetecting(true);
+    setEditTzError(null);
+    try {
+      const res = await api.detectBranchTimezone(newLat, newLng);
+      setEditBranch((prev: any) => (prev ? { ...prev, timeZone: res.timeZone, timezone: res.timeZone } : prev));
+      setEditTzFromPin(true);
+      setTzConfirmMessage(null);
+    } catch (err: any) {
+      setEditTzError(err?.message || 'Could not detect time zone from this pin. Choose one manually.');
+    } finally {
+      setEditTzDetecting(false);
+    }
+  };
+
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    if (!isValidIanaTimeZone(createTimezone)) {
+      setFormError('A branch cannot be saved without a time zone. Pin a location on the map or choose a time zone.');
+      return;
+    }
     const latNum = lat !== '' ? Number(lat) : undefined;
     const lngNum = lng !== '' ? Number(lng) : undefined;
     createMutation.mutate({
@@ -105,13 +165,25 @@ export const Branches: React.FC = () => {
       lat: latNum,
       lng: lngNum,
       radius_m: Number(radiusM),
+      timeZone: createTimezone,
       is_active: true,
     });
   };
 
-  const handleEditSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitEditBranch = (confirmTimezoneChange: boolean) => {
     if (!editBranch) return;
+    setEditFormError(null);
+    const nextTz = editBranch.timeZone || editBranch.timezone || '';
+    if (!isValidIanaTimeZone(nextTz)) {
+      setEditFormError('A branch cannot be saved without a time zone.');
+      return;
+    }
+    const tzChanged = nextTz !== editOriginalTimezone;
+    const shiftCount = Number(editBranch._count?.shifts ?? 0);
+    if (tzChanged && shiftCount > 0 && !confirmTimezoneChange) {
+      setTzConfirmMessage(`This changes when ${shiftCount} shifts start in real time`);
+      return;
+    }
     updateMutation.mutate({
       id: editBranch.id,
       data: {
@@ -120,8 +192,15 @@ export const Branches: React.FC = () => {
         lat: Number(editBranch.lat),
         lng: Number(editBranch.lng),
         radius_m: Number(editBranch.radius_m),
+        timeZone: nextTz,
+        confirm_timezone_change: confirmTimezoneChange,
       },
     });
+  };
+
+  const handleEditSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitEditBranch(false);
   };
 
   const columns: Column<any>[] = [
@@ -191,6 +270,9 @@ export const Branches: React.FC = () => {
           <div style={{ fontSize: '11px', color: 'var(--color-primary)' }}>
             Radius: {row.radius_m}m
           </div>
+          <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', marginTop: '2px' }}>
+            {formatZoneDisplay(extractBranchTimeZone(row))}
+          </div>
         </div>
       ),
     },
@@ -212,7 +294,15 @@ export const Branches: React.FC = () => {
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => setEditBranch({ ...row })}
+            onClick={() => {
+              const tz = row.timeZone || row.timezone || '';
+              setEditBranch({ ...row, timeZone: tz });
+              setEditOriginalTimezone(tz);
+              setEditTzFromPin(false);
+              setEditTzError(null);
+              setEditFormError(null);
+              setTzConfirmMessage(null);
+            }}
             leftIcon={<Edit2 size={13} />}
           >
             Edit
@@ -448,9 +538,23 @@ export const Branches: React.FC = () => {
               onPositionChange={(newLat, newLng) => {
                 setLat(newLat.toFixed(6));
                 setLng(newLng.toFixed(6));
+                void detectForCreatePin(newLat, newLng);
               }}
               height="220px"
             />
+            <div style={{ marginTop: '6px' }}>
+              <BranchTimezoneField
+                timeZone={createTimezone}
+                detectedFromPin={createTzFromPin}
+                isDetecting={createTzDetecting}
+                detectionError={createTzError}
+                onChange={(nextTz) => {
+                  setCreateTimezone(nextTz);
+                  setCreateTzFromPin(false);
+                  setCreateTzError(null);
+                }}
+              />
+            </div>
             {/* Read-only coordinate display */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '4px' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -505,7 +609,12 @@ export const Branches: React.FC = () => {
             <Button type="button" variant="secondary" onClick={() => setCreateModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" isLoading={createMutation.isPending}>
+            <Button
+              type="submit"
+              variant="primary"
+              isLoading={createMutation.isPending}
+              disabled={!isValidIanaTimeZone(createTimezone) || createTzDetecting}
+            >
               Create Branch
             </Button>
           </div>
@@ -521,6 +630,61 @@ export const Branches: React.FC = () => {
       >
         {editBranch && (
           <form onSubmit={handleEditSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {editFormError && (
+              <div
+                style={{
+                  padding: '10px',
+                  backgroundColor: 'var(--color-danger-bg)',
+                  color: 'var(--color-danger)',
+                  borderRadius: 'var(--radius-md)',
+                  fontSize: '13px',
+                }}
+              >
+                {editFormError}
+              </div>
+            )}
+
+            {tzConfirmMessage && (
+              <div
+                style={{
+                  padding: '12px',
+                  backgroundColor: 'var(--color-warning-bg)',
+                  border: '1px solid var(--color-warning)',
+                  borderRadius: 'var(--radius-md)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--color-text)' }}>
+                  Confirm time zone change
+                </div>
+                <div style={{ fontSize: '13px', color: 'var(--color-text)' }}>
+                  {tzConfirmMessage}. Do you want to update this branch's time zone from{' '}
+                  <strong>{editOriginalTimezone}</strong> to{' '}
+                  <strong>{editBranch.timeZone || editBranch.timezone}</strong>?
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setTzConfirmMessage(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    isLoading={updateMutation.isPending}
+                    onClick={() => submitEditBranch(true)}
+                  >
+                    Confirm &amp; Save
+                  </Button>
+                </div>
+              </div>
+            )}
             {/* Reassign Client if needed */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--color-text-muted)' }}>
@@ -588,11 +752,26 @@ export const Branches: React.FC = () => {
                 lat={editBranch.lat ? Number(editBranch.lat) : 0}
                 lng={editBranch.lng ? Number(editBranch.lng) : 0}
                 radiusM={Number(editBranch.radius_m) || 150}
-                onPositionChange={(newLat, newLng) =>
-                  setEditBranch({ ...editBranch, lat: newLat.toFixed(6), lng: newLng.toFixed(6) })
-                }
+                onPositionChange={(newLat, newLng) => {
+                  setEditBranch({ ...editBranch, lat: newLat.toFixed(6), lng: newLng.toFixed(6) });
+                  void detectForEditPin(newLat, newLng);
+                }}
                 height="220px"
               />
+              <div style={{ marginTop: '6px' }}>
+                <BranchTimezoneField
+                  timeZone={editBranch.timeZone || editBranch.timezone || ''}
+                  detectedFromPin={editTzFromPin}
+                  isDetecting={editTzDetecting}
+                  detectionError={editTzError}
+                  onChange={(nextTz) => {
+                    setEditBranch({ ...editBranch, timeZone: nextTz, timezone: nextTz });
+                    setEditTzFromPin(false);
+                    setEditTzError(null);
+                    setTzConfirmMessage(null);
+                  }}
+                />
+              </div>
               {/* Read-only coordinate display */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '4px' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -645,7 +824,12 @@ export const Branches: React.FC = () => {
               <Button type="button" variant="secondary" onClick={() => setEditBranch(null)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" isLoading={updateMutation.isPending}>
+              <Button
+                type="submit"
+                variant="primary"
+                isLoading={updateMutation.isPending}
+                disabled={!isValidIanaTimeZone(editBranch.timeZone || editBranch.timezone || '') || editTzDetecting}
+              >
                 Save Changes
               </Button>
             </div>

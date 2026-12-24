@@ -301,6 +301,91 @@
         }
       }
     },
+    "/shifts/import": {
+      "post": {
+        "tags": [
+          "Shifts"
+        ],
+        "summary": "Bulk import shifts from an Excel (.xlsx) file",
+        "description": "Imports shifts from an Excel workbook. Every imported shift automatically defaults to check_type = gps. If a legacy file still contains a check_type or check_in_type column, the column is ignored and the response includes the warning \"Ignored columns: check_in_type\".",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              },
+              "example": {
+                "file": "(binary file data)"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Shift import summary and row-by-row error report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Shift import summary and row-by-row error report"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid Excel file or parsing error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - Manager role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
     "/shifts/rota": {
       "get": {
         "tags": [
@@ -2183,7 +2268,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Upcoming rota schedule with shift and branch details",
+            "description": "Upcoming rota schedule with shift, branch details (timeZone, timeZoneLabel), and additive branchTimeZone on each item",
             "content": {
               "application/json": {
                 "schema": {
@@ -2191,7 +2276,7 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "Upcoming rota schedule with shift and branch details"
+                  "message": "Upcoming rota schedule with shift, branch details (timeZone, timeZoneLabel), and additive branchTimeZone on each item"
                 }
               }
             }
@@ -2267,7 +2352,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Management dashboard operational metrics",
+            "description": "Management dashboard operational metrics (activeEmployees and recentAlerts include additive branchTimeZone and branch timeZone/timeZoneLabel)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2275,7 +2360,7 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "Management dashboard operational metrics"
+                  "message": "Management dashboard operational metrics (activeEmployees and recentAlerts include additive branchTimeZone and branch timeZone/timeZoneLabel)"
                 }
               }
             }
@@ -2340,7 +2425,7 @@
         ],
         "responses": {
           "200": {
-            "description": "List of alerts",
+            "description": "List of alerts (each alert includes additive branchTimeZone and branch timeZone/timeZoneLabel)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2348,7 +2433,7 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "List of alerts"
+                  "message": "List of alerts (each alert includes additive branchTimeZone and branch timeZone/timeZoneLabel)"
                 }
               }
             }
@@ -4918,6 +5003,16 @@
                     "default": 100,
                     "example": 120
                   },
+                  "timeZone": {
+                    "type": "string",
+                    "description": "Optional IANA time zone override (auto-detected offline from lat/lng when omitted)",
+                    "example": "Asia/Kolkata"
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "description": "Alias for timeZone (IANA identifier)",
+                    "example": "Asia/Kolkata"
+                  },
                   "is_active": {
                     "type": "boolean",
                     "default": true,
@@ -4931,6 +5026,8 @@
                 "lat": 53.480759,
                 "lng": -2.242631,
                 "radius_m": 120,
+                "timeZone": "Asia/Kolkata",
+                "timezone": "Asia/Kolkata",
                 "is_active": true
               }
             }
@@ -4938,7 +5035,7 @@
         },
         "responses": {
           "201": {
-            "description": "Branch successfully created",
+            "description": "Branch successfully created (includes timezone, timeZone, and timeZoneLabel)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4946,7 +5043,7 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "Branch successfully created"
+                  "message": "Branch successfully created (includes timezone, timeZone, and timeZoneLabel)"
                 }
               }
             }
@@ -5197,6 +5294,96 @@
         }
       }
     },
+    "/branches/detect-timezone": {
+      "get": {
+        "tags": [
+          "Branches"
+        ],
+        "summary": "Detect IANA time zone offline from branch map coordinates (Manager only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lat",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            },
+            "example": 12.9716
+          },
+          {
+            "in": "query",
+            "name": "lng",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            },
+            "example": 77.5946
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Detected IANA time zone and short label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "timeZone": {
+                          "type": "string",
+                          "example": "Asia/Kolkata"
+                        },
+                        "timezone": {
+                          "type": "string",
+                          "example": "Asia/Kolkata"
+                        },
+                        "timeZoneLabel": {
+                          "type": "string",
+                          "example": "IST"
+                        },
+                        "source": {
+                          "type": "string",
+                          "example": "map_pin"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid coordinates or unable to detect time zone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
     "/branches/{id}": {
       "get": {
         "tags": [
@@ -5315,6 +5502,20 @@
                     "type": "number",
                     "example": 150
                   },
+                  "timeZone": {
+                    "type": "string",
+                    "description": "Optional IANA time zone override (re-detected from lat/lng if coordinates move and no override is passed)",
+                    "example": "Asia/Kolkata"
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "description": "Alias for timeZone"
+                  },
+                  "confirm_timezone_change": {
+                    "type": "boolean",
+                    "description": "Required to be true when changing the time zone of a branch that already has shifts",
+                    "example": true
+                  },
                   "is_active": {
                     "type": "boolean",
                     "example": true
@@ -5327,6 +5528,9 @@
                 "lat": 53.480759,
                 "lng": -2.242631,
                 "radius_m": 150,
+                "timeZone": "Asia/Kolkata",
+                "timezone": "sample_string",
+                "confirm_timezone_change": true,
                 "is_active": true
               }
             }
@@ -5334,7 +5538,7 @@
         },
         "responses": {
           "200": {
-            "description": "Branch successfully updated",
+            "description": "Branch successfully updated (includes timezone, timeZone, and timeZoneLabel)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5342,7 +5546,7 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "Branch successfully updated"
+                  "message": "Branch successfully updated (includes timezone, timeZone, and timeZoneLabel)"
                 }
               }
             }
@@ -5379,6 +5583,16 @@
           },
           "404": {
             "description": "Branch not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Confirmation required when changing time zone of a branch that has shifts",
             "content": {
               "application/json": {
                 "schema": {
@@ -6306,7 +6520,7 @@
           "Attendance"
         ],
         "summary": "Employee shift check-in",
-        "description": "Checks in to an assigned shift. Enforces geofencing, single active shift, early start restrictions, and 5-minute clock rounding. Idempotent via request_id.",
+        "description": "Checks in to an assigned shift. Enforces geofencing, single active shift, early start restrictions (evaluated in the branch IANA time zone), and 5-minute clock rounding. Idempotent via request_id. Response includes additive branchTimeZone.",
         "security": [
           {
             "bearerAuth": []
@@ -6396,7 +6610,7 @@
         },
         "responses": {
           "201": {
-            "description": "Check-in successful",
+            "description": "Check-in successful (includes additive branchTimeZone and branch timeZone/timeZoneLabel)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6404,7 +6618,7 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "Check-in successful"
+                  "message": "Check-in successful (includes additive branchTimeZone and branch timeZone/timeZoneLabel)"
                 }
               }
             }

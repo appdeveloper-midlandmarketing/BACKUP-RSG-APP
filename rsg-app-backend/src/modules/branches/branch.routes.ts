@@ -9,6 +9,7 @@ import {
   deleteBranchHandler,
   restoreBranchHandler,
   getBranchHistoryHandler,
+  detectTimezoneHandler,
 } from './branch.controller';
 import { authenticate, requireRole } from '../../middleware/auth';
 
@@ -55,13 +56,21 @@ router.use(authenticate, requireRole('manager'));
  *                 type: number
  *                 default: 100
  *                 example: 120
+ *               timeZone:
+ *                 type: string
+ *                 description: Optional IANA time zone override (auto-detected offline from lat/lng when omitted)
+ *                 example: Asia/Kolkata
+ *               timezone:
+ *                 type: string
+ *                 description: Alias for timeZone (IANA identifier)
+ *                 example: Asia/Kolkata
  *               is_active:
  *                 type: boolean
  *                 default: true
  *                 example: true
  *     responses:
  *       201:
- *         description: Branch successfully created
+ *         description: Branch successfully created (includes timezone, timeZone, and timeZoneLabel)
  *       400:
  *         description: Validation error
  *         content:
@@ -210,6 +219,65 @@ router.get('/', listBranchesHandler);
  *       500:
  *         $ref: '#/components/responses/InternalServerError'
  */
+/**
+ * @openapi
+ * /branches/detect-timezone:
+ *   get:
+ *     tags:
+ *       - Branches
+ *     summary: Detect IANA time zone offline from branch map coordinates (Manager only)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: lat
+ *         required: true
+ *         schema:
+ *           type: number
+ *           format: double
+ *         example: 12.9716
+ *       - in: query
+ *         name: lng
+ *         required: true
+ *         schema:
+ *           type: number
+ *           format: double
+ *         example: 77.5946
+ *     responses:
+ *       200:
+ *         description: Detected IANA time zone and short label
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     timeZone:
+ *                       type: string
+ *                       example: Asia/Kolkata
+ *                     timezone:
+ *                       type: string
+ *                       example: Asia/Kolkata
+ *                     timeZoneLabel:
+ *                       type: string
+ *                       example: IST
+ *                     source:
+ *                       type: string
+ *                       example: map_pin
+ *       400:
+ *         description: Invalid coordinates or unable to detect time zone
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiError'
+ */
+router.get('/detect-timezone', detectTimezoneHandler);
+
 router.get('/history', getBranchHistoryHandler);
 
 /**
@@ -288,12 +356,29 @@ router.get('/:id', getBranchHandler);
  *               radius_m:
  *                 type: number
  *                 example: 150
+ *               timeZone:
+ *                 type: string
+ *                 description: Optional IANA time zone override (re-detected from lat/lng if coordinates move and no override is passed)
+ *                 example: Asia/Kolkata
+ *               timezone:
+ *                 type: string
+ *                 description: Alias for timeZone
+ *               confirm_timezone_change:
+ *                 type: boolean
+ *                 description: Required to be true when changing the time zone of a branch that already has shifts
+ *                 example: true
  *               is_active:
  *                 type: boolean
  *                 example: true
  *     responses:
  *       200:
- *         description: Branch successfully updated
+ *         description: Branch successfully updated (includes timezone, timeZone, and timeZoneLabel)
+ *       409:
+ *         description: Confirmation required when changing time zone of a branch that has shifts
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiError'
  *       400:
  *         description: Validation error
  *         content:

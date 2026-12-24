@@ -9,6 +9,12 @@ import {
   FileCheck,
 } from 'lucide-react';
 import { welfareApi } from '../api';
+import {
+  extractBranchTimeZone,
+  formatDateInZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+} from '../../../utils/timezone';
 
 interface AttendanceWelfareRowProps {
   attendanceId: string;
@@ -71,7 +77,7 @@ export const AttendanceWelfareRow: React.FC<AttendanceWelfareRowProps> = ({
           }}
         >
           {checks.map((check, idx) => {
-            const scheduled = new Date(check.scheduled_time);
+            const tz = extractBranchTimeZone(check);
             return (
               <div
                 key={check.id}
@@ -114,13 +120,19 @@ export const AttendanceWelfareRow: React.FC<AttendanceWelfareRowProps> = ({
                   )}
                 </div>
 
-                <div style={{ color: 'var(--color-text)', fontFamily: 'monospace' }}>
-                  Due: {scheduled.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ({scheduled.toLocaleDateString()})
+                <div
+                  style={{ color: 'var(--color-text)', fontFamily: 'monospace' }}
+                  title={formatUtcTooltip(check.scheduled_time)}
+                >
+                  Due: {formatTimeInZone(check.scheduled_time, tz)} ({formatDateInZone(check.scheduled_time, tz)})
                 </div>
 
                 {check.answered_at && (
-                  <div style={{ color: 'var(--color-success)', fontSize: '11px' }}>
-                    Answered: {new Date(check.answered_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                  <div
+                    style={{ color: 'var(--color-success)', fontSize: '11px' }}
+                    title={formatUtcTooltip(check.answered_at)}
+                  >
+                    Answered: {formatTimeInZone(check.answered_at, tz, { includeSeconds: true })}
                   </div>
                 )}
 

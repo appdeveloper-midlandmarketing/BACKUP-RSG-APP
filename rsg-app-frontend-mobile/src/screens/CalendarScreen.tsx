@@ -30,6 +30,18 @@ import {
   permissionsApi,
   type PermissionRequest,
 } from '../plugins/permissions';
+import {
+  formatPlainDate,
+  formatShiftRangeInZone,
+  formatTimeInZone,
+  getDayOfWeekPlain,
+  getDaysInMonthPlain,
+  getLocalPartsInZone,
+  getTodayInZone,
+  parsePlainDate,
+  resolveBranchTimeZone,
+  toPlainDate,
+} from '../utils/timezone';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = [
@@ -47,18 +59,10 @@ const MONTHS = [
   'December',
 ];
 
-const toIsoDate = (d: Date): string => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
-
-const formatTimeShort = (iso?: string | null): string => {
+const formatTimeShort = (iso: string | null | undefined, timeZone: string): string => {
   if (!iso) return '--:--';
-  const parsed = new Date(iso);
-  if (isNaN(parsed.getTime())) return '--:--';
-  return parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const formatted = formatTimeInZone(iso, timeZone);
+  return formatted === '—' ? '--:--' : formatted;
 };
 
 const formatBreakDuration = (att: AttendanceRecord): string => {
@@ -94,7 +98,10 @@ const formatBreakDuration = (att: AttendanceRecord): string => {
   return `${seconds}s`;
 };
 
-const getAttendanceDateKey = (rec: AttendanceRecord): string | null => {
+const getAttendanceDateKey = (
+  rec: AttendanceRecord,
+  fallbackBranch: unknown
+): string | null => {
   if (rec.date && /^\d{4}-\d{2}-\d{2}$/.test(String(rec.date).slice(0, 10)) && !rec.check_in_at) {
     return String(rec.date).slice(0, 10);
   }
@@ -102,9 +109,8 @@ const getAttendanceDateKey = (rec: AttendanceRecord): string | null => {
   if (!raw) return null;
   const str = String(raw);
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
-  const parsed = new Date(str);
-  if (!isNaN(parsed.getTime())) return toIsoDate(parsed);
-  return str.slice(0, 10);
+  const recTz = resolveBranchTimeZone(rec, fallbackBranch);
+  return getLocalPartsInZone(str, recTz).date;
 };
 
 const isRotaActiveOnDate = (item: RotaItem, dateStr: string, dayOfWeek: number): boolean => {
@@ -121,13 +127,6 @@ const isRotaActiveOnDate = (item: RotaItem, dateStr: string, dayOfWeek: number):
 
 export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { user } = useAuth();
-  const today = useMemo(() => new Date(), []);
-  const todayStr = useMemo(() => toIsoDate(today), [today]);
-
-  const [viewMonth, setViewMonth] = useState<Date>(
-    () => new Date(today.getFullYear(), today.getMonth(), 1)
-  );
-  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const insets = useSafeAreaInsets();
   const { isUnfolded, horizontalPadding, paneGap } = useResponsiveLayout();
   const [rotaItems, setRotaItems] = useState<RotaItem[]>([]);
@@ -138,6 +137,22 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
   const [actingPermId, setActingPermId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [serverError, setServerError] = useState<string | null>(null);
+
+  const primaryBranchTz = useMemo(
+    () => resolveBranchTimeZone(rotaItems[0], user?.branch),
+    [rotaItems, user?.branch]
+  );
+  const todayStr = useMemo(() => getTodayInZone(primaryBranchTz), [primaryBranchTz]);
+  const todayParts = useMemo(
+    () => parsePlainDate(todayStr) || { year: 2026, month: 1, day: 1 },
+    [todayStr]
+  );
+
+  const [viewMonth, setViewMonth] = useState<{ year: number; month: number }>(() => ({
+    year: todayParts.year,
+    month: todayParts.month,
+  }));
+  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
 
   const loadCalendarData = useCallback(async () => {
     setServerError(null);
@@ -176,30 +191,34 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
   };
 
   const changeMonth = (delta: number) => {
-    setViewMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1));
+    setViewMonth((prev) => {
+      const totalMonths = prev.year * 12 + (prev.month - 1) + delta;
+      const nextYear = Math.floor(totalMonths / 12);
+      const nextMonth = ((totalMonths % 12) + 12) % 12 + 1;
+      return { year: nextYear, month: nextMonth };
+    });
   };
 
   const jumpToToday = () => {
-    setViewMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+    setViewMonth({ year: todayParts.year, month: todayParts.month });
     setSelectedDate(todayStr);
   };
 
   const attendanceByDate = useMemo(() => {
     const map: Record<string, AttendanceRecord[]> = {};
     for (const rec of attendanceList) {
-      const dateKey = getAttendanceDateKey(rec);
+      const dateKey = getAttendanceDateKey(rec, user?.branch);
       if (!dateKey) continue;
       if (!map[dateKey]) map[dateKey] = [];
       map[dateKey].push(rec);
     }
     return map;
-  }, [attendanceList]);
+  }, [attendanceList, user?.branch]);
 
   const calendarCells = useMemo(() => {
-    const year = viewMonth.getFullYear();
-    const month = viewMonth.getMonth();
-    const firstWeekday = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const { year, month } = viewMonth;
+    const firstWeekday = getDayOfWeekPlain(toPlainDate(year, month, 1));
+    const daysInMonth = getDaysInMonthPlain(year, month);
 
     const cells: Array<{
       key: string;
@@ -213,12 +232,12 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
     }
 
     for (let day = 1; day <= daysInMonth; day += 1) {
-      const dateObj = new Date(year, month, day);
+      const dateStr = toPlainDate(year, month, day);
       cells.push({
-        key: toIsoDate(dateObj),
+        key: dateStr,
         dayNumber: day,
-        dateStr: toIsoDate(dateObj),
-        dayOfWeek: dateObj.getDay(),
+        dateStr,
+        dayOfWeek: getDayOfWeekPlain(dateStr),
       });
     }
 
@@ -234,8 +253,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
     return cells;
   }, [viewMonth]);
 
-  const selectedDateObj = useMemo(() => new Date(`${selectedDate}T12:00:00`), [selectedDate]);
-  const selectedDayOfWeek = selectedDateObj.getDay();
+  const selectedDayOfWeek = useMemo(() => getDayOfWeekPlain(selectedDate), [selectedDate]);
   const isPastDay = selectedDate < todayStr;
   const isFutureDay = selectedDate > todayStr;
   const isTodaySelected = selectedDate === todayStr;
@@ -305,10 +323,12 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
     try {
       await permissionsApi.respondToRequest(item.id, action);
       await loadCalendarData();
+      const itemTz = resolveBranchTimeZone(item, user?.branch);
+      const rangeStr = formatShiftRangeInZone(item.start_time, item.end_time, itemTz, item.permission_date);
       AppAlert.alert(
         action === 'accept' ? 'Overtime Assigned' : 'Declined',
         action === 'accept'
-          ? `You are assigned to cover ${item.guard_name} (${item.start_time}–${item.end_time}) as overtime.`
+          ? `You are assigned to cover ${item.guard_name} (${rangeStr}) as overtime.`
           : 'Your response was recorded. If all guards decline, Admin will resolve it.'
       );
     } catch (err: any) {
@@ -350,7 +370,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
           <Text style={styles.sectionTitle} numberOfLines={1}>
             {selectedDate === todayStr
               ? 'Calender'
-              : selectedDateObj.toLocaleDateString(undefined, {
+              : formatPlainDate(selectedDate, {
                   weekday: 'short',
                   month: 'short',
                   day: 'numeric',
@@ -423,7 +443,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
               </Pressable>
 
               <Text style={styles.monthTitle}>
-                {MONTHS[viewMonth.getMonth()]} {viewMonth.getFullYear()}
+                {MONTHS[viewMonth.month - 1]} {viewMonth.year}
               </Text>
 
               <Pressable
@@ -577,7 +597,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
               ? 'Past Attendance'
               : 'Assigned Shift';
 
-          const selectedDayFormatted = selectedDateObj.toLocaleDateString(undefined, {
+          const selectedDayFormatted = formatPlainDate(selectedDate, {
             weekday: 'short',
             month: 'short',
             day: 'numeric',
@@ -630,7 +650,9 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
 
         {/* Attendance Details (Past Days & Today): Check In, Check Out, Break Time, Hours */}
         {showAttendanceCards &&
-          selectedAttendance.map((att) => (
+          selectedAttendance.map((att) => {
+            const attTz = resolveBranchTimeZone(att, user?.branch);
+            return (
             <Card key={att.id} style={styles.detailCard} highlightBorder>
               <View style={styles.detailTopRow}>
                 <View style={{ flex: 1 }}>
@@ -651,13 +673,13 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                 <View style={styles.attMetric}>
                   <Text style={styles.attMetricLabel}>Check In</Text>
                   <Text style={styles.attMetricValue}>
-                    {formatTimeShort(att.check_in_at || att.check_in_time)}
+                    {formatTimeShort(att.check_in_at || att.check_in_time, attTz)}
                   </Text>
                 </View>
                 <View style={styles.attMetric}>
                   <Text style={styles.attMetricLabel}>Check Out</Text>
                   <Text style={styles.attMetricValue}>
-                    {formatTimeShort(att.check_out_at || att.check_out_time)}
+                    {formatTimeShort(att.check_out_at || att.check_out_time, attTz)}
                   </Text>
                 </View>
                 <View style={styles.attMetric}>
@@ -674,17 +696,20 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                 </View>
               </View>
             </Card>
-          ))}
+            );
+          })}
 
         {/* Past Day with Scheduled Shift but no Recorded Attendance */}
         {showPastScheduledFallback &&
-          selectedShifts.map((item) => (
+          selectedShifts.map((item) => {
+            const itemTz = resolveBranchTimeZone(item, item.shift, user?.branch);
+            return (
             <Card key={`past-shift-${item.id}`} style={styles.detailCard}>
               <View style={styles.detailTopRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.detailTitle}>{item.shift.name}</Text>
                   <Text style={styles.detailSub}>
-                    {item.shift.branch?.name || 'Site Assignment'} • {item.shift.start_time} - {item.shift.end_time}
+                    {item.shift.branch?.name || 'Site Assignment'} • {formatShiftRangeInZone(item.shift.start_time, item.shift.end_time, itemTz, selectedDate)}
                   </Text>
                 </View>
                 <Badge label="No Log" variant="neutral" />
@@ -713,7 +738,8 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                 </View>
               </View>
             </Card>
-          ))}
+            );
+          })}
 
         {/* Empty State */}
         {!hasAnyDayDetails ? (
@@ -736,7 +762,9 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
           </Card>
         ) : (
           showShiftCards &&
-          selectedShifts.map((item) => (
+          selectedShifts.map((item) => {
+            const itemTz = resolveBranchTimeZone(item, item.shift, user?.branch);
+            return (
             <Card key={item.id} style={styles.detailCard}>
               <View style={styles.detailTopRow}>
                 <View style={{ flex: 1 }}>
@@ -759,7 +787,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                     color={theme.colors.primary}
                   />
                   <Text style={styles.metaChipText}>
-                    {item.shift.start_time} - {item.shift.end_time}
+                    {formatShiftRangeInZone(item.shift.start_time, item.shift.end_time, itemTz, selectedDate)}
                   </Text>
                 </View>
 
@@ -775,11 +803,14 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                 </View>
               </View>
             </Card>
-          ))
+            );
+          })
         )}
 
         {/* Overtime Shifts (styled like regular shifts, directly below regular shifts) */}
-        {selectedOvertimeShifts.map((ot) => (
+        {selectedOvertimeShifts.map((ot) => {
+          const otTz = resolveBranchTimeZone(ot, user?.branch);
+          return (
           <Card key={`ot-shift-${ot.id}`} style={styles.detailCard}>
             <View style={styles.detailTopRow}>
               <View style={{ flex: 1 }}>
@@ -801,7 +832,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                   color={theme.colors.primary}
                 />
                 <Text style={styles.metaChipText}>
-                  {ot.start_time} - {ot.end_time}
+                  {formatShiftRangeInZone(ot.start_time, ot.end_time, otTz, ot.permission_date)}
                 </Text>
               </View>
 
@@ -815,11 +846,13 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
               </View>
             </View>
           </Card>
-        ))}
+          );
+        })}
 
         {/* Incoming Cover / Overtime Requests (styled like shift info cards) */}
         {selectedIncomingPerms.map((p) => {
           const canAct = p.status === 'pending_guard' && p.my_response_status === 'pending';
+          const permTz = resolveBranchTimeZone(p, user?.branch);
           return (
             <Card key={`inc-${p.id}`} style={styles.detailCard}>
               <View style={styles.detailTopRow}>
@@ -845,7 +878,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                     color={theme.colors.primary}
                   />
                   <Text style={styles.metaChipText}>
-                    {p.start_time} - {p.end_time}
+                    {formatShiftRangeInZone(p.start_time, p.end_time, permTz, p.permission_date)}
                   </Text>
                 </View>
 
@@ -930,7 +963,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                   color={theme.colors.primary}
                 />
                 <Text style={styles.metaChipText}>
-                  {p.start_time} - {p.end_time}
+                  {formatShiftRangeInZone(p.start_time, p.end_time, resolveBranchTimeZone(p, user?.branch), p.permission_date)}
                 </Text>
               </View>
 
@@ -992,7 +1025,7 @@ export const CalendarScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                       color={theme.colors.primary}
                     />
                     <Text style={styles.metaChipText}>
-                      {item.start_time} - {item.end_time}
+                      {formatShiftRangeInZone(item.start_time, item.end_time, resolveBranchTimeZone(item, user?.branch), item.permission_date)}
                     </Text>
                   </View>
                   <View style={styles.metaChip}>

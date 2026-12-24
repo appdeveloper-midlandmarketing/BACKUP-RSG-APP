@@ -1,3 +1,7 @@
+if (!process.env.TZ) {
+  process.env.TZ = 'UTC';
+}
+
 import express, { Application, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -6,9 +10,11 @@ import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env';
 import { swaggerSpec } from './config/swagger';
 import { globalLimiter } from './middleware/rateLimiter';
+import { locationTimezoneMiddleware } from './middleware/locationTimezone';
 import { errorHandler } from './middleware/errorHandler';
 import { sendError } from './utils/response';
 import { healthRoutes } from './modules/health/health.routes';
+import { timezoneRoutes } from './modules/timezone/timezone.routes';
 import { authRoutes } from './modules/auth/auth.routes';
 import { managementRoutes } from './modules/management/management.routes';
 import { branchRoutes } from './modules/branches/branch.routes';
@@ -32,6 +38,7 @@ app.use(
 app.use(cors());
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+app.use(locationTimezoneMiddleware);
 app.use(globalLimiter);
 
 // Serve uploaded assets
@@ -72,6 +79,7 @@ app.get('/', (_req: Request, res: Response) => {
   res.redirect('/health');
 });
 app.use('/health', healthRoutes);
+app.use('/timezone', timezoneRoutes);
 app.use('/auth', authRoutes);
 app.use('/me', meRoutes);
 app.use('/management', managementRoutes);

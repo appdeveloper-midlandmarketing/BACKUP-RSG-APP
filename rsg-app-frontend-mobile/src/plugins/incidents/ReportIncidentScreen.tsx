@@ -27,6 +27,13 @@ import { incidentsApi } from './api';
 import { incidentsStorage } from './storage';
 import { useCheckInStatus } from './useCheckInStatus';
 import type { IncidentCategory, IncidentSeverity, LocalAttachment, MobileIncident } from './types';
+import {
+  formatDateTimeInZone,
+  getLocalPartsInZone,
+  getShortZoneLabel,
+  resolveBranchTimeZone,
+  zonedWallClockToUtcIso,
+} from '../../utils/timezone';
 
 interface ReportIncidentScreenProps {
   navigation: any;
@@ -39,8 +46,14 @@ interface ReportIncidentScreenProps {
 
 export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navigation, route }) => {
   const { user } = useAuth();
+  const branchTz = resolveBranchTimeZone(user?.branch);
   const { isCheckedIn, isCheckingStatus } = useCheckInStatus();
   const draftId = route?.params?.draftId;
+
+  const formatEditableBranchDateTime = (isoOrDate: string | Date): string => {
+    const parts = getLocalPartsInZone(isoOrDate, branchTz);
+    return `${parts.date} ${parts.hhmm}`;
+  };
 
   // Form State
   const [incidentId, setIncidentId] = useState<string>(draftId || `inc-${Date.now()}`);
@@ -54,7 +67,7 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [isGpsLoading, setIsGpsLoading] = useState(false);
   const [timeOfEvent, setTimeOfEvent] = useState(new Date().toISOString());
-  const [timeDisplay, setTimeDisplay] = useState(new Date().toLocaleString());
+  const [timeDisplay, setTimeDisplay] = useState(() => formatEditableBranchDateTime(new Date()));
   const [description, setDescription] = useState('');
   const [actionsTaken, setActionsTaken] = useState('');
   const [witnesses, setWitnesses] = useState('');
@@ -107,8 +120,9 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
         setLocationName(draft.location_name || '');
         setLat(draft.lat ?? null);
         setLng(draft.lng ?? null);
-        setTimeOfEvent(draft.time_of_event || new Date().toISOString());
-        setTimeDisplay(new Date(draft.time_of_event).toLocaleString());
+        const draftTime = draft.time_of_event || new Date().toISOString();
+        setTimeOfEvent(draftTime);
+        setTimeDisplay(formatEditableBranchDateTime(draftTime));
         setDescription(draft.description || '');
         setActionsTaken(draft.actions_taken || '');
         setWitnesses(draft.witnesses || '');
@@ -591,12 +605,14 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
         {/* 5. Time of Event */}
         <View style={styles.inputGroup}>
           <View style={styles.labelRow}>
-            <Text style={styles.inputLabel}>Time of Event *</Text>
+            <Text style={styles.inputLabel}>
+              Time of Event ({getShortZoneLabel(branchTz)}) *
+            </Text>
             <TouchableOpacity
               onPress={() => {
                 const now = new Date();
                 setTimeOfEvent(now.toISOString());
-                setTimeDisplay(now.toLocaleString());
+                setTimeDisplay(formatEditableBranchDateTime(now));
               }}
             >
               <Text style={styles.gpsRefreshText}>Set to Now</Text>
@@ -607,18 +623,18 @@ export const ReportIncidentScreen: React.FC<ReportIncidentScreenProps> = ({ navi
             value={timeDisplay}
             onChangeText={(t) => {
               setTimeDisplay(t);
-              try {
-                const parsed = new Date(t);
-                if (!isNaN(parsed.getTime())) {
-                  setTimeOfEvent(parsed.toISOString());
-                }
-              } catch {
-                // keep current
+              const match = t.trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})$/);
+              if (match) {
+                const utcIso = zonedWallClockToUtcIso(match[1], match[2], branchTz);
+                if (utcIso) setTimeOfEvent(utcIso);
               }
             }}
-            placeholder="Date and Time"
+            placeholder="YYYY-MM-DD HH:MM"
             placeholderTextColor={theme.colors.textDim}
           />
+          <Text style={styles.coordinatesText}>
+            Branch time: {formatDateTimeInZone(timeOfEvent, branchTz, { includeYear: true })}
+          </Text>
         </View>
 
         {/* 6. Description */}

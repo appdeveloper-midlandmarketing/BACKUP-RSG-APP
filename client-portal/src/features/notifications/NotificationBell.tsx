@@ -4,7 +4,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowRight, Bell, CheckCheck, Inbox, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { usePageVisible } from '../../pages/dashboard/clockStore';
-import { formatTimeAgo } from '../../pages/dashboard/dashboardTypes';
+import {
+  formatCompactBranchTime,
+  formatViewerLocalTooltip,
+  getViewerTimeZone,
+} from '../../utils/timezone';
 import { getRegisteredNotificationSources } from './registry';
 import { ensureClientNotificationSources } from './sources';
 import { appendReadNotificationIds, loadReadNotificationIds } from './readStateStore';
@@ -533,8 +537,14 @@ export const NotificationBell: React.FC<{ refreshSignal?: number }> = React.memo
                           <span className="cp-notif-item-content">
                             <span className="cp-notif-item-top">
                               <span className="cp-notif-item-title">{item.title}</span>
-                              <span className="cp-notif-item-time cp-notif-num">
-                                {formatTimeAgo(item.timestamp)}
+                              <span
+                                className="cp-notif-item-time cp-notif-num"
+                                title={formatViewerLocalTooltip(item.timestamp)}
+                              >
+                                {formatCompactBranchTime(
+                                  item.timestamp,
+                                  item.branchTimeZone || getViewerTimeZone()
+                                )}
                               </span>
                             </span>
 

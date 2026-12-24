@@ -26,6 +26,12 @@ import {
   type PermissionRequest,
   type PermissionStatus,
 } from '../permissions';
+import { useAuth } from '../../context/AuthContext';
+import {
+  formatShiftRangeInZone,
+  getTodayInZone,
+  resolveBranchTimeZone,
+} from '../../utils/timezone';
 
 function getPermissionStatusBadge(status: PermissionStatus): {
   label: string;
@@ -57,8 +63,10 @@ const STATUS_FILTERS: Array<{ id: 'all' | LeaveStatus; label: string }> = [
 ];
 
 export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
+  const { user } = useAuth();
   const insets = useSafeAreaInsets();
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const branchTz = useMemo(() => resolveBranchTimeZone(user?.branch), [user?.branch]);
+  const todayStr = useMemo(() => getTodayInZone(branchTz), [branchTz]);
 
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
@@ -199,9 +207,11 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
 
   const handlePermissionRespond = (item: PermissionRequest, action: 'accept' | 'decline') => {
     const title = action === 'accept' ? 'Accept Cover Request?' : 'Decline Cover Request?';
+    const itemTz = resolveBranchTimeZone(item, user?.branch);
+    const rangeStr = formatShiftRangeInZone(item.start_time, item.end_time, itemTz, item.permission_date);
     const msg =
       action === 'accept'
-        ? `You will be assigned to cover ${item.guard_name} on ${item.permission_date} (${item.start_time}–${item.end_time}).`
+        ? `You will be assigned to cover ${item.guard_name} on ${item.permission_date} (${rangeStr}).`
         : 'If all notified guards decline, this will be escalated to Admin to assign another guard.';
 
     AppAlert.alert(title, msg, [
@@ -689,7 +699,7 @@ export const MyLeavesScreen: React.FC<{ navigation: any }> = ({ navigation }) =>
                 <View style={styles.requestDatesRow}>
                   <MaterialCommunityIcons name="calendar-clock" size={16} color={theme.colors.primary} />
                   <Text style={styles.requestDatesText}>
-                    {item.permission_date} • {item.start_time} – {item.end_time} ({item.hours}h)
+                    {item.permission_date} • {formatShiftRangeInZone(item.start_time, item.end_time, resolveBranchTimeZone(item, user?.branch), item.permission_date)} ({item.hours}h)
                   </Text>
                 </View>
 

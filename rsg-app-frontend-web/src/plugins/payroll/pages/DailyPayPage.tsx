@@ -28,7 +28,6 @@ import {
   formatMinutesAsHours,
   formatMoneyPence,
   formatShortDayDate,
-  formatTimeOnly,
   getInitials,
   getLiveRateKindClass,
   getLiveRateKindLabel,
@@ -40,6 +39,13 @@ import { LiveDurationCounter } from '../components/LiveDurationCounter';
 import { DayDetailDrawer } from '../components/DayDetailDrawer';
 import { ResolveExceptionModal } from '../components/ResolveExceptionModal';
 import { AddAdjustmentModal } from '../components/AdjustmentModals';
+import {
+  extractBranchTimeZone,
+  formatShiftRangeInZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+  formatWallClockWithZone,
+} from '../../../utils/timezone';
 import '../payroll.css';
 
 function getTodayYmdLocal(): string {
@@ -122,6 +128,7 @@ const DailyPayTableRow: React.FC<DailyPayRowItemProps> = React.memo(
     const isLive = row.status === 'LIVE';
     const isWaiting = isLive && row.live_state === 'WAITING_FOR_CLOCK_OUT';
     const badge = getDailyRowStatusBadge(row);
+    const branchTz = extractBranchTimeZone(row);
 
     return (
       <tr
@@ -180,7 +187,7 @@ const DailyPayTableRow: React.FC<DailyPayRowItemProps> = React.memo(
           <div style={{ fontWeight: 600 }}>{row.shift_name || 'Unscheduled'}</div>
           {row.shift_start_time && row.shift_end_time && (
             <div className="pr-cell-hint pr-mono">
-              {row.shift_start_time}–{row.shift_end_time}
+              {formatShiftRangeInZone(row.shift_start_time, row.shift_end_time, branchTz, row.clock_in_at)}
             </div>
           )}
         </td>
@@ -189,11 +196,13 @@ const DailyPayTableRow: React.FC<DailyPayRowItemProps> = React.memo(
         <td className="pr-mono" style={{ whiteSpace: 'nowrap' }}>
           {row.clock_in_at ? (
             <div>
-              <span>{formatTimeOnly(row.clock_in_at)}</span>
+              <span title={formatUtcTooltip(row.clock_in_at)}>
+                {formatTimeInZone(row.clock_in_at, branchTz)}
+              </span>
               <span style={{ color: 'var(--color-text-muted)' }}> → </span>
-              <span>
+              <span title={formatUtcTooltip(row.clock_out_at)}>
                 {row.clock_out_at
-                  ? formatTimeOnly(row.clock_out_at)
+                  ? formatTimeInZone(row.clock_out_at, branchTz)
                   : isLive
                   ? 'On duty'
                   : 'Missing'}
@@ -272,8 +281,10 @@ const DailyPayTableRow: React.FC<DailyPayRowItemProps> = React.memo(
             <div className="pr-cell-hint">
               {isWaiting
                 ? 'Waiting for clock-out'
+                : row.next_update_at
+                ? `Next update at ${formatTimeInZone(row.next_update_at, branchTz)}`
                 : row.next_update_local_time
-                ? `Next update at ${row.next_update_local_time}`
+                ? `Next update at ${formatWallClockWithZone(row.next_update_local_time, branchTz)}`
                 : 'Live estimate'}
             </div>
           )}
@@ -759,6 +770,7 @@ export const DailyPayPage: React.FC = () => {
 
         <ResolveExceptionModal
           exception={resolvingException}
+          branchTimeZone={selectedRow ? extractBranchTimeZone(selectedRow) : undefined}
           isPeriodLocked={isPeriodApprovedFrozen(drawerPeriod.status)}
           onClose={() => setResolvingException(null)}
           onResolved={() => {

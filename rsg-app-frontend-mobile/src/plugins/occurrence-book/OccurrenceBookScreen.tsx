@@ -38,6 +38,12 @@ import { CorrectionModal } from './CorrectionModal';
 import { CreateHandoverModal } from './CreateHandoverModal';
 import { HandoverDetailModal } from './HandoverDetailModal';
 import { PendingUploadsModal } from './PendingUploadsModal';
+import {
+  addDaysPlain,
+  formatDateTimeInZone,
+  getTodayInZone,
+  resolveBranchTimeZone,
+} from '../../utils/timezone';
 
 export const OccurrenceBookScreen: React.FC<{
   navigation: any;
@@ -51,8 +57,14 @@ export const OccurrenceBookScreen: React.FC<{
   // Active Branch & Rota shift info
   const [activeBranchId, setActiveBranchId] = useState<string>('');
   const [activeBranchName, setActiveBranchName] = useState<string>('');
+  const [activeBranchTimeZone, setActiveBranchTimeZone] = useState<string | null>(null);
   const [activeShiftId, setActiveShiftId] = useState<string | null>(null);
   const [isCheckedIn, setIsCheckedIn] = useState<boolean>(false);
+
+  const resolvedBranchTz = useMemo(
+    () => resolveBranchTimeZone(activeBranchTimeZone, user?.branch),
+    [activeBranchTimeZone, user?.branch]
+  );
 
   // Occurrence Log Entries State
   const [entries, setEntries] = useState<OccurrenceEntry[]>([]);
@@ -130,6 +142,7 @@ export const OccurrenceBookScreen: React.FC<{
         setIsCheckedIn(true);
         setActiveBranchId(checkedInBranchId);
         setActiveBranchName(checkedInBranchName || 'Site Location');
+        setActiveBranchTimeZone(resolveBranchTimeZone(activeShift, user?.branch));
         setActiveShiftId(activeShift.shift_id || null);
         return;
       }
@@ -143,6 +156,7 @@ export const OccurrenceBookScreen: React.FC<{
       if (rota && rota.length > 0 && rota[0].shift?.branch?.id) {
         setActiveBranchId(rota[0].shift.branch.id);
         setActiveBranchName(rota[0].shift.branch.name || 'Assigned Duty');
+        setActiveBranchTimeZone(resolveBranchTimeZone(rota[0], rota[0].shift, user?.branch));
         setActiveShiftId(rota[0].shift.id || null);
       }
     } catch {
@@ -244,11 +258,8 @@ export const OccurrenceBookScreen: React.FC<{
     }
   }, [activeTab, fetchEntries, fetchHandovers]);
 
-  const todayStr = useMemo(() => new Date().toISOString().substring(0, 10), []);
-  const yesterdayStr = useMemo(
-    () => new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().substring(0, 10),
-    []
-  );
+  const todayStr = useMemo(() => getTodayInZone(resolvedBranchTz), [resolvedBranchTz]);
+  const yesterdayStr = useMemo(() => addDaysPlain(todayStr, -1), [todayStr]);
 
   const activeFilterCount =
     activeTab === 'entries'
@@ -335,7 +346,11 @@ export const OccurrenceBookScreen: React.FC<{
                 <Badge label={`v${item.version}`} variant="neutral" style={{ marginLeft: 4 }} />
               </View>
               <Text style={styles.entryTime}>
-                {new Date(item.time_of_event).toLocaleString()}
+                {formatDateTimeInZone(
+                  item.time_of_event,
+                  resolveBranchTimeZone(item, resolvedBranchTz),
+                  { includeYear: true }
+                )}
               </Text>
             </View>
             <Badge label={item.type.toUpperCase()} variant="info" />
@@ -393,7 +408,11 @@ export const OccurrenceBookScreen: React.FC<{
             <View style={{ flex: 1 }}>
               <Text style={styles.entryNumber}>{item.handover_number}</Text>
               <Text style={styles.entryTime}>
-                Logged: {new Date(item.created_at).toLocaleString()}
+                Logged: {formatDateTimeInZone(
+                  item.created_at,
+                  resolveBranchTimeZone(item, resolvedBranchTz),
+                  { includeYear: true }
+                )}
               </Text>
             </View>
             <Badge label={item.status.toUpperCase()} variant={getBadgeVariant(item.status)} />
@@ -843,6 +862,7 @@ export const OccurrenceBookScreen: React.FC<{
         visible={createEntryVisible}
         onClose={() => setCreateEntryVisible(false)}
         branchId={activeBranchId}
+        branchTimeZone={resolvedBranchTz}
         shiftId={activeShiftId}
         entryTypes={entryTypes}
         onSuccess={fetchEntries}
@@ -852,6 +872,7 @@ export const OccurrenceBookScreen: React.FC<{
         visible={Boolean(detailEntry)}
         onClose={() => setDetailEntry(null)}
         entry={detailEntry}
+        branchTimeZone={resolvedBranchTz}
         onOpenCorrection={(entry) => setCorrectionEntry(entry)}
       />
 
@@ -876,12 +897,14 @@ export const OccurrenceBookScreen: React.FC<{
         visible={Boolean(detailHandover)}
         onClose={() => setDetailHandover(null)}
         handover={detailHandover}
+        branchTimeZone={resolvedBranchTz}
         onSuccess={fetchHandovers}
       />
 
       <PendingUploadsModal
         visible={pendingModalVisible}
         onClose={() => setPendingModalVisible(false)}
+        branchTimeZone={resolvedBranchTz}
         onSynced={() => {
           fetchEntries();
           fetchHandovers();

@@ -37,6 +37,8 @@ export interface MobileIncident {
   guard_name?: string;
   branch_id?: string;
   branch_name?: string;
+  branchTimeZone?: string | null;
+  branch_timezone?: string | null;
   shift_id?: string | null;
   request_id?: string;
   attachments?: LocalAttachment[];

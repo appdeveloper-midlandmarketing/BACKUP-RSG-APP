@@ -72,6 +72,7 @@ export interface Incident {
   shift_name?: string;
   branch_name?: string;
   branch_address?: string;
+  branchTimeZone?: string | null;
   reviewed_by_name?: string;
   approved_by_name?: string;
   closed_by_name?: string;

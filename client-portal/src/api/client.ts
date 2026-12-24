@@ -12,6 +12,7 @@ import {
   MonthlyReportResponse,
   ReportPeriodType,
 } from '../types';
+import { getActiveLocationTimeZone } from '../utils/timezone';
 
 export class ApiClientError extends Error {
   status?: number;
@@ -129,6 +130,9 @@ export async function apiFetch<T>(
     }
     if (!(options.body instanceof FormData) && !h.has('Content-Type')) {
       h.set('Content-Type', 'application/json');
+    }
+    if (!h.has('X-Client-Timezone')) {
+      h.set('X-Client-Timezone', getActiveLocationTimeZone());
     }
     return h;
   };

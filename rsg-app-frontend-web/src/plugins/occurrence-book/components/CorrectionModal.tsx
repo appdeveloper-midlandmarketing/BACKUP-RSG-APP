@@ -3,6 +3,12 @@ import { Modal } from '../../../components/common/Modal';
 import { Button } from '../../../components/common/Button';
 import { Upload, X, AlertCircle, FileText, Image as ImageIcon } from 'lucide-react';
 import type { OccurrenceEntry, OccurrenceEntryType } from '../types';
+import {
+  extractBranchTimeZone,
+  formatZoneDisplay,
+  isoToZonedDateTimeLocal,
+  zonedDateTimeLocalToIso,
+} from '../../../utils/timezone';
 
 interface CorrectionModalProps {
   isOpen: boolean;
@@ -21,11 +27,12 @@ export const CorrectionModal: React.FC<CorrectionModalProps> = ({
   onSubmit,
   isSubmitting = false,
 }) => {
+  const entryTz = extractBranchTimeZone(entry);
   const [correctionReason, setCorrectionReason] = useState('');
   const [narrative, setNarrative] = useState(entry?.narrative || '');
   const [type, setType] = useState(entry?.type || '');
   const [timeOfEvent, setTimeOfEvent] = useState(
-    entry?.time_of_event ? new Date(entry.time_of_event).toISOString().slice(0, 16) : ''
+    entry?.time_of_event ? isoToZonedDateTimeLocal(entry.time_of_event, extractBranchTimeZone(entry)) : ''
   );
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +41,7 @@ export const CorrectionModal: React.FC<CorrectionModalProps> = ({
     if (entry) {
       setNarrative(entry.narrative);
       setType(entry.type);
-      setTimeOfEvent(new Date(entry.time_of_event).toISOString().slice(0, 16));
+      setTimeOfEvent(isoToZonedDateTimeLocal(entry.time_of_event, extractBranchTimeZone(entry)));
       setCorrectionReason('');
       setFiles([]);
       setError(null);
@@ -88,7 +95,12 @@ export const CorrectionModal: React.FC<CorrectionModalProps> = ({
       fd.append('narrative', narrative.trim());
       fd.append('type', type);
       if (timeOfEvent) {
-        fd.append('time_of_event', new Date(timeOfEvent).toISOString());
+        const isoTime = zonedDateTimeLocalToIso(timeOfEvent, entryTz);
+        if (!isoTime) {
+          setError('Please enter a valid time of event.');
+          return;
+        }
+        fd.append('time_of_event', isoTime);
       }
       fd.append('request_id', `req-corr-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`);
 
@@ -215,6 +227,9 @@ export const CorrectionModal: React.FC<CorrectionModalProps> = ({
                 outline: 'none',
               }}
             />
+            <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--color-text-muted)' }}>
+              Times are in {formatZoneDisplay(entryTz)}
+            </div>
           </div>
         </div>
 

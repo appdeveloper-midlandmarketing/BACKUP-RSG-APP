@@ -37,6 +37,12 @@ import { Modal } from '../components/common/Modal';
 import { ErrorBanner } from '../components/common/ErrorBanner';
 import { PhotoUploadBox } from '../components/common/PhotoUploadBox';
 import { LocationPickerMap } from '../components/common/LocationPickerMap';
+import { BranchTimezoneField } from '../components/common/BranchTimezoneField';
+import {
+  extractBranchTimeZone,
+  formatZoneDisplay,
+  isValidIanaTimeZone,
+} from '../utils/timezone';
 
 export const ClientDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -53,6 +59,10 @@ export const ClientDetails: React.FC = () => {
   const [branchLat, setBranchLat] = useState('51.5074');
   const [branchLng, setBranchLng] = useState('-0.1278');
   const [branchRadiusM, setBranchRadiusM] = useState('150');
+  const [branchTimezone, setBranchTimezone] = useState('Europe/London');
+  const [branchTzFromPin, setBranchTzFromPin] = useState(true);
+  const [branchTzDetecting, setBranchTzDetecting] = useState(false);
+  const [branchTzError, setBranchTzError] = useState<string | null>(null);
 
   // ─── Branch History & Deletion State ───────────────────────────────────────
   const [branchTab, setBranchTab] = useState<'active' | 'history'>('active');
@@ -226,9 +236,27 @@ export const ClientDetails: React.FC = () => {
     onError: (err: any) => alert(err.message || 'Failed to restore branch'),
   });
 
+  const detectClientBranchTz = async (newLat: number, newLng: number) => {
+    setBranchTzDetecting(true);
+    setBranchTzError(null);
+    try {
+      const res = await api.detectBranchTimezone(newLat, newLng);
+      setBranchTimezone(res.timeZone);
+      setBranchTzFromPin(true);
+    } catch (err: any) {
+      setBranchTzError(err?.message || 'Could not detect time zone from this pin. Choose one manually.');
+    } finally {
+      setBranchTzDetecting(false);
+    }
+  };
+
   const handleAddBranchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!branchName.trim()) return;
+    if (!isValidIanaTimeZone(branchTimezone)) {
+      setBranchError('A branch cannot be saved without a time zone.');
+      return;
+    }
     setBranchError(null);
 
     addBranchMutation.mutate({
@@ -238,6 +266,7 @@ export const ClientDetails: React.FC = () => {
       lat: Number(branchLat),
       lng: Number(branchLng),
       radius_m: Number(branchRadiusM),
+      timeZone: branchTimezone,
       is_active: true,
     });
   };
@@ -320,6 +349,9 @@ export const ClientDetails: React.FC = () => {
           </span>
           <div style={{ fontSize: '11px', color: 'var(--color-primary)' }}>
             Radius: {row.radius_m}m
+          </div>
+          <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', marginTop: '2px' }}>
+            {formatZoneDisplay(extractBranchTimeZone(row))}
           </div>
         </div>
       ),
@@ -1394,9 +1426,23 @@ export const ClientDetails: React.FC = () => {
               onPositionChange={(newLat, newLng) => {
                 setBranchLat(newLat.toFixed(6));
                 setBranchLng(newLng.toFixed(6));
+                void detectClientBranchTz(newLat, newLng);
               }}
               height="240px"
             />
+            <div style={{ marginTop: '6px' }}>
+              <BranchTimezoneField
+                timeZone={branchTimezone}
+                detectedFromPin={branchTzFromPin}
+                isDetecting={branchTzDetecting}
+                detectionError={branchTzError}
+                onChange={(nextTz) => {
+                  setBranchTimezone(nextTz);
+                  setBranchTzFromPin(false);
+                  setBranchTzError(null);
+                }}
+              />
+            </div>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
@@ -1436,7 +1482,7 @@ export const ClientDetails: React.FC = () => {
             <Button
               type="submit"
               variant="primary"
-              disabled={!branchName.trim() || addBranchMutation.isPending}
+              disabled={!branchName.trim() || !isValidIanaTimeZone(branchTimezone) || branchTzDetecting || addBranchMutation.isPending}
               isLoading={addBranchMutation.isPending}
             >
               Create Branch

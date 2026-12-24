@@ -91,7 +91,7 @@ router.get(
  *     tags:
  *       - Shifts
  *     summary: Bulk import shifts from an Excel (.xlsx) file
- *     description: Imports shifts from an Excel workbook. Every imported shift automatically defaults to check_type = gps. If a legacy file still contains a check_type or check_in_type column, the column is ignored and the response includes the warning "Ignored columns: check_in_type".
+ *     description: 'Imports shifts from an Excel workbook. Every imported shift automatically defaults to check_type = gps. If a legacy file still contains a check_type or check_in_type column, the column is ignored and the response includes the warning "Ignored columns: check_in_type".'
  *     security:
  *       - bearerAuth: []
  *     requestBody:

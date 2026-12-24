@@ -8,6 +8,15 @@ import { recordAuditLog } from '../../utils/audit';
 import { notifyAttendanceChanged, notifyAttendanceCompleted } from '../../plugins';
 import { verifyGeofence } from './attendance.geofence';
 import {
+  addDaysPlainDate,
+  computeShiftWindowUtc,
+  enrichBranchWithTimeZone,
+  getDayBoundsUtc,
+  getDayOfWeekPlainDate,
+  getLocalPartsInTimeZone,
+  resolveTimeZone,
+} from '../../utils/timezone';
+import {
   CheckInInput,
   CheckOutInput,
   StartBreakInput,
@@ -25,28 +34,41 @@ export const roundTimeToMinutes = (date: Date, minutes = 5): Date => {
 };
 
 /**
- * Resolve UTC YYYY-MM-DD date key for an attendance record.
+ * Resolve branch-local YYYY-MM-DD date key for an attendance record (falls back to UTC when no branch timezone exists).
  */
-export const getAttendanceDateKey = (record: {
-  check_in_at?: Date | null;
-  device_time?: Date | null;
-  created_at?: Date | null;
-}): string => {
+export const getAttendanceDateKey = (
+  record: {
+    check_in_at?: Date | null;
+    device_time?: Date | null;
+    created_at?: Date | null;
+    shift?: { branch?: { timezone?: string | null } | null } | null;
+  },
+  timeZone?: string | null
+): string => {
   const ref = record.check_in_at ?? record.device_time ?? record.created_at ?? new Date();
+  const tz = timeZone ?? record.shift?.branch?.timezone;
+  if (tz) {
+    return getLocalPartsInTimeZone(ref, tz).date;
+  }
   return ref.toISOString().slice(0, 10);
 };
 
 /**
- * Recompute and persist the employee's total break seconds/minutes for a given UTC date (YYYY-MM-DD)
- * across all check-in / attendance records on that day.
+ * Recompute and persist the employee's total break seconds/minutes for a given calendar date (YYYY-MM-DD)
+ * in the branch timezone (or UTC fallback if no timezone is supplied).
  */
 export const syncDailyBreakForUserDate = async (
   db: Prisma.TransactionClient | typeof prisma,
   userId: string,
-  breakDate: string
+  breakDate: string,
+  timeZone?: string | null
 ): Promise<{ break_seconds: number; break_minutes: number }> => {
-  const dayStart = new Date(`${breakDate}T00:00:00.000Z`);
-  const dayEnd = new Date(`${breakDate}T23:59:59.999Z`);
+  const { startUtc: dayStart, endUtc: dayEnd } = timeZone
+    ? getDayBoundsUtc(breakDate, timeZone)
+    : {
+        startUtc: new Date(`${breakDate}T00:00:00.000Z`),
+        endUtc: new Date(`${breakDate}T23:59:59.999Z`),
+      };
 
   const dayRecords = await db.attendance.findMany({
     where: {
@@ -85,12 +107,13 @@ export const syncDailyBreakForUserDate = async (
 };
 
 /**
- * Get the employee's stored daily break totals for a given UTC date (YYYY-MM-DD),
+ * Get the employee's stored daily break totals for a given calendar date (YYYY-MM-DD),
  * backfilling from attendance records if no DailyBreak row exists yet.
  */
 export const getDailyBreakTotals = async (
   userId: string,
-  breakDate: string
+  breakDate: string,
+  timeZone?: string | null
 ): Promise<{ break_seconds: number; break_minutes: number }> => {
   const existing = await prisma.dailyBreak.findUnique({
     where: {
@@ -106,7 +129,7 @@ export const getDailyBreakTotals = async (
     return existing;
   }
 
-  return syncDailyBreakForUserDate(prisma, userId, breakDate);
+  return syncDailyBreakForUserDate(prisma, userId, breakDate, timeZone);
 };
 
 /**
@@ -119,13 +142,22 @@ const timeToMinutes = (timeStr: string): number => {
 
 /**
  * Resolve local wall-clock date string (YYYY-MM-DD) and minutes from midnight
- * using either the client's UTC offset (minutes) or the branch's IANA timezone.
+ * using the branch's IANA timezone (DST-safe). Only falls back to tzOffsetMinutes when no IANA timezone is available.
  */
 export const getWallClockInfo = (
   date: Date,
   tzOffsetMinutes?: number,
-  timeZone?: string
+  timeZone?: string | null
 ): { dateStr: string; minutesFromMidnight: number; dayOfWeek: number } => {
+  if (timeZone) {
+    const parts = getLocalPartsInTimeZone(date, timeZone);
+    return {
+      dateStr: parts.date,
+      minutesFromMidnight: parts.minutesFromMidnight,
+      dayOfWeek: parts.dayOfWeek,
+    };
+  }
+
   if (typeof tzOffsetMinutes === 'number' && !Number.isNaN(tzOffsetMinutes)) {
     const shifted = new Date(date.getTime() + tzOffsetMinutes * 60 * 1000);
     return {
@@ -135,48 +167,13 @@ export const getWallClockInfo = (
     };
   }
 
-  const tz = timeZone || 'Europe/London';
-  try {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: tz,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-      weekday: 'short',
-    }).formatToParts(date);
-
-    const get = (type: string) => parts.find((p) => p.type === type)?.value || '00';
-    const year = get('year');
-    const month = get('month');
-    const day = get('day');
-    const hour = Number(get('hour')) % 24;
-    const minute = Number(get('minute'));
-    const weekdayMap: Record<string, number> = {
-      Sun: 0,
-      Mon: 1,
-      Tue: 2,
-      Wed: 3,
-      Thu: 4,
-      Fri: 5,
-      Sat: 6,
-    };
-    const dayOfWeek = weekdayMap[get('weekday')] ?? date.getUTCDay();
-
-    return {
-      dateStr: `${year}-${month}-${day}`,
-      minutesFromMidnight: hour * 60 + minute,
-      dayOfWeek,
-    };
-  } catch {
-    return {
-      dateStr: date.toISOString().split('T')[0],
-      minutesFromMidnight: date.getUTCHours() * 60 + date.getUTCMinutes(),
-      dayOfWeek: date.getUTCDay(),
-    };
-  }
+  const effectiveTz = resolveTimeZone(timeZone, 'Europe/London');
+  const parts = getLocalPartsInTimeZone(date, effectiveTz);
+  return {
+    dateStr: parts.date,
+    minutesFromMidnight: parts.minutesFromMidnight,
+    dayOfWeek: parts.dayOfWeek,
+  };
 };
 
 export const MAX_SHIFT_CHECKOUTS_BEFORE_ABSENT = 3;
@@ -216,23 +213,47 @@ export const getShiftOccurrenceDateStr = (
   tzOffsetMinutes?: number
 ): string => {
   const tz = shift?.branch?.timezone || undefined;
-  const wallClock = getWallClockInfo(date, tzOffsetMinutes, tz);
+  const wallClock = getWallClockInfo(date, tz ? undefined : tzOffsetMinutes, tz);
   if (!shift) {
     return wallClock.dateStr;
   }
 
-  const isOvernight = shift.end_time < shift.start_time;
+  const isOvernight = shift.end_time <= shift.start_time;
   if (isOvernight) {
     const endMinutes = timeToMinutes(shift.end_time);
     if (wallClock.minutesFromMidnight < endMinutes) {
-      const midnight = new Date(`${wallClock.dateStr}T00:00:00.000Z`);
-      midnight.setUTCDate(midnight.getUTCDate() - 1);
-      return midnight.toISOString().split('T')[0];
+      return addDaysPlainDate(wallClock.dateStr, -1);
     }
   }
 
   return wallClock.dateStr;
 };
+
+/**
+ * Additively attaches `branchTimeZone` (and `timeZone`/`timeZoneLabel` on nested `shift.branch`)
+ * to an attendance record without altering any existing fields.
+ */
+function enrichAttendanceWithBranchTimeZone<T extends { shift?: any }>(record: T): T & {
+  branchTimeZone: string | null;
+} {
+  const rawTz = record.shift?.branch?.timezone;
+  const branchTimeZone = rawTz ? resolveTimeZone(rawTz, 'Europe/London') : null;
+  if (record.shift?.branch) {
+    return {
+      ...record,
+      branchTimeZone,
+      shift: {
+        ...record.shift,
+        branchTimeZone,
+        branch: enrichBranchWithTimeZone(record.shift.branch),
+      },
+    };
+  }
+  return {
+    ...record,
+    branchTimeZone,
+  };
+}
 
 /**
  * Calculate scheduled duration of a shift in minutes, supporting overnight shifts.
@@ -345,7 +366,7 @@ export class AttendanceService {
       include: { shift: { include: { branch: true } } },
     });
     if (existing) {
-      return existing;
+      return enrichAttendanceWithBranchTimeZone(existing);
     }
 
     // 2. Load user and verify active status
@@ -391,21 +412,14 @@ export class AttendanceService {
       throw new AppError('SHIFT_INACTIVE', 'This shift has been deactivated', 400);
     }
 
-    // 5. Rule 2: Verify shift is assigned to employee for today (supporting overnight shifts)
+    // 5. Rule 2: Verify shift is assigned to employee for today in the BRANCH time zone (supporting overnight shifts & DST)
     const deviceDate = new Date(input.device_time);
-    const wallClock = getWallClockInfo(
-      deviceDate,
-      input.tz_offset_minutes,
-      shift.branch.timezone
-    );
+    const branchTz = resolveTimeZone(shift.branch.timezone, 'Europe/London');
+    const wallClock = getWallClockInfo(deviceDate, undefined, branchTz);
     const todayStr = wallClock.dateStr;
+    const yesterdayStr = addDaysPlainDate(todayStr, -1);
 
-    const todayMidnight = new Date(`${todayStr}T00:00:00.000Z`);
-    const yesterdayMidnight = new Date(todayMidnight);
-    yesterdayMidnight.setUTCDate(yesterdayMidnight.getUTCDate() - 1);
-    const yesterdayStr = yesterdayMidnight.toISOString().split('T')[0];
-
-    const isOvernight = shift.end_time < shift.start_time;
+    const isOvernight = shift.end_time <= shift.start_time;
 
     // Check assignment for today (or yesterday if overnight check-in in the early morning)
     const assignments = await prisma.shiftAssignment.findMany({
@@ -416,15 +430,12 @@ export class AttendanceService {
     });
 
     const isDateAssigned = (targetDateStr: string) => {
-      const targetDate = new Date(`${targetDateStr}T00:00:00.000Z`);
-      const targetDow = targetDate.getUTCDay();
+      const targetDow = getDayOfWeekPlainDate(targetDateStr);
       return assignments.some((a) => {
-        const start = new Date(a.start_date.toISOString().split('T')[0] + 'T00:00:00.000Z');
-        const end = a.end_date
-          ? new Date(a.end_date.toISOString().split('T')[0] + 'T23:59:59.999Z')
-          : null;
+        const startStr = a.start_date.toISOString().slice(0, 10);
+        const endStr = a.end_date ? a.end_date.toISOString().slice(0, 10) : null;
 
-        const dateInRange = targetDate >= start && (!end || targetDate <= end);
+        const dateInRange = targetDateStr >= startStr && (!endStr || targetDateStr <= endStr);
         if (!dateInRange) return false;
 
         // Check days_of_week if configured
@@ -539,23 +550,28 @@ export class AttendanceService {
       }
     }
 
-    // 7. Rule 4: Restrict Early Start
+    // 7. Rule 4: Restrict Early Start (evaluated in branch IANA timezone, DST-safe)
     if (user.restrict_early_start) {
       const effectiveStartTime = assignedOvertimePerm?.start_time ?? shift.start_time;
       const effectiveEndTime = assignedOvertimePerm?.end_time ?? shift.end_time;
-      const effectiveOvernight = effectiveEndTime < effectiveStartTime;
-      const startMinutes = timeToMinutes(effectiveStartTime);
+      const effectiveOvernight = effectiveEndTime <= effectiveStartTime;
       const endMinutes = timeToMinutes(effectiveEndTime);
       const isContinuingYesterdayOvernight =
         effectiveOvernight &&
         (hasAssignmentYesterday || assignedOvertimePerm?.permission_date === yesterdayStr) &&
         wallClock.minutesFromMidnight < endMinutes;
 
-      const minutesFromStart = isContinuingYesterdayOvernight
-        ? 1440 - startMinutes + wallClock.minutesFromMidnight
-        : wallClock.minutesFromMidnight - startMinutes;
+      const occurrenceDate = isContinuingYesterdayOvernight ? yesterdayStr : todayStr;
+      const shiftWindow = computeShiftWindowUtc(
+        occurrenceDate,
+        effectiveStartTime,
+        effectiveEndTime,
+        branchTz
+      );
+      const earliestAllowedUtcMs =
+        shiftWindow.startUtc.getTime() - env.EARLY_START_ALLOWED_MINUTES * 60 * 1000;
 
-      if (minutesFromStart < -env.EARLY_START_ALLOWED_MINUTES) {
+      if (deviceDate.getTime() < earliestAllowedUtcMs) {
         const earlyMsg =
           env.EARLY_START_ALLOWED_MINUTES > 0
             ? `Early check-in restricted. You may check in up to ${env.EARLY_START_ALLOWED_MINUTES} minutes before ${effectiveStartTime}.`
@@ -622,11 +638,12 @@ export class AttendanceService {
 
     const dailyTotals = await getDailyBreakTotals(
       userId,
-      getAttendanceDateKey(attendance)
+      getAttendanceDateKey(attendance, branchTz),
+      branchTz
     );
 
     return {
-      ...attendance,
+      ...enrichAttendanceWithBranchTimeZone(attendance),
       daily_break_seconds: dailyTotals.break_seconds,
       daily_break_minutes: dailyTotals.break_minutes,
     };
@@ -651,7 +668,7 @@ export class AttendanceService {
       },
     });
     if (existing && existing.check_out_at) {
-      return existing;
+      return enrichAttendanceWithBranchTimeZone(existing);
     }
 
     // 2. Find active attendance record
@@ -700,7 +717,10 @@ export class AttendanceService {
       env.ATTENDANCE_ROUNDING_MINUTES
     );
 
-    const breakDate = getAttendanceDateKey(activeRecord);
+    const branchTz = shift?.branch?.timezone
+      ? resolveTimeZone(shift.branch.timezone, 'Europe/London')
+      : undefined;
+    const breakDate = getAttendanceDateKey(activeRecord, branchTz);
     const shiftDateStr = getShiftOccurrenceDateStr(
       activeRecord.check_in_at,
       shift,
@@ -754,10 +774,9 @@ export class AttendanceService {
 
       let overtimeHours = 0;
       if (shift && shift.overtime_enabled) {
-        const scheduledMinutes = getShiftScheduledMinutes(
-          shift.start_time,
-          shift.end_time
-        );
+        const scheduledMinutes = branchTz
+          ? computeShiftWindowUtc(shiftDateStr, shift.start_time, shift.end_time, branchTz).grossMinutes
+          : getShiftScheduledMinutes(shift.start_time, shift.end_time);
 
         if (netMinutes > scheduledMinutes) {
           const extraMinutes = netMinutes - scheduledMinutes;
@@ -804,7 +823,7 @@ export class AttendanceService {
         },
       });
 
-      const dailyTotals = await syncDailyBreakForUserDate(tx, userId, breakDate);
+      const dailyTotals = await syncDailyBreakForUserDate(tx, userId, breakDate, branchTz);
       return { updated: updatedRecord, dailyTotals, checkoutCount };
     });
 
@@ -839,7 +858,7 @@ export class AttendanceService {
     });
 
     return {
-      ...updated,
+      ...enrichAttendanceWithBranchTimeZone(updated),
       daily_break_seconds: dailyTotals.break_seconds,
       daily_break_minutes: dailyTotals.break_minutes,
     };
@@ -862,12 +881,14 @@ export class AttendanceService {
       },
     });
     if (existingBreak) {
+      const existingTz = existingBreak.attendance.shift?.branch?.timezone;
       const dailyTotals = await getDailyBreakTotals(
         userId,
-        getAttendanceDateKey(existingBreak.attendance)
+        getAttendanceDateKey(existingBreak.attendance, existingTz),
+        existingTz
       );
       return {
-        ...existingBreak.attendance,
+        ...enrichAttendanceWithBranchTimeZone(existingBreak.attendance),
         daily_break_seconds: dailyTotals.break_seconds,
         daily_break_minutes: dailyTotals.break_minutes,
       };
@@ -959,13 +980,15 @@ export class AttendanceService {
       action: 'break_start',
     });
 
+    const updatedTz = updated.shift?.branch?.timezone;
     const dailyTotals = await getDailyBreakTotals(
       userId,
-      getAttendanceDateKey(updated)
+      getAttendanceDateKey(updated, updatedTz),
+      updatedTz
     );
 
     return {
-      ...updated,
+      ...enrichAttendanceWithBranchTimeZone(updated),
       daily_break_seconds: dailyTotals.break_seconds,
       daily_break_minutes: dailyTotals.break_minutes,
     };
@@ -988,12 +1011,14 @@ export class AttendanceService {
       },
     });
     if (existingBreak) {
+      const existingTz = existingBreak.attendance.shift?.branch?.timezone;
       const dailyTotals = await getDailyBreakTotals(
         userId,
-        getAttendanceDateKey(existingBreak.attendance)
+        getAttendanceDateKey(existingBreak.attendance, existingTz),
+        existingTz
       );
       return {
-        ...existingBreak.attendance,
+        ...enrichAttendanceWithBranchTimeZone(existingBreak.attendance),
         daily_break_seconds: dailyTotals.break_seconds,
         daily_break_minutes: dailyTotals.break_minutes,
       };
@@ -1038,7 +1063,12 @@ export class AttendanceService {
 
     const deviceDate = new Date(input.device_time);
 
-    const breakDate = getAttendanceDateKey(activeRecord);
+    const activeRecordWithBranch = await prisma.attendance.findUnique({
+      where: { id: activeRecord.id },
+      include: { shift: { include: { branch: true } } },
+    });
+    const breakTz = activeRecordWithBranch?.shift?.branch?.timezone;
+    const breakDate = getAttendanceDateKey(activeRecordWithBranch ?? activeRecord, breakTz);
 
     const { updated, dailyTotals } = await prisma.$transaction(async (tx) => {
       const openBreak = await tx.attendanceBreak.findFirst({
@@ -1080,7 +1110,7 @@ export class AttendanceService {
         },
       });
 
-      const dailyTotals = await syncDailyBreakForUserDate(tx, userId, breakDate);
+      const dailyTotals = await syncDailyBreakForUserDate(tx, userId, breakDate, breakTz);
       return { updated: updatedRecord, dailyTotals };
     });
 
@@ -1108,7 +1138,7 @@ export class AttendanceService {
     });
 
     return {
-      ...updated,
+      ...enrichAttendanceWithBranchTimeZone(updated),
       daily_break_seconds: dailyTotals.break_seconds,
       daily_break_minutes: dailyTotals.break_minutes,
     };
@@ -1120,19 +1150,27 @@ export class AttendanceService {
   async createManualEntry(input: ManualAttendanceInput, managerId: string, req?: Request) {
     const existing = await prisma.attendance.findUnique({
       where: { request_id: input.request_id },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        shift: { include: { branch: true } },
+      },
     });
     if (existing) {
-      return existing;
+      return enrichAttendanceWithBranchTimeZone(existing);
     }
 
     const user = await prisma.user.findUnique({ where: { id: input.user_id } });
     if (!user) throw new AppError('USER_NOT_FOUND', 'Employee not found', 404);
 
-    const shift = await prisma.shift.findUnique({ where: { id: input.shift_id } });
+    const shift = await prisma.shift.findUnique({
+      where: { id: input.shift_id },
+      include: { branch: true },
+    });
     if (!shift) throw new AppError('SHIFT_NOT_FOUND', 'Shift not found', 404);
 
     const checkInDate = new Date(input.check_in_at);
     const checkOutDate = input.check_out_at ? new Date(input.check_out_at) : null;
+    const branchTz = resolveTimeZone(shift.branch?.timezone, 'Europe/London');
 
     let hoursWorked = 0;
     let overtimeHours = 0;
@@ -1152,7 +1190,13 @@ export class AttendanceService {
       hoursWorked = Number((netMinutes / 60).toFixed(2));
 
       if (shift.overtime_enabled) {
-        const scheduled = getShiftScheduledMinutes(shift.start_time, shift.end_time);
+        const shiftDateStr = getShiftOccurrenceDateStr(checkInDate, shift);
+        const scheduled = computeShiftWindowUtc(
+          shiftDateStr,
+          shift.start_time,
+          shift.end_time,
+          branchTz
+        ).grossMinutes;
         if (netMinutes > scheduled) {
           const extra = netMinutes - scheduled;
           const capped = Math.min(extra, shift.overtime_limit_hours * 60);
@@ -1180,7 +1224,11 @@ export class AttendanceService {
       },
       include: {
         user: { select: { id: true, name: true, email: true } },
-        shift: { select: { id: true, name: true } },
+        shift: {
+          include: {
+            branch: { select: { id: true, name: true, timezone: true } },
+          },
+        },
       },
     });
 
@@ -1221,7 +1269,7 @@ export class AttendanceService {
       });
     }
 
-    return entry;
+    return enrichAttendanceWithBranchTimeZone(entry);
   }
 
   /**
@@ -1230,7 +1278,7 @@ export class AttendanceService {
   async forceCheckout(attendanceId: string, managerId: string, req?: Request) {
     const record = await prisma.attendance.findUnique({
       where: { id: attendanceId },
-      include: { shift: true, user: true },
+      include: { shift: { include: { branch: true } }, user: true },
     });
 
     if (!record) {
@@ -1252,7 +1300,8 @@ export class AttendanceService {
       appliedLunch = record.shift.lunch_deduction_minutes;
     }
 
-    const breakDate = getAttendanceDateKey(record);
+    const forceTz = record.shift?.branch?.timezone;
+    const breakDate = getAttendanceDateKey(record, forceTz);
 
     const { updated, dailyTotals } = await prisma.$transaction(async (tx) => {
       let totalBreakSeconds = record.break_seconds || 0;
@@ -1288,10 +1337,10 @@ export class AttendanceService {
           break_started_at: null,
           notes: 'Force checked-out by operations manager',
         },
-        include: { user: true, shift: true },
+        include: { user: true, shift: { include: { branch: true } } },
       });
 
-      const dailyTotals = await syncDailyBreakForUserDate(tx, record.user_id, breakDate);
+      const dailyTotals = await syncDailyBreakForUserDate(tx, record.user_id, breakDate, forceTz);
       return { updated: updatedRecord, dailyTotals };
     });
 
@@ -1319,7 +1368,7 @@ export class AttendanceService {
     });
 
     return {
-      ...updated,
+      ...enrichAttendanceWithBranchTimeZone(updated),
       daily_break_seconds: dailyTotals.break_seconds,
       daily_break_minutes: dailyTotals.break_minutes,
     };
@@ -1331,20 +1380,21 @@ export class AttendanceService {
   async deleteRecord(attendanceId: string, managerId: string, req?: Request) {
     const record = await prisma.attendance.findUnique({
       where: { id: attendanceId },
-      include: { user: true, shift: true },
+      include: { user: true, shift: { include: { branch: true } } },
     });
 
     if (!record) {
       throw new AppError('ATTENDANCE_NOT_FOUND', 'Attendance record not found', 404);
     }
 
-    const breakDate = getAttendanceDateKey(record);
+    const delTz = record.shift?.branch?.timezone;
+    const breakDate = getAttendanceDateKey(record, delTz);
 
     await prisma.attendance.delete({
       where: { id: attendanceId },
     });
 
-    await syncDailyBreakForUserDate(prisma, record.user_id, breakDate);
+    await syncDailyBreakForUserDate(prisma, record.user_id, breakDate, delTz);
 
     await recordAuditLog({
       userId: managerId,
@@ -1397,7 +1447,7 @@ export class AttendanceService {
         shift: {
           include: {
             branch: {
-              select: { id: true, name: true, address: true },
+              select: { id: true, name: true, address: true, timezone: true },
             },
           },
         },
@@ -1409,9 +1459,13 @@ export class AttendanceService {
     }
 
     const userIds = Array.from(new Set(activeList.map((a) => a.user_id)));
-    const dateKeys = Array.from(new Set(activeList.map((a) => getAttendanceDateKey(a))));
+    const dateKeys = Array.from(
+      new Set(activeList.map((a) => getAttendanceDateKey(a, a.shift?.branch?.timezone)))
+    );
     const minDate = dateKeys.reduce((min, d) => (d < min ? d : min), dateKeys[0]);
     const maxDate = dateKeys.reduce((max, d) => (d > max ? d : max), dateKeys[0]);
+    const paddedMin = addDaysPlainDate(minDate, -1);
+    const paddedMax = addDaysPlainDate(maxDate, 1);
 
     const sameDayRecords = await prisma.attendance.findMany({
       where: {
@@ -1419,15 +1473,15 @@ export class AttendanceService {
         OR: [
           {
             check_in_at: {
-              gte: new Date(`${minDate}T00:00:00.000Z`),
-              lte: new Date(`${maxDate}T23:59:59.999Z`),
+              gte: new Date(`${paddedMin}T00:00:00.000Z`),
+              lte: new Date(`${paddedMax}T23:59:59.999Z`),
             },
           },
           {
             check_in_at: null,
             device_time: {
-              gte: new Date(`${minDate}T00:00:00.000Z`),
-              lte: new Date(`${maxDate}T23:59:59.999Z`),
+              gte: new Date(`${paddedMin}T00:00:00.000Z`),
+              lte: new Date(`${paddedMax}T23:59:59.999Z`),
             },
           },
         ],
@@ -1440,12 +1494,13 @@ export class AttendanceService {
         device_time: true,
         created_at: true,
         hours_worked: true,
+        shift: { select: { branch: { select: { timezone: true } } } },
       },
     });
 
     const dayRecordsMap = new Map<string, typeof sameDayRecords>();
     for (const rec of sameDayRecords) {
-      const key = `${rec.user_id}:${getAttendanceDateKey(rec)}`;
+      const key = `${rec.user_id}:${getAttendanceDateKey(rec, rec.shift?.branch?.timezone)}`;
       const list = dayRecordsMap.get(key);
       if (list) {
         list.push(rec);
@@ -1455,7 +1510,7 @@ export class AttendanceService {
     }
 
     return activeList.map((active) => {
-      const key = `${active.user_id}:${getAttendanceDateKey(active)}`;
+      const key = `${active.user_id}:${getAttendanceDateKey(active, active.shift?.branch?.timezone)}`;
       const dayRecs = dayRecordsMap.get(key) ?? [];
       const priorWorkedSeconds = dayRecs.reduce((sum, r) => {
         if (r.id === active.id) return sum;
@@ -1470,7 +1525,7 @@ export class AttendanceService {
           : active.check_in_at;
 
       return {
-        ...active,
+        ...enrichAttendanceWithBranchTimeZone(active),
         prior_worked_seconds: priorWorkedSeconds,
         first_check_in_at: firstCheckInAt,
       };
@@ -1498,6 +1553,7 @@ export class AttendanceService {
                 lat: true,
                 lng: true,
                 radius_m: true,
+                timezone: true,
               },
             },
           },
@@ -1510,15 +1566,33 @@ export class AttendanceService {
       return null;
     }
 
+    const activeBranchTz = active.shift?.branch?.timezone
+      ? resolveTimeZone(active.shift.branch.timezone, 'Europe/London')
+      : null;
+
     const dailyTotals = await getDailyBreakTotals(
       userId,
-      getAttendanceDateKey(active)
+      getAttendanceDateKey(active, activeBranchTz),
+      activeBranchTz
     );
+
+    const enrichedBranch = active.shift?.branch
+      ? enrichBranchWithTimeZone({
+          id: active.shift.branch.id,
+          name: active.shift.branch.name,
+          address: active.shift.branch.address,
+          lat: Number(active.shift.branch.lat),
+          lng: Number(active.shift.branch.lng),
+          radius_m: Number(active.shift.branch.radius_m),
+          timezone: active.shift.branch.timezone,
+        })
+      : undefined;
 
     return {
       id: active.id,
       shift_id: active.shift_id,
       user_id: active.user_id,
+      branchTimeZone: activeBranchTz,
       check_in_at: active.check_in_at?.toISOString() || null,
       check_out_at: active.check_out_at?.toISOString() || null,
       status: active.status,
@@ -1551,16 +1625,8 @@ export class AttendanceService {
             overtime_enabled: active.shift.overtime_enabled,
             overtime_limit_hours: active.shift.overtime_limit_hours,
             lunch_deduction_minutes: active.shift.lunch_deduction_minutes,
-            branch: active.shift.branch
-              ? {
-                  id: active.shift.branch.id,
-                  name: active.shift.branch.name,
-                  address: active.shift.branch.address,
-                  lat: Number(active.shift.branch.lat),
-                  lng: Number(active.shift.branch.lng),
-                  radius_m: Number(active.shift.branch.radius_m),
-                }
-              : undefined,
+            branchTimeZone: activeBranchTz,
+            branch: enrichedBranch,
           }
         : null,
     };
@@ -1580,17 +1646,31 @@ export class AttendanceService {
     if (user_id) where.user_id = user_id;
     if (status) where.status = status;
 
+    let filterBranchTz: string | null = null;
     if (branch_id) {
       where.shift = { branch_id };
+      if (start_date || end_date) {
+        const branchRow = await prisma.branch.findUnique({
+          where: { id: branch_id },
+          select: { timezone: true },
+        });
+        if (branchRow?.timezone) {
+          filterBranchTz = resolveTimeZone(branchRow.timezone, 'Europe/London');
+        }
+      }
     }
 
     if (start_date || end_date) {
       where.created_at = {};
       if (start_date) {
-        where.created_at.gte = new Date(`${start_date}T00:00:00.000Z`);
+        where.created_at.gte = filterBranchTz
+          ? getDayBoundsUtc(start_date, filterBranchTz).startUtc
+          : new Date(`${addDaysPlainDate(start_date, -1)}T00:00:00.000Z`);
       }
       if (end_date) {
-        where.created_at.lte = new Date(`${end_date}T23:59:59.999Z`);
+        where.created_at.lte = filterBranchTz
+          ? getDayBoundsUtc(end_date, filterBranchTz).endUtc
+          : new Date(`${addDaysPlainDate(end_date, 1)}T23:59:59.999Z`);
       }
     }
 
@@ -1605,21 +1685,31 @@ export class AttendanceService {
           start_time: true,
           end_time: true,
           lunch_deduction_minutes: true,
-          branch: { select: { id: true, name: true } },
+          branch: { select: { id: true, name: true, timezone: true } },
         },
       },
     } as const;
 
     if (group_by_day) {
-      const allItems = await prisma.attendance.findMany({
+      const rawAllItems = await prisma.attendance.findMany({
         where,
         orderBy: { created_at: 'desc' },
         include: includeConfig,
       });
 
+      const allItems =
+        !filterBranchTz && (start_date || end_date)
+          ? rawAllItems.filter((item) => {
+              const dk = getAttendanceDateKey(item, item.shift?.branch?.timezone);
+              if (start_date && dk < start_date) return false;
+              if (end_date && dk > end_date) return false;
+              return true;
+            })
+          : rawAllItems;
+
       const groupedMap = new Map<string, typeof allItems>();
       for (const item of allItems) {
-        const dateKey = getAttendanceDateKey(item);
+        const dateKey = getAttendanceDateKey(item, item.shift?.branch?.timezone);
         const key = `${item.user_id}:${dateKey}`;
         const existing = groupedMap.get(key);
         if (existing) {
@@ -1683,7 +1773,7 @@ export class AttendanceService {
         }
 
         return {
-          ...latest,
+          ...enrichAttendanceWithBranchTimeZone(latest),
           id: activeRecord?.id ?? latest.id,
           attendance_ids: records.map((r) => r.id),
           active_attendance_id: activeRecord?.id ?? null,
@@ -1712,6 +1802,7 @@ export class AttendanceService {
                 {
                   start_time: latest.shift.start_time,
                   end_time: latest.shift.end_time,
+                  branch: latest.shift.branch,
                 },
                 undefined
               )
@@ -1790,12 +1881,14 @@ export class AttendanceService {
       }),
     ]);
 
-    const dateUserPairs = new Map<string, { user_id: string; break_date: string }>();
+    const dateUserPairs = new Map<string, { user_id: string; break_date: string; timeZone?: string | null }>();
     for (const item of items) {
-      const breakDate = getAttendanceDateKey(item);
+      const tz = item.shift?.branch?.timezone;
+      const breakDate = getAttendanceDateKey(item, tz);
       dateUserPairs.set(`${item.user_id}:${breakDate}`, {
         user_id: item.user_id,
         break_date: breakDate,
+        timeZone: tz,
       });
     }
 
@@ -1824,7 +1917,8 @@ export class AttendanceService {
           const synced = await syncDailyBreakForUserDate(
             prisma,
             pair.user_id,
-            pair.break_date
+            pair.break_date,
+            pair.timeZone
           );
           dailyBreakMap.set(key, synced);
         }
@@ -1832,10 +1926,10 @@ export class AttendanceService {
     }
 
     const enrichedItems = items.map((item) => {
-      const breakDate = getAttendanceDateKey(item);
+      const breakDate = getAttendanceDateKey(item, item.shift?.branch?.timezone);
       const daily = dailyBreakMap.get(`${item.user_id}:${breakDate}`);
       return {
-        ...item,
+        ...enrichAttendanceWithBranchTimeZone(item),
         is_checkin_locked: item.status === 'absent' && item.check_out_at != null,
         daily_break_seconds: daily?.break_seconds ?? item.break_seconds ?? 0,
         daily_break_minutes: daily?.break_minutes ?? item.break_minutes ?? 0,

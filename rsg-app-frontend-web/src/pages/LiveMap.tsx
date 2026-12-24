@@ -6,6 +6,11 @@ import { Shield, Building2, QrCode, Users, Layers, AlertCircle } from 'lucide-re
 import { api } from '../api/client';
 import { Card } from '../components/common/Card';
 import { ErrorBanner } from '../components/common/ErrorBanner';
+import {
+  extractBranchTimeZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+} from '../utils/timezone';
 
 // Custom SVG HTML div icons styled for RSG dark theme
 const branchIcon = L.divIcon({
@@ -239,8 +244,14 @@ export const LiveMap: React.FC = () => {
                     <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '4px' }}>
                       Shift: {att.shift?.name || 'Assigned Shift'}
                     </div>
-                    <div style={{ fontSize: '11px', color: 'var(--color-text-dim)', marginTop: '2px', fontFamily: 'monospace' }}>
-                      Clocked In: {att.check_in_at ? new Date(att.check_in_at).toLocaleTimeString() : 'Active'}
+                    <div
+                      style={{ fontSize: '11px', color: 'var(--color-text-dim)', marginTop: '2px', fontFamily: 'monospace' }}
+                      title={att.check_in_at ? formatUtcTooltip(att.check_in_at) : undefined}
+                    >
+                      Clocked In:{' '}
+                      {att.check_in_at
+                        ? formatTimeInZone(att.check_in_at, extractBranchTimeZone(att))
+                        : 'Active'}
                     </div>
                   </div>
                 </Popup>
@@ -265,8 +276,13 @@ export const LiveMap: React.FC = () => {
                     <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
                       Expected Interval: every {cp.interval_minutes}m
                     </div>
-                    <div style={{ fontSize: '11px', color: 'var(--color-text-dim)', marginTop: '2px' }}>
-                      {cp.last_scanned_at ? `Last scanned: ${new Date(cp.last_scanned_at).toLocaleTimeString()}` : 'Not scanned today'}
+                    <div
+                      style={{ fontSize: '11px', color: 'var(--color-text-dim)', marginTop: '2px' }}
+                      title={cp.last_scanned_at ? formatUtcTooltip(cp.last_scanned_at) : undefined}
+                    >
+                      {cp.last_scanned_at
+                        ? `Last scanned: ${formatTimeInZone(cp.last_scanned_at, extractBranchTimeZone(branch))}`
+                        : 'Not scanned today'}
                     </div>
                   </div>
                 </Popup>

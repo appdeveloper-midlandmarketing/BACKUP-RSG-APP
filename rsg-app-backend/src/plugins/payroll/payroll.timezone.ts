@@ -3,6 +3,7 @@
  */
 
 import type { WeekdayName } from './types';
+import { getActiveLocationTimeZone } from '../../utils/timezone';
 
 const DEFAULT_TIMEZONE = 'Europe/London';
 
@@ -30,7 +31,8 @@ export interface LocalDateTimeParts {
 }
 
 export function resolveTimezone(tz?: string | null): string {
-  const candidate = tz?.trim() || DEFAULT_TIMEZONE;
+  const activeLocationTz = getActiveLocationTimeZone();
+  const candidate = activeLocationTz || tz?.trim() || DEFAULT_TIMEZONE;
   try {
     Intl.DateTimeFormat('en-GB', { timeZone: candidate }).format(new Date());
     return candidate;

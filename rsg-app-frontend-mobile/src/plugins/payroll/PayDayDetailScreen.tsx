@@ -20,6 +20,7 @@ import {
   getDayChipMeta,
   getPayLineLabel,
 } from './utils';
+import { resolveBranchTimeZone } from '../../utils/timezone';
 
 export const PayDayDetailScreen: React.FC<{ navigation: any; route: any }> = ({
   navigation,
@@ -59,6 +60,7 @@ export const PayDayDetailScreen: React.FC<{ navigation: any; route: any }> = ({
   const displayStatus = deriveDayDisplayStatus(day);
   const chip = getDayChipMeta(displayStatus);
   const att = day.attendance;
+  const dayTz = resolveBranchTimeZone(day, att, route.params?.branchTimeZone, user?.branch);
 
   return (
     <View style={styles.screen}>
@@ -151,13 +153,13 @@ export const PayDayDetailScreen: React.FC<{ navigation: any; route: any }> = ({
               </View>
               <View style={styles.attRow}>
                 <Text style={styles.attLabel}>Clock-in</Text>
-                <Text style={styles.attValue}>{formatTimeOnly(att?.check_in_at)}</Text>
+                <Text style={styles.attValue}>{formatTimeOnly(att?.check_in_at, dayTz)}</Text>
               </View>
               <View style={styles.attRow}>
                 <Text style={styles.attLabel}>Clock-out</Text>
                 <Text style={styles.attValue}>
                   {att?.check_out_at
-                    ? `${formatTimeOnly(att.check_out_at)}${
+                    ? `${formatTimeOnly(att.check_out_at, dayTz)}${
                         att.system_generated ? ' (Auto)' : ''
                       }`
                     : att

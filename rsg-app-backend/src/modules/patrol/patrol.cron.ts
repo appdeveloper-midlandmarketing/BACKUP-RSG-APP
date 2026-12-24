@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
+import { getTodayInTimeZone, resolveTimeZone } from '../../utils/timezone';
 
 /**
  * Detects missed patrols for all active QR checkpoints.
@@ -26,6 +27,19 @@ export async function runMissedPatrolJob(): Promise<{
   });
 
   for (const qr of checkpoints) {
+    const branchTz = resolveTimeZone(qr.branch?.timezone, 'Europe/London');
+    const branchToday = getTodayInTimeZone(branchTz, now);
+
+    // Respect optional checkpoint start_date / end_date in the branch's local calendar date
+    if (qr.start_date) {
+      const startStr = qr.start_date.toISOString().slice(0, 10);
+      if (branchToday < startStr) continue;
+    }
+    if (qr.end_date) {
+      const endStr = qr.end_date.toISOString().slice(0, 10);
+      if (branchToday > endStr) continue;
+    }
+
     const intervalMinutes = qr.interval_minutes || 60;
     const thresholdMs =
       (intervalMinutes + env.PATROL_MISSED_GRACE_MINUTES) * 60 * 1000;

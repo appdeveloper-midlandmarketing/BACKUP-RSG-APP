@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { theme } from '../../theme';
@@ -134,7 +134,7 @@ export const PayrollProfileCard: React.FC<PayrollProfileCardProps> = ({ navigati
   }, [userId, isAuthenticated, refreshSummary]);
 
   const subtitle = isForbidden
-    ? 'Weekly pay & queries'
+    ? 'Weekly pay summary'
     : liveGrossPence !== null
     ? `Live ${formatMoneyPence(liveGrossPence, hideAmounts, currency)} · shift active`
     : hasPendingReview
@@ -145,16 +145,10 @@ export const PayrollProfileCard: React.FC<PayrollProfileCardProps> = ({ navigati
     ? `${formatMoneyPence(weekTotalPence, hideAmounts, currency)} this week`
     : hourlyRatePence !== null
     ? `${formatMoneyPence(hourlyRatePence, hideAmounts, currency)}/hr assigned`
-    : 'Weekly pay & queries';
+    : 'Weekly pay summary';
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.85}
-      onPress={() => navigation.navigate('MyPay')}
-      style={styles.gridCard}
-      accessibilityRole="button"
-      accessibilityLabel="Open My Pay"
-    >
+    <View style={styles.gridCard}>
       <View style={styles.gridCardTop}>
         <View
           style={[
@@ -179,7 +173,7 @@ export const PayrollProfileCard: React.FC<PayrollProfileCardProps> = ({ navigati
       <Text style={styles.gridCardSub} numberOfLines={1}>
         {subtitle}
       </Text>
-    </TouchableOpacity>
+    </View>
   );
 };
 

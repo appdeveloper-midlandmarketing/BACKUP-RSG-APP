@@ -5,6 +5,7 @@ import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
 import { notifyPushEvent } from '../index';
 import { initWelfareCheckDb } from './welfare-check.db';
+import { getDayBoundsUtc, resolveTimeZone } from '../../utils/timezone';
 import {
   ListChecksQuery,
   RespondCheckInput,
@@ -111,7 +112,7 @@ export class WelfareCheckService {
     await initWelfareCheckDb();
 
     const rows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT wc.*, s.name as shift_name, b.name as branch_name
+      `SELECT wc.*, s.name as shift_name, b.name as branch_name, b.timezone as branch_timezone
        FROM welfare_checks wc
        JOIN shifts s ON wc.shift_id = s.id
        JOIN branches b ON wc.branch_id = b.id
@@ -143,6 +144,7 @@ export class WelfareCheckService {
       shift_name: check.shift_name,
       branch_id: check.branch_id,
       branch_name: check.branch_name,
+      branchTimeZone: check.branch_timezone ? resolveTimeZone(check.branch_timezone, 'Europe/London') : null,
       scheduled_time: check.scheduled_time,
       remaining_seconds: remainingSeconds,
       status: check.status,
@@ -354,16 +356,30 @@ export class WelfareCheckService {
       conditions.push('wc.status = ?');
       params.push(query.status);
     }
+    let filterBranchTz: string | null = null;
+    if (query.branch_id && (query.start_date || query.end_date)) {
+      const bRow = await prisma.branch.findUnique({
+        where: { id: query.branch_id },
+        select: { timezone: true },
+      });
+      if (bRow?.timezone) {
+        filterBranchTz = resolveTimeZone(bRow.timezone, 'Europe/London');
+      }
+    }
     if (query.start_date) {
       const start = /^\d{4}-\d{2}-\d{2}$/.test(query.start_date)
-        ? new Date(`${query.start_date}T00:00:00.000Z`)
+        ? filterBranchTz
+          ? getDayBoundsUtc(query.start_date, filterBranchTz).startUtc
+          : new Date(`${query.start_date}T00:00:00.000Z`)
         : new Date(query.start_date);
       conditions.push('wc.scheduled_time >= ?');
       params.push(start);
     }
     if (query.end_date) {
       const end = /^\d{4}-\d{2}-\d{2}$/.test(query.end_date)
-        ? new Date(`${query.end_date}T23:59:59.999Z`)
+        ? filterBranchTz
+          ? getDayBoundsUtc(query.end_date, filterBranchTz).endUtc
+          : new Date(`${query.end_date}T23:59:59.999Z`)
         : new Date(query.end_date);
       conditions.push('wc.scheduled_time <= ?');
       params.push(end);
@@ -388,6 +404,7 @@ export class WelfareCheckService {
          u.email as user_email,
          s.name as shift_name,
          b.name as branch_name,
+         b.timezone as branch_timezone,
          a.status as alert_status,
          war.resolution_note,
          war.resolved_at,
@@ -430,6 +447,7 @@ export class WelfareCheckService {
       user_email: r.user_email,
       shift_name: r.shift_name,
       branch_name: r.branch_name,
+      branchTimeZone: r.branch_timezone ? resolveTimeZone(r.branch_timezone, 'Europe/London') : null,
       alert_status: r.alert_status,
       resolution_note: r.resolution_note,
       resolved_at: r.resolved_at ? new Date(r.resolved_at) : undefined,
@@ -459,6 +477,7 @@ export class WelfareCheckService {
          u.name as user_name,
          s.name as shift_name,
          b.name as branch_name,
+         b.timezone as branch_timezone,
          a.status as alert_status,
          war.resolution_note,
          resolver.name as resolved_by_name
@@ -496,6 +515,7 @@ export class WelfareCheckService {
       user_name: r.user_name,
       shift_name: r.shift_name,
       branch_name: r.branch_name,
+      branchTimeZone: r.branch_timezone ? resolveTimeZone(r.branch_timezone, 'Europe/London') : null,
       alert_status: r.alert_status,
       resolution_note: r.resolution_note,
       resolved_by_name: r.resolved_by_name,

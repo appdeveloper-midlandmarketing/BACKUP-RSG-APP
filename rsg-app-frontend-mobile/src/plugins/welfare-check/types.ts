@@ -5,6 +5,8 @@ export interface ActiveWelfareCheck {
   shift_name: string;
   branch_id: string;
   branch_name: string;
+  branchTimeZone?: string | null;
+  branch_timezone?: string | null;
   scheduled_time: string;
   remaining_seconds: number;
   status: 'pending' | 'answered' | 'missed';

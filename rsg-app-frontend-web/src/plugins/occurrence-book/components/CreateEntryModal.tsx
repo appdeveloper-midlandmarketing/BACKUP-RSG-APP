@@ -3,10 +3,18 @@ import { Modal } from '../../../components/common/Modal';
 import { Button } from '../../../components/common/Button';
 import { Upload, X, AlertCircle, FileText, Image as ImageIcon } from 'lucide-react';
 import type { OccurrenceEntryType } from '../types';
+import {
+  extractBranchTimeZone,
+  formatZoneDisplay,
+  isoToZonedDateTimeLocal,
+  zonedDateTimeLocalToIso,
+} from '../../../utils/timezone';
 
 interface BranchOption {
   id: string;
   name: string;
+  timeZone?: string | null;
+  timezone?: string | null;
 }
 
 interface CreateEntryModalProps {
@@ -29,19 +37,25 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
   isSubmitting = false,
 }) => {
   const [branchId, setBranchId] = useState(initialBranchId || '');
+  const selectedBranch = branches.find((b) => b.id === branchId);
+  const selectedBranchTz = extractBranchTimeZone(selectedBranch);
+
   const [type, setType] = useState('');
-  const [timeOfEvent, setTimeOfEvent] = useState(new Date().toISOString().slice(0, 16));
+  const [timeOfEvent, setTimeOfEvent] = useState(() =>
+    isoToZonedDateTimeLocal(new Date(), extractBranchTimeZone(branches.find((b) => b.id === (initialBranchId || ''))))
+  );
   const [narrative, setNarrative] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
-    if (initialBranchId) {
-      setBranchId(initialBranchId);
-    } else if (branches.length > 0) {
-      setBranchId((prev) => prev || branches[0].id);
+    const nextBranchId = initialBranchId || (branches.length > 0 ? branches[0].id : '');
+    if (nextBranchId) {
+      setBranchId((prev) => (initialBranchId ? initialBranchId : prev || nextBranchId));
     }
+    const targetBranch = branches.find((b) => b.id === (initialBranchId || branchId || nextBranchId));
+    setTimeOfEvent(isoToZonedDateTimeLocal(new Date(), extractBranchTimeZone(targetBranch)));
   }, [isOpen, branches, initialBranchId]);
 
   useEffect(() => {
@@ -101,7 +115,12 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
       const fd = new FormData();
       fd.append('branch_id', branchId);
       fd.append('type', type);
-      fd.append('time_of_event', new Date(timeOfEvent).toISOString());
+      const isoTime = zonedDateTimeLocalToIso(timeOfEvent, selectedBranchTz);
+      if (!isoTime) {
+        setError('Please enter a valid time of event.');
+        return;
+      }
+      fd.append('time_of_event', isoTime);
       fd.append('narrative', narrative.trim());
       fd.append('request_id', `req-ob-web-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`);
 
@@ -217,6 +236,11 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
               outline: 'none',
             }}
           />
+          {selectedBranch && (
+            <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--color-text-muted)' }}>
+              Times are in {formatZoneDisplay(selectedBranchTz)}
+            </div>
+          )}
         </div>
 
         {/* Narrative */}

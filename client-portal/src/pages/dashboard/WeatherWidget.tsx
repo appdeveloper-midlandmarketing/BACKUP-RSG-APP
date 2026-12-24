@@ -13,6 +13,7 @@ import {
 import type { ClientBranchItem } from '../../types';
 import { usePageVisible } from './clockStore';
 import { parseBranchCoordinates } from './dashboardTypes';
+import { setActiveLocationTimeZone } from '../../utils/timezone';
 
 type GeoAttemptState = 'loading' | 'ready' | 'fallback';
 
@@ -404,6 +405,9 @@ const WeatherWidget: React.FC<WeatherWidgetProps> = React.memo(
 
     useEffect(() => {
       onTimeZoneChange?.(resolvedTimeZone);
+      if (resolvedTimeZone) {
+        setActiveLocationTimeZone(resolvedTimeZone);
+      }
     }, [onTimeZoneChange, resolvedTimeZone]);
 
     const info = useMemo(() => {

@@ -16,11 +16,14 @@ import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
 import type { OccurrenceEntry } from './types';
 import { occurrenceBookApi, getOccurrenceFileUrl } from './api';
+import { useAuth } from '../../context/AuthContext';
+import { formatDateTimeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 interface OccurrenceDetailModalProps {
   visible: boolean;
   onClose: () => void;
   entry: OccurrenceEntry | null;
+  branchTimeZone?: string | null;
   onOpenCorrection: (entry: OccurrenceEntry) => void;
 }
 
@@ -28,8 +31,10 @@ export const OccurrenceDetailModal: React.FC<OccurrenceDetailModalProps> = ({
   visible,
   onClose,
   entry: initialEntry,
+  branchTimeZone,
   onOpenCorrection,
 }) => {
+  const { user } = useAuth();
   const [showHistory, setShowHistory] = useState(false);
   const [fullEntry, setFullEntry] = useState<OccurrenceEntry | null>(initialEntry);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
@@ -59,6 +64,7 @@ export const OccurrenceDetailModal: React.FC<OccurrenceDetailModalProps> = ({
   const versions = fullEntry.versions || [];
   const attachments = fullEntry.attachments || [];
   const isCorrected = fullEntry.version > 1;
+  const entryTz = resolveBranchTimeZone(fullEntry, branchTimeZone, user?.branch);
 
   const handleOpenDoc = (url: string) => {
     const fullUrl = getOccurrenceFileUrl(url);
@@ -82,7 +88,7 @@ export const OccurrenceDetailModal: React.FC<OccurrenceDetailModalProps> = ({
                 <Badge label={`v${fullEntry.version}`} variant="neutral" style={{ marginLeft: 4 }} />
               </View>
               <Text style={styles.modalSubtitle}>
-                {fullEntry.branch_name || 'Site Location'} • {new Date(fullEntry.time_of_event).toLocaleString()}
+                {fullEntry.branch_name || 'Site Location'} • {formatDateTimeInZone(fullEntry.time_of_event, entryTz, { includeYear: true })}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -193,7 +199,7 @@ export const OccurrenceDetailModal: React.FC<OccurrenceDetailModalProps> = ({
                             variant={ver.version_number === fullEntry.version ? 'success' : 'neutral'}
                           />
                           <Text style={styles.historyDate}>
-                            {new Date(ver.created_at).toLocaleString()}
+                            {formatDateTimeInZone(ver.created_at, entryTz, { includeYear: true })}
                           </Text>
                         </View>
                         {ver.correction_reason && (

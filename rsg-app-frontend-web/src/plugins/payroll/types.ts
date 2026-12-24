@@ -452,6 +452,8 @@ export interface PayrollExceptionRecord {
   work_date: string;
   attendance_id: string | null;
   shift_id: string | null;
+  branchTimeZone?: string | null;
+  branch_timezone?: string | null;
   type: string;
   blocking: boolean;
   message: string;
@@ -745,6 +747,7 @@ export interface LiveShiftEarnings {
   branch_id: string | null;
   branch_name: string | null;
   branch_timezone: string;
+  branchTimeZone?: string | null;
   shift: {
     id: string;
     name: string;
@@ -869,6 +872,7 @@ export interface DailyPayShiftRow {
   branch: { id: string; name: string; timezone: string } | null;
   branch_id: string | null;
   branch_name: string | null;
+  branchTimeZone?: string | null;
   shift: {
     id: string;
     name: string;

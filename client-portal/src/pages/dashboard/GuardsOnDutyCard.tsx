@@ -2,12 +2,15 @@ import React, { useState } from 'react';
 import { ArrowRight, Clock, MapPin, RefreshCw, Users } from 'lucide-react';
 import { useSecondTick } from './clockStore';
 import { formatHms, getInitials } from './dashboardTypes';
+import { formatTimeInZone, formatViewerLocalTooltip } from '../../utils/timezone';
 
 export interface LiveOnDutyRow {
   id: string;
   name: string;
   branchId: string;
   branchName: string;
+  branchTimeZone?: string | null;
+  branchTimeZoneLabel?: string | null;
   shift: string;
   clockInTime: string;
 }
@@ -60,6 +63,10 @@ function computeShiftProgress(clockInTime: string, shiftLabel: string): number {
 
 const GuardRow: React.FC<{ guard: LiveOnDutyRow }> = React.memo(({ guard }) => {
   const progressPct = computeShiftProgress(guard.clockInTime, guard.shift);
+  const clockInLabel = guard.clockInTime
+    ? formatTimeInZone(guard.clockInTime, guard.branchTimeZone)
+    : null;
+  const clockInTooltip = formatViewerLocalTooltip(guard.clockInTime);
 
   return (
     <div className="cp-roster-row">
@@ -71,9 +78,12 @@ const GuardRow: React.FC<{ guard: LiveOnDutyRow }> = React.memo(({ guard }) => {
           <div className="cp-officer-name" title={guard.name}>
             {guard.name}
           </div>
-          <div className="cp-officer-meta" title={guard.branchName}>
+          <div className="cp-officer-meta" title={clockInTooltip || guard.branchName}>
             <MapPin size={11} style={{ flexShrink: 0 }} />
-            <span className="cp-ellipsis">{guard.branchName}</span>
+            <span className="cp-ellipsis">
+              {guard.branchName}
+              {clockInLabel ? ` • In ${clockInLabel}` : ''}
+            </span>
           </div>
         </div>
       </div>

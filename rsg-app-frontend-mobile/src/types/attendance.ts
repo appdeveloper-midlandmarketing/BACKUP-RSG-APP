@@ -68,19 +68,29 @@ export interface AttendanceRecord {
   check_in_photo_url?: string | null;
   liveness_verified?: boolean;
   notes?: string | null;
+  branchTimeZone?: string | null;
+  branchTimeZoneLabel?: string | null;
   shift?: {
     id: string;
     name: string;
     start_time: string;
     end_time: string;
+    branchTimeZone?: string | null;
+    branchTimeZoneLabel?: string | null;
     branch?: {
       id: string;
       name: string;
+      timezone?: string | null;
+      timeZone?: string | null;
+      timeZoneLabel?: string | null;
     };
   };
   branch?: {
     id: string;
     name: string;
     address: string;
+    timezone?: string | null;
+    timeZone?: string | null;
+    timeZoneLabel?: string | null;
   };
 }

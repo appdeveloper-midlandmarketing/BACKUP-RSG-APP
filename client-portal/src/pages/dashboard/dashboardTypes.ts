@@ -1,4 +1,10 @@
 import type { ClientBranchItem, ClientOpenExceptionItem } from '../../types';
+import {
+  addDaysPlain,
+  getTodayInZone,
+  getViewerTimeZone,
+  zonedStartOfDayUtcMs,
+} from '../../utils/timezone';
 
 export type TimeRangeFilter = 'today' | '7d' | '30d';
 
@@ -28,8 +34,10 @@ export interface TimeRangeBounds {
   apiEndYmd: string;
   prevApiStartYmd: string;
   prevApiEndYmd: string;
-  /** Plain local YYYY-MM-DD list covering the selected period (length 1, 7, or 30) */
+  /** Plain YYYY-MM-DD list covering the selected period (length 1, 7, or 30) */
   localDates: string[];
+  /** Plain YYYY-MM-DD list covering the immediately preceding period */
+  prevLocalDates: string[];
 }
 
 export interface ParsedBranchCoords {
@@ -119,48 +127,57 @@ export function getTimeRangeLabel(range: TimeRangeFilter): string {
 }
 
 /**
- * Computes exact local-date bounds:
- * - Today: 00:00 local time to now
- * - 7 days / 30 days: includes today as final day (plain local YYYY-MM-DD, no off-by-one)
+ * Computes exact calendar-date bounds in `timeZone` (branch IANA zone when a single branch
+ * or single-zone scope is active, or viewer's IANA zone when mixed):
+ * - Today: 00:00 in `timeZone` to now
+ * - 7 days / 30 days: includes today as final day (plain YYYY-MM-DD, no off-by-one)
  */
 export function getTimeRangeBounds(
   range: TimeRangeFilter,
-  now: Date = new Date()
+  now: Date = new Date(),
+  timeZone?: string | null
 ): TimeRangeBounds {
+  const tz = timeZone || getViewerTimeZone();
   const days = getTimeRangeDays(range);
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const start = addLocalDays(todayStart, -(days - 1));
-  const end = now;
+  const endYmd = getTodayInZone(tz, now);
+  const startYmd = addDaysPlain(endYmd, -(days - 1));
+  const prevStartYmd = addDaysPlain(startYmd, -days);
+  const prevEndYmd = addDaysPlain(startYmd, -1);
 
-  const prevStart = addLocalDays(start, -days);
-  const prevEnd = new Date(start.getTime() - 1);
+  const startMs = zonedStartOfDayUtcMs(startYmd, tz);
+  const endMs = now.getTime();
+  const prevStartMs = zonedStartOfDayUtcMs(prevStartYmd, tz);
+  const prevEndMs = startMs - 1;
 
   const localDates: string[] = [];
+  const prevLocalDates: string[] = [];
   for (let i = 0; i < days; i++) {
-    localDates.push(formatLocalYmd(addLocalDays(start, i)));
+    localDates.push(addDaysPlain(startYmd, i));
+    prevLocalDates.push(addDaysPlain(prevStartYmd, i));
   }
 
   return {
     range,
     days,
     label: getTimeRangeLabel(range),
-    start,
-    end,
-    startMs: start.getTime(),
-    endMs: end.getTime(),
-    prevStart,
-    prevEnd,
-    prevStartMs: prevStart.getTime(),
-    prevEndMs: prevEnd.getTime(),
-    startYmd: formatLocalYmd(start),
-    endYmd: formatLocalYmd(todayStart),
-    prevStartYmd: formatLocalYmd(prevStart),
-    prevEndYmd: formatLocalYmd(addLocalDays(start, -1)),
-    apiStartYmd: formatLocalYmd(addLocalDays(start, -1)),
-    apiEndYmd: formatLocalYmd(addLocalDays(todayStart, 1)),
-    prevApiStartYmd: formatLocalYmd(addLocalDays(prevStart, -1)),
-    prevApiEndYmd: formatLocalYmd(start),
+    start: new Date(startMs),
+    end: now,
+    startMs,
+    endMs,
+    prevStart: new Date(prevStartMs),
+    prevEnd: new Date(prevEndMs),
+    prevStartMs,
+    prevEndMs,
+    startYmd,
+    endYmd,
+    prevStartYmd,
+    prevEndYmd,
+    apiStartYmd: addDaysPlain(startYmd, -1),
+    apiEndYmd: addDaysPlain(endYmd, 1),
+    prevApiStartYmd: addDaysPlain(prevStartYmd, -1),
+    prevApiEndYmd: startYmd,
     localDates,
+    prevLocalDates,
   };
 }
 

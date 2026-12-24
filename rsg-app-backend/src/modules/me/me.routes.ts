@@ -19,7 +19,7 @@ router.use(authenticate);
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: Upcoming rota schedule with shift and branch details
+ *         description: Upcoming rota schedule with shift, branch details (timeZone, timeZoneLabel), and additive branchTimeZone on each item
  *       401:
  *         description: Unauthorized
  *         content:

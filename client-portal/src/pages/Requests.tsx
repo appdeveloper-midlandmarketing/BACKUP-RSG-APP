@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   MessageSquareText,
   Plus,
@@ -22,6 +22,13 @@ import { Modal } from '../components/common/Modal';
 import { Skeleton } from '../components/common/Skeleton';
 import { ErrorBanner } from '../components/common/ErrorBanner';
 import { EmptyState } from '../components/common/EmptyState';
+import {
+  buildBranchTimeZoneMap,
+  formatDateTimeInZone,
+  formatViewerLocalTooltip,
+  getViewerTimeZone,
+  resolveRecordTimeZone,
+} from '../utils/timezone';
 
 export const Requests: React.FC = () => {
   const [requests, setRequests] = useState<ClientRequestItem[]>([]);
@@ -73,6 +80,11 @@ export const Requests: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const branchTzMap = useMemo(() => buildBranchTimeZoneMap(branches), [branches]);
+
+  const getRequestTimeZone = (req: ClientRequestItem): string =>
+    req.branch_id ? resolveRecordTimeZone(req, branchTzMap) : getViewerTimeZone();
 
   const filteredRequests =
     statusFilter === 'all' ? requests : requests.filter((r) => r.status === statusFilter);
@@ -326,12 +338,11 @@ export const Requests: React.FC = () => {
                   </h3>
                 </div>
 
-                <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                  Submitted:{' '}
-                  {new Date(req.created_at).toLocaleString([], {
-                    dateStyle: 'short',
-                    timeStyle: 'short',
-                  })}
+                <div
+                  style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}
+                  title={formatViewerLocalTooltip(req.created_at)}
+                >
+                  Submitted: {formatDateTimeInZone(req.created_at, getRequestTimeZone(req), { includeYear: true })}
                 </div>
               </div>
 
@@ -396,11 +407,11 @@ export const Requests: React.FC = () => {
                       Manager Response ({req.replied_by_name || 'Operations Desk'})
                     </span>
                     {req.replied_at && (
-                      <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                        {new Date(req.replied_at).toLocaleString([], {
-                          dateStyle: 'short',
-                          timeStyle: 'short',
-                        })}
+                      <span
+                        style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}
+                        title={formatViewerLocalTooltip(req.replied_at)}
+                      >
+                        {formatDateTimeInZone(req.replied_at, getRequestTimeZone(req), { includeYear: true })}
                       </span>
                     )}
                   </div>

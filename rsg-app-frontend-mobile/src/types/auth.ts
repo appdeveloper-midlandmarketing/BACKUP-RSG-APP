@@ -29,6 +29,9 @@ export interface User {
     lng: number;
     radius_m: number;
     is_active?: boolean;
+    timezone?: string | null;
+    timeZone?: string | null;
+    timeZoneLabel?: string | null;
   } | null;
 }
 

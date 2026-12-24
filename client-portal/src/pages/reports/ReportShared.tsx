@@ -22,6 +22,15 @@ import type {
   ReportIncidentItem,
   ReportSummary,
 } from '../../types';
+import {
+  formatDateTimeInZone,
+  formatPlainDate,
+  formatTimeInZone,
+  formatViewerLocalTooltip,
+  formatWallClockRangeWithZone,
+  resolveRecordTimeZone,
+  type BranchTimeZoneMap,
+} from '../../utils/timezone';
 
 export interface LightboxImageItem {
   url: string;
@@ -360,12 +369,16 @@ function getSeverityClass(severity: string): string {
 
 export const ReportIncidentsCard: React.FC<{
   incidents: ReportIncidentItem[];
+  branchTzMap?: BranchTimeZoneMap;
+  fallbackTz?: string;
   downloadingIncidentId: string | null;
   onDownloadIncidentPdf: (inc: ReportIncidentItem) => void;
   onOpenLightbox: (images: LightboxImageItem[], index: number) => void;
   showDate?: boolean;
 }> = ({
   incidents,
+  branchTzMap,
+  fallbackTz,
   downloadingIncidentId,
   onDownloadIncidentPdf,
   onOpenLightbox,
@@ -437,11 +450,20 @@ export const ReportIncidentsCard: React.FC<{
                 </div>
 
                 <div style={{ fontSize: '11.5px', color: 'var(--dash-text-muted)', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                  <span className="cp-num">
-                    <Clock size={11} style={{ verticalAlign: '-1px', marginRight: '4px' }} aria-hidden="true" />
-                    {showDate ? `${inc.date} ` : ''}
-                    {inc.local_time}
-                  </span>
+                  {(() => {
+                    const incTz = resolveRecordTimeZone(inc, branchTzMap, fallbackTz);
+                    const timeText = showDate
+                      ? inc.time
+                        ? formatDateTimeInZone(inc.time, incTz, { includeYear: true })
+                        : `${formatPlainDate(inc.date, { includeYear: true })}, ${formatTimeInZone(inc.local_time, incTz, { refDate: inc.date })}`
+                      : formatTimeInZone(inc.time || inc.local_time, incTz, { refDate: inc.date });
+                    return (
+                      <span className="cp-num" title={formatViewerLocalTooltip(inc.time)}>
+                        <Clock size={11} style={{ verticalAlign: '-1px', marginRight: '4px' }} aria-hidden="true" />
+                        {timeText}
+                      </span>
+                    );
+                  })()}
                   <span>{inc.branch_name}</span>
                   <span style={{ textTransform: 'capitalize' }}>Status: {inc.status}</span>
                 </div>
@@ -477,8 +499,10 @@ export const ReportIncidentsCard: React.FC<{
 // ── Exceptions List Card (Late & Not Worked Only) ──────────────────────────
 export const ReportExceptionsCard: React.FC<{
   exceptions: ReportExceptionItem[];
+  branchTzMap?: BranchTimeZoneMap;
+  fallbackTz?: string;
   showDate?: boolean;
-}> = ({ exceptions, showDate = false }) => {
+}> = ({ exceptions, branchTzMap, fallbackTz, showDate = false }) => {
   return (
     <section className="cp-card cp-enter" style={{ '--stagger': 7 } as React.CSSProperties} aria-label="Exceptions">
       <div className="cp-panel-header">
@@ -498,6 +522,14 @@ export const ReportExceptionsCard: React.FC<{
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {exceptions.map((ex, idx) => {
             const isLate = ex.type === 'LATE';
+            const exTz = resolveRecordTimeZone(ex, branchTzMap, fallbackTz);
+            const schedLabel =
+              ex.scheduled_start && ex.scheduled_end
+                ? ` (${formatWallClockRangeWithZone(ex.scheduled_start, ex.scheduled_end, exTz, ex.date)})`
+                : '';
+            const actualInLabel = ex.actual_clock_in
+              ? ` • In ${formatTimeInZone(ex.actual_clock_in, exTz)}`
+              : '';
             return (
               <div
                 key={`${ex.date}-${ex.branch_id}-${ex.guard_name}-${ex.type}-${idx}`}
@@ -517,12 +549,14 @@ export const ReportExceptionsCard: React.FC<{
                   <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--dash-text)' }}>
                     {ex.guard_name}
                   </div>
-                  <div style={{ fontSize: '11.5px', color: 'var(--dash-text-muted)' }}>
-                    {showDate ? `${ex.date} • ` : ''}
+                  <div
+                    style={{ fontSize: '11.5px', color: 'var(--dash-text-muted)' }}
+                    title={formatViewerLocalTooltip(ex.actual_clock_in)}
+                  >
+                    {showDate ? `${formatPlainDate(ex.date)} • ` : ''}
                     {ex.branch_name} • {ex.shift_name}
-                    {ex.scheduled_start && ex.scheduled_end
-                      ? ` (${ex.scheduled_start}–${ex.scheduled_end})`
-                      : ''}
+                    {schedLabel}
+                    {actualInLabel}
                   </div>
                 </div>
 

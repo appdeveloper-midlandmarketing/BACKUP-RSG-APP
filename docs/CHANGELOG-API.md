@@ -9,6 +9,28 @@ This document tracks all additions, enhancements, deprecations, and breaking cha
 
 ---
 
+## [1.12.0] - 2026-12-24
+
+### Branch-Location Time Zones (IANA) Across Core APIs, Jobs & Admin Portal
+
+#### Added
+- **`GET /branches/detect-timezone?lat=&lng=`** (Manager only):
+  - Offline coordinate-to-IANA time zone lookup powered by `geo-tz` (no external API calls). Returns `{ timeZone, timezone, timeZoneLabel, source: "map_pin" }`.
+- **Additive Branch Time Zone Fields (Backward-Compatible)**:
+  - **Branches** (`POST /branches`, `GET /branches`, `GET /branches/{id}`, `PUT/PATCH /branches/{id}`, `PATCH /branches/{id}/enable|disable`, `DELETE /branches/{id}`, `POST /branches/{id}/restore`, `GET /branches/history`, and `GET /clients/{id}` nested `branches`): now include `timeZone` (IANA identifier, e.g. `Asia/Kolkata`, `Europe/London`) and `timeZoneLabel` (DST-aware short label, e.g. `IST`, `GMT`, `BST`) alongside existing `timezone`.
+  - **Shifts, Rota, Attendance & Roster** (`/shifts*`, `/me/rota`, `/attendance*`, `/management/dashboard`, `/management/alerts`, `/patrol/logs`, `/welfare-check/*`, `/incidents/*`, `/occurrence-book/*`, `/sos/*`, `/payroll/live`, `/payroll/daily`): additively include `branchTimeZone` (IANA) and enriched `branch.timeZone` / `branch.timeZoneLabel` while keeping every existing field untouched.
+- **Branch Time Zone Validation & Shift-Impact Confirmation**:
+  - `POST /branches` accepts optional `timeZone` / `timezone` (auto-detected from `lat`/`lng` when omitted) and rejects saves with HTTP `400` (`TIMEZONE_REQUIRED`) when no valid IANA zone can be determined.
+  - `PUT/PATCH /branches/{id}` re-detects the time zone automatically when `lat`/`lng` move (unless overridden), requires `confirm_timezone_change: true` when changing the zone of a branch with active shifts (returning HTTP `409` `TIMEZONE_CHANGE_CONFIRMATION_REQUIRED` with `"This changes when N shifts start in real time"`), and writes `BRANCH_TIMEZONE_CHANGED` to `audit_logs`.
+
+#### Changed
+- **Server Runtime & Scheduled Jobs**:
+  - Node process and Docker containers run in `TZ=UTC` and MySQL sessions enforce `+00:00`.
+  - Auto-absent, auto check-out, missed patrol, and nightly daily pay cron jobs evaluate `"now"`, `"today"`, and shift windows per branch in each branch's IANA time zone (DST-safe; overnight shifts belong to the start day).
+  - Early-start restriction, check-in window, daily break aggregation, and date-range filters evaluate against the branch IANA time zone rather than UTC or a hardcoded London default.
+
+---
+
 ## [1.11.0] - 2026-12-19
 
 ### Client Portal — Read-Only Client Profile & Billing Details API

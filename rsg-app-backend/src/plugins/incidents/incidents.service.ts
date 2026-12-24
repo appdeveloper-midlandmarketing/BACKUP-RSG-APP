@@ -4,6 +4,7 @@ import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/errorHandler';
 import { recordAuditLog } from '../../utils/audit';
 import { initIncidentsDb } from './incidents.db';
+import { getDayBoundsUtc, resolveTimeZone } from '../../utils/timezone';
 import { generateIncidentPdf } from './incidents.pdf';
 import {
   CreateCategoryInput,
@@ -319,6 +320,7 @@ export class IncidentsService {
          sh.name as shift_name,
          b.name as branch_name,
          b.address as branch_address,
+         b.timezone as branch_timezone,
          rev.name as reviewed_by_name,
          app.name as approved_by_name,
          cls.name as closed_by_name
@@ -414,6 +416,7 @@ export class IncidentsService {
       shift_name: r.shift_name,
       branch_name: r.branch_name,
       branch_address: r.branch_address,
+      branchTimeZone: r.branch_timezone ? resolveTimeZone(r.branch_timezone, 'Europe/London') : null,
       reviewed_by_name: r.reviewed_by_name,
       approved_by_name: r.approved_by_name,
       closed_by_name: r.closed_by_name,
@@ -458,14 +461,31 @@ export class IncidentsService {
       params.push(query.status);
     }
 
+    let filterBranchTz: string | null = null;
+    if (effectiveBranchId && (query.start_date || query.end_date)) {
+      const br = await prisma.branch.findUnique({
+        where: { id: effectiveBranchId },
+        select: { timezone: true },
+      });
+      if (br?.timezone) {
+        filterBranchTz = resolveTimeZone(br.timezone, 'Europe/London');
+      }
+    }
+
     if (query.start_date) {
+      const start = /^\d{4}-\d{2}-\d{2}$/.test(query.start_date) && filterBranchTz
+        ? getDayBoundsUtc(query.start_date, filterBranchTz).startUtc
+        : new Date(query.start_date);
       conditions.push('i.time_of_event >= ?');
-      params.push(new Date(query.start_date));
+      params.push(start);
     }
 
     if (query.end_date) {
+      const end = /^\d{4}-\d{2}-\d{2}$/.test(query.end_date) && filterBranchTz
+        ? getDayBoundsUtc(query.end_date, filterBranchTz).endUtc
+        : new Date(query.end_date);
       conditions.push('i.time_of_event <= ?');
-      params.push(new Date(query.end_date));
+      params.push(end);
     }
 
     if (query.search && query.search.trim()) {
@@ -493,6 +513,7 @@ export class IncidentsService {
          c.name as category_name,
          u.name as guard_name,
          b.name as branch_name,
+         b.timezone as branch_timezone,
          (SELECT COUNT(*) FROM incident_attachments WHERE incident_id = i.id) as attachments_count
        FROM incidents i
        JOIN incident_categories c ON i.category_id = c.id
@@ -538,6 +559,7 @@ export class IncidentsService {
       category_name: r.category_name,
       guard_name: r.guard_name,
       branch_name: r.branch_name,
+      branchTimeZone: r.branch_timezone ? resolveTimeZone(r.branch_timezone, 'Europe/London') : null,
     }));
 
     return {

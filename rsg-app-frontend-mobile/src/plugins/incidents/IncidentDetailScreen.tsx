@@ -17,6 +17,8 @@ import { Header } from '../../components/common/Header';
 import { Card } from '../../components/common/Card';
 import { incidentsApi } from './api';
 import type { MobileIncident, IncidentStatus, IncidentSeverity, LocalAttachment } from './types';
+import { useAuth } from '../../context/AuthContext';
+import { formatDateTimeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 interface IncidentDetailScreenProps {
   navigation: any;
@@ -29,6 +31,7 @@ interface IncidentDetailScreenProps {
 }
 
 export const IncidentDetailScreen: React.FC<IncidentDetailScreenProps> = ({ navigation, route }) => {
+  const { user } = useAuth();
   const { incidentId, localData } = route.params;
   const [incident, setIncident] = useState<MobileIncident | null>(localData || null);
   const [isLoading, setIsLoading] = useState(!localData);
@@ -164,7 +167,11 @@ export const IncidentDetailScreen: React.FC<IncidentDetailScreenProps> = ({ navi
             <View style={styles.metaCell}>
               <Text style={styles.metaLabel}>Time of Event</Text>
               <Text style={styles.metaVal}>
-                {new Date(incident.time_of_event).toLocaleString()}
+                {formatDateTimeInZone(
+                  incident.time_of_event,
+                  resolveBranchTimeZone(incident, user?.branch),
+                  { includeYear: true }
+                )}
               </Text>
             </View>
 

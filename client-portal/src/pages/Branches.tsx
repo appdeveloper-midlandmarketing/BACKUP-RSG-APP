@@ -9,6 +9,12 @@ import { Button } from '../components/common/Button';
 import { Skeleton } from '../components/common/Skeleton';
 import { ErrorBanner } from '../components/common/ErrorBanner';
 import { EmptyState } from '../components/common/EmptyState';
+import {
+  formatBranchZoneName,
+  formatTimeInZone,
+  formatViewerLocalTooltip,
+  getBranchTimeZone,
+} from '../utils/timezone';
 
 // Fix Leaflet default marker icon issue with bundlers
 const customIcon = new L.Icon({
@@ -219,8 +225,14 @@ export const Branches: React.FC = () => {
                           <strong style={{ color: 'var(--color-text)' }}>{b.radius_m}m</strong>
                         </div>
                         <div>
-                          <span style={{ color: 'var(--color-text-muted)' }}>Timezone: </span>
-                          <strong style={{ color: 'var(--color-text)' }}>{b.timezone || 'UTC'}</strong>
+                          <span style={{ color: 'var(--color-text-muted)' }}>Time Zone: </span>
+                          <strong style={{ color: 'var(--color-text)' }}>
+                            {formatBranchZoneName(
+                              getBranchTimeZone(b),
+                              new Date(),
+                              b.timeZoneLabel
+                            )}
+                          </strong>
                         </div>
                       </div>
 
@@ -234,30 +246,42 @@ export const Branches: React.FC = () => {
                         </div>
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                          {b.on_duty_guards.map((g, i) => (
-                            <div
-                              key={i}
-                              style={{
-                                padding: '0.5rem 0.75rem',
-                                backgroundColor: 'var(--color-bg-darker)',
-                                border: '1px solid var(--color-border)',
-                                borderRadius: 'var(--radius-md)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <Users size={14} color="var(--color-success)" />
-                                <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-text)' }}>
-                                  {g.name}
-                                </span>
+                          {b.on_duty_guards.map((g, i) => {
+                            const guardTz = g.branchTimeZone || getBranchTimeZone(b);
+                            return (
+                              <div
+                                key={i}
+                                style={{
+                                  padding: '0.5rem 0.75rem',
+                                  backgroundColor: 'var(--color-bg-darker)',
+                                  border: '1px solid var(--color-border)',
+                                  borderRadius: 'var(--radius-md)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: '0.5rem',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                  <Users size={14} color="var(--color-success)" />
+                                  <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-text)' }}>
+                                    {g.name}
+                                  </span>
+                                </div>
+                                <div style={{ textAlign: 'right', fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                                  <div>Shift: {g.shift}</div>
+                                  {g.clock_in_time && (
+                                    <div
+                                      style={{ fontVariantNumeric: 'tabular-nums' }}
+                                      title={formatViewerLocalTooltip(g.clock_in_time)}
+                                    >
+                                      In {formatTimeInZone(g.clock_in_time, guardTz)}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
-                              <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                                Shift: {g.shift}
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>

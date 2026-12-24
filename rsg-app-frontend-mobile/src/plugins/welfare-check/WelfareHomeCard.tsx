@@ -15,6 +15,7 @@ import { welfareStorage } from './storage';
 import { locationService } from '../../services/location';
 import { generateRequestId } from '../../utils/uuid';
 import { theme } from '../../theme';
+import { formatTimeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 interface WelfareHomeCardProps {
   isClockedIn: boolean;
@@ -40,14 +41,9 @@ export const WelfareHomeCard: React.FC<WelfareHomeCardProps> = ({
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Helper: Format time as HH:mm
-  const formatTimeHHmm = (date: Date): string => {
-    const hours = String(date.getHours()).padStart(2, '0');
-    const mins = String(date.getMinutes()).padStart(2, '0');
-    return `${hours}:${mins}`;
-  };
+  const branchTz = resolveBranchTimeZone(activeCheck, activeShift, currentAttendance);
 
-  // Helper: Calculate next check time
+  // Helper: Calculate next check time in branch local time
   const getNextCheckTimeStr = useCallback((): string => {
     const intervalMinutes = settings?.interval_minutes || 60;
     const baseTime = currentAttendance?.check_in_at
@@ -60,8 +56,8 @@ export const WelfareHomeCard: React.FC<WelfareHomeCardProps> = ({
     while (targetTime <= now) {
       targetTime += intervalMs;
     }
-    return formatTimeHHmm(new Date(targetTime));
-  }, [settings, currentAttendance]);
+    return formatTimeInZone(new Date(targetTime), branchTz);
+  }, [settings, currentAttendance, branchTz]);
 
   // Load shift settings
   useEffect(() => {
@@ -253,7 +249,7 @@ export const WelfareHomeCard: React.FC<WelfareHomeCardProps> = ({
           lng,
           accuracy_m,
           device_time: tapDeviceTime,
-          recorded_display_time: formatTimeHHmm(new Date()),
+          recorded_display_time: formatTimeInZone(tapDeviceTime, branchTz),
         };
 
         await welfareStorage.savePendingResponse(offlineItem);

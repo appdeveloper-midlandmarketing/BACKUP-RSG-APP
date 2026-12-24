@@ -14,6 +14,11 @@ import {
 } from 'lucide-react';
 import { formatTimeAgo } from './dashboardTypes';
 import type { DashboardAlertItem } from './dashboardTypes';
+import {
+  extractBranchTimeZone,
+  formatTimeInZone,
+  formatUtcTooltip,
+} from '../../utils/timezone';
 
 interface UrgentAlertsCardProps {
   isLoading: boolean;
@@ -169,11 +174,14 @@ export const UrgentAlertsCard: React.FC<UrgentAlertsCardProps> = React.memo(
               const typeLabel = getAlertTypeLabel(alert.type);
               const branchLabel = alert.branch?.name || 'Monitored Site';
               const clientSuffix = alert.clientName ? ` (${alert.clientName})` : '';
+              const branchTz = extractBranchTimeZone(alert);
+              const branchTimeStr = formatTimeInZone(alert.created_at, branchTz);
               const agoText = formatTimeAgo(alert.created_at);
               const titleText = alert.message?.trim()
                 ? `${typeLabel}: ${alert.message.trim()}`
                 : `${typeLabel} at ${branchLabel}`;
-              const subText = `${branchLabel}${clientSuffix} • ${agoText}`;
+              const subText = `${branchLabel}${clientSuffix} • ${branchTimeStr} (${agoText})`;
+              const subTitle = [subText, formatUtcTooltip(alert.created_at)].filter(Boolean).join(' • ');
 
               return (
                 <article
@@ -204,7 +212,7 @@ export const UrgentAlertsCard: React.FC<UrgentAlertsCardProps> = React.memo(
                     >
                       {titleText}
                     </div>
-                    <div className="dash-alert-sub dash-num" title={subText}>
+                    <div className="dash-alert-sub dash-num" title={subTitle}>
                       {subText}
                     </div>
                   </div>

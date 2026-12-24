@@ -5,6 +5,7 @@ import axios, {
 } from 'axios';
 import { authStorage } from '../services/storage';
 import { API_URL, API_TIMEOUT_MS } from '../config';
+import { getActiveLocationTimeZone } from '../utils/timezone';
 
 /**
  * Normalised error thrown by every API call. Mirrors the shape the rest of the
@@ -126,6 +127,7 @@ apiClient.interceptors.request.use(async (config) => {
     const token = await authStorage.getAccessToken();
     const headers = config.headers as Record<string, string>;
     headers['x-client-type'] = 'mobile';
+    headers['x-client-timezone'] = getActiveLocationTimeZone();
     if (token && !headers.Authorization) {
       headers.Authorization = `Bearer ${token}`;
     }

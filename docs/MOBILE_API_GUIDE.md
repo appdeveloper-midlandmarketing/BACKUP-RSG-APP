@@ -51,10 +51,16 @@ Every write operation (`POST`, `PUT`, `PATCH`) accepts a `request_id` (a unique 
 - If the server has already processed a request with this `request_id`, it will return the existing record or ignore duplicates instead of inserting duplicate attendance shifts, panic alerts, or patrol scans.
 - **Rule**: Generate `request_id` when the user takes the action, NOT right before sending over the wire. When a request is queued offline or retried, preserve the original `request_id`.
 
-### 2.2 Time Format: ISO 8601 UTC
+### 2.2 Time Format: ISO 8601 UTC & Branch Time Zones
 - Always send `device_time` in standard UTC ISO 8601 format: `YYYY-MM-DDTHH:mm:ss.sssZ` (e.g. `2026-11-23T08:30:00.000Z`).
 - In JavaScript/TypeScript: `new Date().toISOString()`.
-- The server stores both `device_time` and `server_time` in UTC for auditability.
+- The server stores all instants (`device_time`, `server_time`, `check_in_at`, `check_out_at`, scans, alerts, `created_at`) in UTC for auditability.
+- **Branch IANA Time Zones**:
+  - Every branch has an IANA time zone derived from its location (`timezone` / `timeZone`, e.g. `Asia/Kolkata`, `Europe/London`) plus a DST-aware short label (`timeZoneLabel`, e.g. `IST`, `GMT`, `BST`).
+  - Shift `start_time` and `end_time` stay local wall-clock `HH:mm` in the **branch's time zone**. Overnight shifts (where `end_time <= start_time`) end the next calendar day and belong to the date they start.
+  - Date-only fields (`start_date`, `end_date`, `work_date`, `date_of_birth`, etc.) stay plain `YYYY-MM-DD`.
+  - Shift, rota (`/me/rota`), attendance (`/attendance*`), and roster responses additively include `branchTimeZone` (IANA) so clients can format shift windows and timestamps in the branch's local time using `Intl.DateTimeFormat(..., { timeZone: branchTimeZone })`.
+  - All server-side schedule rules (early-start restriction, late/absent detection, auto check-out, welfare checks, payroll day boundaries) are evaluated in the branch's IANA time zone.
 
 ### 2.3 Geofencing Rules (Haversine Distance)
 - The mobile app must request device GPS coordinates (`lat`, `lng`) with high accuracy when clocking in, clocking out, scanning patrol checkpoints, responding to welfare checks, or triggering SOS.

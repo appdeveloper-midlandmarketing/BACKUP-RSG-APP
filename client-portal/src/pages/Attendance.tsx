@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Filter, RefreshCw } from 'lucide-react';
 import { clientApi } from '../api/client';
@@ -8,19 +8,22 @@ import { Button } from '../components/common/Button';
 import { Table, Column } from '../components/common/Table';
 import { Skeleton } from '../components/common/Skeleton';
 import { ErrorBanner } from '../components/common/ErrorBanner';
+import {
+  addDaysPlain,
+  buildBranchTimeZoneMap,
+  formatDateTimeInZone,
+  formatPlainDate,
+  formatViewerLocalTooltip,
+  getBranchTimeZone,
+  getTodayInZone,
+  getUniqueBranchTimeZones,
+  getViewerTimeZone,
+  resolveRecordTimeZone,
+} from '../utils/timezone';
 
-const toLocalDateStr = (d: Date): string => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
-
-const getDefaultStartDate = (daysAgo = 7): string => {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return toLocalDateStr(d);
-};
+const getTodayStr = (tz?: string): string => getTodayInZone(tz || getViewerTimeZone());
+const getDaysAgoStr = (daysAgo = 7, tz?: string): string =>
+  addDaysPlain(getTodayStr(tz), -daysAgo);
 
 export const Attendance: React.FC = () => {
   const [attendance, setAttendance] = useState<ClientAttendanceItem[]>([]);
@@ -35,10 +38,10 @@ export const Attendance: React.FC = () => {
   const [filters] = useSearchParams();
   const [branchFilter, setBranchFilter] = useState<string>(filters.get('branch_id') ?? '');
   const [startDate, setStartDate] = useState<string>(() =>
-    filters.has('start_date') ? filters.get('start_date') ?? '' : getDefaultStartDate(7)
+    filters.has('start_date') ? filters.get('start_date') ?? '' : getDaysAgoStr(7)
   );
   const [endDate, setEndDate] = useState<string>(() =>
-    filters.has('end_date') ? filters.get('end_date') ?? '' : toLocalDateStr(new Date())
+    filters.has('end_date') ? filters.get('end_date') ?? '' : getTodayStr()
   );
 
   useEffect(() => {
@@ -96,18 +99,39 @@ export const Attendance: React.FC = () => {
     (a) => a.clock_out_time === null && Boolean(a.clock_in_time)
   ).length;
 
-  const formatDateTime = (value: string | null | undefined, fallbackDate?: string) => {
+  const branchTzMap = useMemo(() => buildBranchTimeZoneMap(branches), [branches]);
+
+  const activeFilterTz = useMemo(() => {
+    if (branchFilter) {
+      const b = branches.find((br) => br.id === branchFilter);
+      if (b) return getBranchTimeZone(b);
+    }
+    const unique = getUniqueBranchTimeZones(branches);
+    if (unique.length === 1) return unique[0];
+    return undefined;
+  }, [branchFilter, branches]);
+
+  const formatBranchDateTime = (
+    value: string | null | undefined,
+    item: ClientAttendanceItem,
+    fallbackDate?: string
+  ) => {
     if (!value) {
       return fallbackDate ? (
-        <span style={{ color: 'var(--color-text-muted)' }}>{fallbackDate}</span>
+        <span style={{ color: 'var(--color-text-muted)' }}>
+          {formatPlainDate(fallbackDate, { includeYear: true })}
+        </span>
       ) : (
         <span style={{ color: 'var(--color-text-dim)' }}>—</span>
       );
     }
-    const d = new Date(value);
+    const rowTz = resolveRecordTimeZone(item, branchTzMap);
     return (
-      <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-        {isNaN(d.getTime()) ? value : d.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+      <span
+        style={{ fontVariantNumeric: 'tabular-nums' }}
+        title={formatViewerLocalTooltip(value)}
+      >
+        {formatDateTimeInZone(value, rowTz, { includeYear: true })}
       </span>
     );
   };
@@ -179,12 +203,12 @@ export const Attendance: React.FC = () => {
     },
     {
       key: 'clock_in_time',
-      header: 'Clock In',
-      render: (item) => formatDateTime(item.clock_in_time, item.work_date),
+      header: 'Clock In (Branch Time)',
+      render: (item) => formatBranchDateTime(item.clock_in_time, item, item.work_date),
     },
     {
       key: 'clock_out_time',
-      header: 'Clock Out',
+      header: 'Clock Out (Branch Time)',
       render: (item) => {
         if (!item.clock_out_time) {
           if (!item.clock_in_time || item.status === 'absent') {
@@ -206,7 +230,7 @@ export const Attendance: React.FC = () => {
             </span>
           );
         }
-        return formatDateTime(item.clock_out_time);
+        return formatBranchDateTime(item.clock_out_time, item);
       },
     },
     {
@@ -440,8 +464,8 @@ export const Attendance: React.FC = () => {
               variant="outline"
               size="sm"
               onClick={() => {
-                setStartDate(getDefaultStartDate(7));
-                setEndDate(toLocalDateStr(new Date()));
+                setStartDate(getDaysAgoStr(7, activeFilterTz));
+                setEndDate(getTodayStr(activeFilterTz));
               }}
             >
               Last 7 Days
@@ -450,8 +474,8 @@ export const Attendance: React.FC = () => {
               variant="outline"
               size="sm"
               onClick={() => {
-                setStartDate(getDefaultStartDate(30));
-                setEndDate(toLocalDateStr(new Date()));
+                setStartDate(getDaysAgoStr(30, activeFilterTz));
+                setEndDate(getTodayStr(activeFilterTz));
               }}
             >
               Last 30 Days

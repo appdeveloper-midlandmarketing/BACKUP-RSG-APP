@@ -1779,6 +1779,8 @@
 .dash-alert-icon-btn.is-locate.is-active:active:not(:disabled) {
   background-color: var(--color-primary-active);
   border-color: var(--color-primary-active);
+
+
   color: var(--color-text-on-primary);
 }
 

@@ -15,6 +15,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../api/client';
 import { theme } from '../../theme';
+import { getPluginButtons } from '../../plugins';
+import { formatDateTimeInZone, resolveBranchTimeZone } from '../../utils/timezone';
 
 type RequestType = 'login_unlock' | 'checkin_unlock' | 'general';
 
@@ -58,6 +60,12 @@ export const HelpSupportScreen: React.FC<HelpSupportScreenProps> = ({
 
   const [myRequests, setMyRequests] = useState<SupportRequestItem[]>([]);
   const [loadingList, setLoadingList] = useState(false);
+
+  const payrollQueryButtons = !isPreAuth
+    ? getPluginButtons().filter(
+        (btn) => btn.id === 'raise-pay-query' || btn.id === 'my-pay-queries'
+      )
+    : [];
 
   useEffect(() => {
     if (initialEmail && !email) {
@@ -342,6 +350,51 @@ export const HelpSupportScreen: React.FC<HelpSupportScreenProps> = ({
             </TouchableOpacity>
           </View>
 
+          {/* Payroll Queries Section (Authenticated Mode, via plugin registry) */}
+          {!isPreAuth && payrollQueryButtons.length > 0 && navigation && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Payroll Queries</Text>
+              <Text style={styles.cardDesc}>
+                Questions about your hours, pay rate, overtime, or missing shifts? Raise or track a payroll query here.
+              </Text>
+              <View style={styles.payrollButtonsWrap}>
+                {payrollQueryButtons.map((btn) => (
+                  <TouchableOpacity
+                    key={btn.id}
+                    style={styles.payrollActionRow}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      if (btn.onPress) {
+                        btn.onPress(navigation);
+                      } else if (btn.screenName) {
+                        navigation.navigate(btn.screenName);
+                      }
+                    }}
+                  >
+                    <View style={styles.payrollIconBox}>
+                      <MaterialCommunityIcons
+                        name={(btn.iconName as any) || 'cash-multiple'}
+                        size={20}
+                        color={theme.colors.primary}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.payrollActionTitle}>{btn.title}</Text>
+                      {btn.subtitle ? (
+                        <Text style={styles.payrollActionSub}>{btn.subtitle}</Text>
+                      ) : null}
+                    </View>
+                    <MaterialCommunityIcons
+                      name="chevron-right"
+                      size={20}
+                      color={theme.colors.textMuted}
+                    />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          )}
+
           {/* My Requests List (Authenticated Mode) */}
           {!isPreAuth && (
             <View style={styles.card}>
@@ -399,7 +452,7 @@ export const HelpSupportScreen: React.FC<HelpSupportScreenProps> = ({
                       </Text>
                     ) : null}
                     <Text style={styles.requestDate}>
-                      {new Date(item.created_at).toLocaleString()}
+                      {formatDateTimeInZone(item.created_at, resolveBranchTimeZone(user?.branch), { includeYear: true })}
                     </Text>
                   </View>
                 ))
@@ -616,6 +669,39 @@ const styles = StyleSheet.create({
   },
   requestDate: {
     fontSize: 11,
+    color: theme.colors.textMuted,
+    marginTop: 2,
+  },
+  payrollButtonsWrap: {
+    gap: 10,
+  },
+  payrollActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: theme.colors.background,
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  payrollIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  payrollActionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: theme.colors.text,
+  },
+  payrollActionSub: {
+    fontSize: 12,
     color: theme.colors.textMuted,
     marginTop: 2,
   },

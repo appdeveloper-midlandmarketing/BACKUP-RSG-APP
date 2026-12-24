@@ -11,6 +11,7 @@ import { permissionsPlugin } from './permissions';
 import { backgroundGeofencePlugin } from './background-geofence';
 import { gpsSecurityPlugin } from './gps-security';
 import { helpSupportPlugin } from './help-support';
+import { appTutorialPlugin } from './app-tutorial';
 
 /**
  * ============================================================================
@@ -34,4 +35,5 @@ export const plugins: MobilePlugin[] = [
   backgroundGeofencePlugin,
   gpsSecurityPlugin,
   helpSupportPlugin,
+  appTutorialPlugin,
 ];

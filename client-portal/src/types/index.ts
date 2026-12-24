@@ -73,6 +73,7 @@ export interface ClientOpenExceptionItem {
   id: string;
   branch_id: string | null;
   branch_name: string | null;
+  branchTimeZone?: string | null;
   type: string;
   severity: string;
   status: string;
@@ -100,6 +101,7 @@ export interface OnDutyGuardItem {
   name: string;
   shift: string;
   clock_in_time: string;
+  branchTimeZone?: string | null;
 }
 
 export interface ClientBranchItem {
@@ -110,6 +112,8 @@ export interface ClientBranchItem {
   lng: number;
   radius_m: number;
   timezone: string;
+  timeZone?: string;
+  timeZoneLabel?: string;
   is_active: boolean;
   on_duty_guards: OnDutyGuardItem[];
 }
@@ -118,6 +122,7 @@ export interface ClientAttendanceItem {
   id: string;
   branch_id: string;
   branch_name: string;
+  branchTimeZone?: string | null;
   work_date?: string;
   guard_name: string;
   shift_name: string;
@@ -162,6 +167,7 @@ export interface ClientApprovedIncidentItem {
   witnesses: string | null;
   branch_id: string;
   branch_name: string;
+  branchTimeZone?: string | null;
   guard_name: string;
   approved_at: string | null;
   approved_by_name: string | null;
@@ -177,6 +183,7 @@ export interface ClientRequestItem {
   client_id: string;
   branch_id: string | null;
   branch_name?: string | null;
+  branchTimeZone?: string | null;
   incident_id: string | null;
   incident_number?: string | null;
   type: ClientRequestType;
@@ -230,6 +237,7 @@ export interface WorkingTimeRow {
   date: string;
   branch_id: string;
   branch_name: string;
+  branchTimeZone?: string | null;
   guard_name: string;
   shift_name: string;
   scheduled_start: string | null;
@@ -273,6 +281,7 @@ export interface SecurityLogEntry {
   entry_number: string;
   branch_id: string;
   branch_name: string;
+  branchTimeZone?: string | null;
   time: string;
   local_time: string;
   type: string;
@@ -300,6 +309,7 @@ export interface ReportIncidentItem {
   incident_number: string;
   branch_id: string;
   branch_name: string;
+  branchTimeZone?: string | null;
   category: string;
   severity: string;
   status: 'approved' | 'closed';
@@ -317,6 +327,7 @@ export interface ReportExceptionItem {
   date: string;
   branch_id: string;
   branch_name: string;
+  branchTimeZone?: string | null;
   guard_name: string;
   shift_name: string;
   scheduled_start: string | null;
@@ -329,6 +340,8 @@ export interface DailyBranchReport {
   branch_id: string;
   branch_name: string;
   timezone: string;
+  timeZone?: string;
+  timeZoneLabel?: string;
   is_partial: boolean;
   summary: ReportSummary;
   working_time: WorkingTimeRow[];

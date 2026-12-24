@@ -3,6 +3,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { FileText, MessageSquareText, ShieldAlert } from 'lucide-react';
 import { clientApi } from '../../api/client';
 import { isApprovedClientIncident } from '../../pages/dashboard/dashboardTypes';
+import {
+  buildBranchTimeZoneMap,
+  resolveRecordTimeZone,
+} from '../../utils/timezone';
 import { registerNotificationSource } from './registry';
 import type { NotificationItem, NotificationSourceDefinition } from './types';
 
@@ -27,6 +31,16 @@ const requestsSource: NotificationSourceDefinition = {
   emptyTitle: 'No request updates',
   emptyDescription: 'Replies and status changes on your requests will appear here.',
   useSourceData: (ctx) => {
+    const branchesQuery = useQuery({
+      queryKey: ['clientDashboardBranches'],
+      queryFn: () => clientApi.getBranches(),
+      staleTime: 60_000,
+    });
+    const branchTzMap = useMemo(
+      () => buildBranchTimeZoneMap(Array.isArray(branchesQuery.data) ? branchesQuery.data : []),
+      [branchesQuery.data]
+    );
+
     const query = useQuery({
       queryKey: ['clientDashboardRequests'],
       queryFn: () => clientApi.getRequests(),
@@ -56,13 +70,15 @@ const requestsSource: NotificationSourceDefinition = {
             subtitle: r.branch_name || 'All Branches / General',
             preview: r.reply ? `Reply: ${r.reply}` : r.message,
             timestamp: ts,
+            branchId: r.branch_id,
+            branchTimeZone: r.branch_id ? resolveRecordTimeZone(r, branchTzMap) : null,
             severity: r.status === 'done' ? 'low' : 'info',
             statusBadge: statusLabel,
             icon: <MessageSquareText size={15} />,
             navigateTo: '/requests',
           };
         });
-    }, [query.data]);
+    }, [query.data, branchTzMap]);
 
     return {
       items,
@@ -88,6 +104,16 @@ const incidentsSource: NotificationSourceDefinition = {
   emptyTitle: 'No approved incidents',
   emptyDescription: 'Newly approved security incident reports for your sites appear here.',
   useSourceData: (ctx) => {
+    const branchesQuery = useQuery({
+      queryKey: ['clientDashboardBranches'],
+      queryFn: () => clientApi.getBranches(),
+      staleTime: 60_000,
+    });
+    const branchTzMap = useMemo(
+      () => buildBranchTimeZoneMap(Array.isArray(branchesQuery.data) ? branchesQuery.data : []),
+      [branchesQuery.data]
+    );
+
     const query = useQuery({
       queryKey: ['clientNotificationsIncidents'],
       queryFn: () => clientApi.getIncidents(),
@@ -119,6 +145,8 @@ const incidentsSource: NotificationSourceDefinition = {
           subtitle: `${inc.branch_name} • #${inc.incident_number}`,
           preview: inc.category_name,
           timestamp: inc.approved_at || inc.time_of_event,
+          branchId: inc.branch_id,
+          branchTimeZone: resolveRecordTimeZone(inc, branchTzMap),
           severity: mappedSev,
           isCritical: mappedSev === 'critical' || mappedSev === 'high',
           statusBadge: inc.severity ? inc.severity.toUpperCase() : 'APPROVED',
@@ -126,7 +154,7 @@ const incidentsSource: NotificationSourceDefinition = {
           navigateTo: '/incidents',
         };
       });
-    }, [query.data]);
+    }, [query.data, branchTzMap]);
 
     return {
       items,
@@ -200,7 +228,7 @@ const reportsSource: NotificationSourceDefinition = {
           title: `Monthly report ready — ${prevMonthLabel}`,
           subtitle: `${hoursOnSite.toFixed(1)}h delivered • ${shiftsDelivered}/${shiftsPlanned} shifts`,
           preview: `${logEntries} security logs • ${incidentsCount} incidents`,
-          timestamp: `${endDate}T23:59:59.000Z`,
+          timestamp: rep.generatedAt || endDate,
           severity: 'info',
           statusBadge: 'READY',
           icon: <FileText size={15} />,

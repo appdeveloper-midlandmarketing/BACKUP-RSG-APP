@@ -19,6 +19,8 @@ export type PayLineType =
 export interface GuardDailyAttendanceSummary {
   id: string;
   branch_name: string | null;
+  branchTimeZone?: string | null;
+  branch_timezone?: string | null;
   shift_name: string | null;
   check_in_at: string | null;
   check_out_at: string | null;
@@ -52,6 +54,8 @@ export interface GuardDailyPayView {
   is_pending_review: boolean;
   shift_name?: string | null;
   branch_name?: string | null;
+  branchTimeZone?: string | null;
+  branch_timezone?: string | null;
   attendance?: GuardDailyAttendanceSummary | null;
   regular_minutes: number;
   overtime_minutes: number;
@@ -245,6 +249,8 @@ export interface LiveShiftEarnings {
   shift_name: string | null;
   branch_id: string | null;
   branch_name: string | null;
+  branchTimeZone?: string | null;
+  branch_timezone?: string | null;
   check_in_at: string;
   is_on_break: boolean;
   break_started_at: string | null;
@@ -263,6 +269,8 @@ export interface CompletedDailyPayrollItem {
   id: string;
   user_id: string;
   user_name: string;
+  branchTimeZone?: string | null;
+  branch_timezone?: string | null;
   period_id: string | null;
   work_date: string;
   status: PayPeriodChipStatus;

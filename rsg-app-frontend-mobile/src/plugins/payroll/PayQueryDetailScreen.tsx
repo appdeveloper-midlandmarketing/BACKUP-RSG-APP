@@ -54,6 +54,7 @@ import {
   subscribePayrollDataChanged,
 } from './navigationBridge';
 import { PayrollListSkeleton } from './PayrollSkeleton';
+import { resolveBranchTimeZone } from '../../utils/timezone';
 
 interface PayQueryDetailScreenProps {
   navigation: {
@@ -129,6 +130,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
 }) => {
   const { user } = useAuth();
   const userId = user?.id ? String(user.id) : '';
+  const branchTz = resolveBranchTimeZone(user?.branch);
   const ticketId = route?.params?.ticketId || '';
 
   const [ticket, setTicket] = useState<PayQueryTicket | null>(null);
@@ -500,7 +502,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
         <View style={styles.offlineBar}>
           <MaterialCommunityIcons name="cloud-off-outline" size={16} color={theme.colors.warning} />
           <Text style={styles.offlineBarText}>
-            Offline view • Last updated {formatDateTimeCompact(lastUpdatedAt)}
+            Offline view • Last updated {formatDateTimeCompact(lastUpdatedAt, branchTz)}
           </Text>
         </View>
       ) : null}
@@ -555,7 +557,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
                     </Text>
                   </View>
                 ) : null}
-                <Text style={styles.metaText}>{formatDateTimeCompact(ticket.created_at)}</Text>
+                <Text style={styles.metaText}>{formatDateTimeCompact(ticket.created_at, branchTz)}</Text>
               </View>
 
               <Text style={styles.subject}>
@@ -583,7 +585,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
                 ) : null}
                 {ticket.resolved_at ? (
                   <Text style={styles.resolutionMeta}>
-                    Resolved {formatDateTimeCompact(ticket.resolved_at)}
+                    Resolved {formatDateTimeCompact(ticket.resolved_at, branchTz)}
                     {ticket.resolved_by_name ? ` by ${ticket.resolved_by_name}` : ''}
                   </Text>
                 ) : null}
@@ -593,7 +595,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
                     {ticket.reopen_deadline_at ? (
                       <Text style={styles.reopenHint}>
                         You can reopen this query until{' '}
-                        {formatDateTimeCompact(ticket.reopen_deadline_at)}.
+                        {formatDateTimeCompact(ticket.reopen_deadline_at, branchTz)}.
                       </Text>
                     ) : null}
                     <Button
@@ -625,7 +627,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
                     <Text style={styles.msgAuthor}>
                       {isGuard ? 'You' : msg.author_name || 'Payroll Team'}
                     </Text>
-                    <Text style={styles.metaText}>{formatDateTimeCompact(msg.created_at)}</Text>
+                    <Text style={styles.metaText}>{formatDateTimeCompact(msg.created_at, branchTz)}</Text>
                   </View>
                   <Text style={styles.msgBody}>{msg.body}</Text>
 
@@ -667,7 +669,7 @@ export const PayQueryDetailScreen: React.FC<PayQueryDetailScreenProps> = ({
                   <Text style={styles.pendingBadgeText}>
                     {pr.needs_attention ? 'Needs attention' : 'Pending upload (not sent yet)'}
                   </Text>
-                  <Text style={styles.metaText}>{formatDateTimeCompact(pr.created_at)}</Text>
+                  <Text style={styles.metaText}>{formatDateTimeCompact(pr.created_at, branchTz)}</Text>
                 </View>
                 <Text style={styles.msgBody}>{pr.message}</Text>
                 {pr.last_error ? <Text style={styles.errorText}>{pr.last_error}</Text> : null}

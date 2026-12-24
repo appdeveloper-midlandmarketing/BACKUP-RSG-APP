@@ -12,6 +12,8 @@ export interface NotificationItem {
   subtitle?: string | null;
   preview?: string | null;
   timestamp: string;
+  branchId?: string | null;
+  branchTimeZone?: string | null;
   severity: NotificationSeverity;
   isCritical?: boolean;
   statusBadge?: string | null;

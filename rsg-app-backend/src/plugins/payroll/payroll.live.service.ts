@@ -66,6 +66,7 @@ export interface LiveShiftEarnings {
   branch_id: string | null;
   branch_name: string | null;
   branch_timezone: string;
+  branchTimeZone?: string;
   shift: {
     id: string;
     name: string;
@@ -213,6 +214,7 @@ export interface DailyPayShiftRow {
   branch: { id: string; name: string; timezone: string } | null;
   branch_id: string | null;
   branch_name: string | null;
+  branchTimeZone?: string | null;
   shift: {
     id: string;
     name: string;
@@ -635,6 +637,7 @@ export function evaluateLiveShiftWithEngine(params: EvaluateLiveShiftParams): Li
     branch_id: branch?.id ?? branchId,
     branch_name: branch?.name ?? null,
     branch_timezone: branchTz,
+    branchTimeZone: branchTz,
     shift: shift
       ? {
           id: shift.id,
@@ -1854,6 +1857,7 @@ class PayrollLiveService {
             branch: live.branch,
             branch_id: live.branch_id,
             branch_name: live.branch_name,
+            branchTimeZone: live.branch_timezone,
             shift: live.shift,
             shift_id: live.shift_id,
             shift_name: live.shift_name,
@@ -1914,6 +1918,7 @@ class PayrollLiveService {
               : null,
             branch_id: resolvedBr?.id ?? null,
             branch_name: resolvedBr?.name ?? null,
+            branchTimeZone: effectiveBranchTz,
             shift: primaryShift
               ? {
                   id: primaryShift.id,
@@ -2085,6 +2090,7 @@ class PayrollLiveService {
               : null,
             branch_id: resolvedBr?.id ?? null,
             branch_name: resolvedBr?.name ?? null,
+            branchTimeZone: effectiveBranchTz,
             shift: primaryShift
               ? {
                   id: primaryShift.id,
@@ -2163,6 +2169,7 @@ class PayrollLiveService {
               : null,
             branch_id: resolvedBr?.id ?? null,
             branch_name: resolvedBr?.name ?? null,
+            branchTimeZone: effectiveBranchTz,
             shift: {
               id: primaryShift.id,
               name: primaryShift.name,

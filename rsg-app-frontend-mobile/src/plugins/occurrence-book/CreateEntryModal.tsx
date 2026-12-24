@@ -20,11 +20,20 @@ import { Badge } from '../../components/common/Badge';
 import type { OccurrenceEntryType, LocalAttachment } from './types';
 import { occurrenceSyncManager } from './syncManager';
 import { occurrenceBookApi } from './api';
+import { useAuth } from '../../context/AuthContext';
+import {
+  formatDateTimeInZone,
+  getLocalPartsInZone,
+  getShortZoneLabel,
+  resolveBranchTimeZone,
+  zonedWallClockToUtcIso,
+} from '../../utils/timezone';
 
 interface CreateEntryModalProps {
   visible: boolean;
   onClose: () => void;
   branchId: string;
+  branchTimeZone?: string | null;
   shiftId?: string | null;
   entryTypes: OccurrenceEntryType[];
   onSuccess: () => void;
@@ -37,10 +46,13 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
   visible,
   onClose,
   branchId,
+  branchTimeZone,
   shiftId,
   entryTypes,
   onSuccess,
 }) => {
+  const { user } = useAuth();
+  const resolvedTz = resolveBranchTimeZone(branchTimeZone, user?.branch);
   const [selectedType, setSelectedType] = useState('visitor');
   const [narrative, setNarrative] = useState('');
   const [eventDate, setEventDate] = useState<Date>(new Date());
@@ -58,14 +70,15 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
       setSelectedType(entryTypes[0]?.key || 'visitor');
       const now = new Date();
       setEventDate(now);
-      setCustomTimeInput(now.toISOString().substring(0, 16).replace('T', ' '));
+      const localParts = getLocalPartsInZone(now, resolvedTz);
+      setCustomTimeInput(`${localParts.date} ${localParts.hhmm}`);
       setIsEditingTime(false);
       setAttachments([]);
       setErrorMessage(null);
       setUploadProgress(null);
       setIsSubmitting(false);
     }
-  }, [visible, entryTypes]);
+  }, [visible, entryTypes, resolvedTz]);
 
   const handlePickImages = async () => {
     if (attachments.length >= MAX_ATTACHMENTS) {
@@ -182,12 +195,17 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
 
   const applyCustomTime = () => {
     try {
-      const parsed = new Date(customTimeInput.replace(' ', 'T'));
-      if (isNaN(parsed.getTime())) {
+      const match = customTimeInput.trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})$/);
+      if (!match) {
         AppAlert.alert('Invalid Format', 'Please enter date & time in YYYY-MM-DD HH:MM format.');
         return;
       }
-      setEventDate(parsed);
+      const utcIso = zonedWallClockToUtcIso(match[1], match[2], resolvedTz);
+      if (!utcIso) {
+        AppAlert.alert('Invalid Format', 'Please enter a valid date & time in YYYY-MM-DD HH:MM format.');
+        return;
+      }
+      setEventDate(new Date(utcIso));
       setIsEditingTime(false);
     } catch {
       AppAlert.alert('Invalid Format', 'Could not parse date time.');
@@ -341,13 +359,15 @@ export const CreateEntryModal: React.FC<CreateEntryModalProps> = ({
                 <View style={styles.timestampBox}>
                   <MaterialCommunityIcons name="clock-outline" size={18} color={theme.colors.textMuted} />
                   <Text style={styles.timestampText}>
-                    {eventDate.toLocaleString()}
+                    {formatDateTimeInZone(eventDate, resolvedTz, { includeYear: true })}
                   </Text>
                   <Badge label="Now / Selected" variant="info" style={{ marginLeft: 'auto' }} />
                 </View>
               ) : (
                 <View style={styles.editTimeContainer}>
-                  <Text style={styles.timeHelpText}>Format: YYYY-MM-DD HH:MM (Local time)</Text>
+                  <Text style={styles.timeHelpText}>
+                    Format: YYYY-MM-DD HH:MM ({getShortZoneLabel(resolvedTz)} branch time)
+                  </Text>
                   <View style={styles.timeInputRow}>
                     <TextInput
                       style={styles.timeInput}

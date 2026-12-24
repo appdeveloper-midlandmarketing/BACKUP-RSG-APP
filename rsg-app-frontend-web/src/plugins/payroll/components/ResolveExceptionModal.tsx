@@ -7,9 +7,15 @@ import { ErrorBanner } from '../../../components/common/ErrorBanner';
 import { createRequestId, payrollApi } from '../api';
 import { EXCEPTION_META, formatShortDayDate, getExceptionLabel } from '../utils';
 import type { PayrollExceptionRecord, PayrollExceptionResolveAction } from '../types';
+import {
+  extractBranchTimeZone,
+  formatZoneDisplay,
+  zonedDateTimeLocalToIso,
+} from '../../../utils/timezone';
 
 interface ResolveExceptionModalProps {
   exception: PayrollExceptionRecord | null;
+  branchTimeZone?: string | null;
   isPeriodLocked: boolean;
   onClose: () => void;
   onResolved: () => void;
@@ -17,6 +23,7 @@ interface ResolveExceptionModalProps {
 
 export const ResolveExceptionModal: React.FC<ResolveExceptionModalProps> = ({
   exception,
+  branchTimeZone,
   isPeriodLocked,
   onClose,
   onResolved,
@@ -76,6 +83,8 @@ export const ResolveExceptionModal: React.FC<ResolveExceptionModalProps> = ({
   const isAbsentType = exception.type === 'absent_without_leave';
   const isNoRateType = exception.type === 'no_pay_rate';
 
+  const resolvedTimeZone = extractBranchTimeZone(exception, branchTimeZone || undefined);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isPeriodLocked) return;
@@ -92,12 +101,12 @@ export const ResolveExceptionModal: React.FC<ResolveExceptionModalProps> = ({
         setError('Please enter a valid payable date and end time (HH:mm).');
         return;
       }
-      const parsedDt = new Date(`${payableDate}T${payableTime}:00.000Z`);
-      if (Number.isNaN(parsedDt.getTime())) {
+      const converted = zonedDateTimeLocalToIso(`${payableDate}T${payableTime}`, resolvedTimeZone);
+      if (!converted) {
         setError('Invalid payable end date/time.');
         return;
       }
-      payableEndIso = parsedDt.toISOString();
+      payableEndIso = converted;
     }
 
     setSubmitting(true);
@@ -252,7 +261,7 @@ export const ResolveExceptionModal: React.FC<ResolveExceptionModalProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--color-text)' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                  <Clock size={14} /> Payable end time (UTC)
+                  <Clock size={14} /> Payable end time (branch time)
                 </span>
               </label>
               <input
@@ -262,6 +271,9 @@ export const ResolveExceptionModal: React.FC<ResolveExceptionModalProps> = ({
                 onChange={(e) => setPayableTime(e.target.value)}
                 disabled={submitting}
               />
+              <span style={{ fontSize: '11.5px', color: 'var(--color-text-muted)' }}>
+                Times are in {formatZoneDisplay(resolvedTimeZone)}
+              </span>
             </div>
           </div>
         )}

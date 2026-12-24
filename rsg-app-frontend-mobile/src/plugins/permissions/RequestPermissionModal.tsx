@@ -14,6 +14,12 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { theme } from '../../theme';
 import { permissionsApi } from './api';
 import type { HalfDayPeriod, PermissionDurationType } from './types';
+import { useAuth } from '../../context/AuthContext';
+import {
+  formatShiftRangeInZone,
+  getTodayInZone,
+  resolveBranchTimeZone,
+} from '../../utils/timezone';
 
 interface Props {
   visible: boolean;
@@ -39,7 +45,9 @@ export const RequestPermissionModal: React.FC<Props> = ({
   onSubmitted,
   defaultDate,
 }) => {
-  const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const { user } = useAuth();
+  const branchTz = useMemo(() => resolveBranchTimeZone(user?.branch), [user?.branch]);
+  const today = useMemo(() => getTodayInZone(branchTz), [branchTz]);
   const [durationType, setDurationType] = useState<PermissionDurationType>('hourly');
   const [permissionDate, setPermissionDate] = useState(defaultDate || today);
   const [startTime, setStartTime] = useState('22:00');
@@ -205,7 +213,7 @@ export const RequestPermissionModal: React.FC<Props> = ({
             <View style={styles.previewBox}>
               <MaterialCommunityIcons name="clock-outline" size={18} color={theme.colors.primary} />
               <Text style={styles.previewText}>
-                Cover Window: {startTime} – {computedEndTime} ({durationType === 'half_day' ? 4 : hours}h)
+                Cover Window: {formatShiftRangeInZone(startTime, computedEndTime, branchTz, permissionDate)} ({durationType === 'half_day' ? 4 : hours}h)
               </Text>
             </View>
 

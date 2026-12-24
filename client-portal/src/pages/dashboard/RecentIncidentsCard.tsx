@@ -3,12 +3,19 @@ import { ArrowRight, FileDown, RefreshCw, ShieldAlert, ShieldCheck } from 'lucid
 import { clientApi } from '../../api/client';
 import type { ClientApprovedIncidentItem } from '../../types';
 import { normalizeMediaUrl } from './dashboardTypes';
+import {
+  formatDateTimeInZone,
+  formatViewerLocalTooltip,
+  resolveRecordTimeZone,
+  type BranchTimeZoneMap,
+} from '../../utils/timezone';
 
 export interface RecentIncidentsCardProps {
   isLoading: boolean;
   error?: string | null;
   onRetry: () => void;
   incidents: ClientApprovedIncidentItem[];
+  branchTzMap?: BranchTimeZoneMap;
   rangeLabel: string;
   branchId?: string;
   onNavigate: (path: string) => void;
@@ -19,12 +26,6 @@ function getSeverityBadgeClass(severity?: string | null): string {
   if (s === 'critical' || s === 'high') return 'badge-danger';
   if (s === 'medium') return 'badge-warning';
   return 'badge-info';
-}
-
-function formatIncidentDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
 const IncidentThumb: React.FC<{ photoUrl?: string; title: string }> = React.memo(
@@ -58,7 +59,7 @@ const IncidentThumb: React.FC<{ photoUrl?: string; title: string }> = React.memo
 IncidentThumb.displayName = 'IncidentThumb';
 
 const RecentIncidentsCard: React.FC<RecentIncidentsCardProps> = React.memo(
-  ({ isLoading, error, onRetry, incidents, rangeLabel, branchId, onNavigate }) => {
+  ({ isLoading, error, onRetry, incidents, branchTzMap, rangeLabel, branchId, onNavigate }) => {
     const [downloadingId, setDownloadingId] = useState<string | null>(null);
     const [pdfError, setPdfError] = useState<string | null>(null);
     const visible = incidents.slice(0, 3);
@@ -157,7 +158,9 @@ const RecentIncidentsCard: React.FC<RecentIncidentsCardProps> = React.memo(
               const firstPhoto = inc.photos?.[0]?.file_url
                 ? normalizeMediaUrl(inc.photos[0].file_url)
                 : '';
-              const metaText = `${inc.branch_name} • ${formatIncidentDate(inc.time_of_event)}`;
+              const incTz = resolveRecordTimeZone(inc, branchTzMap);
+              const metaText = `${inc.branch_name} • ${formatDateTimeInZone(inc.time_of_event, incTz)}`;
+              const viewerTooltip = formatViewerLocalTooltip(inc.time_of_event);
 
               return (
                 <article key={inc.id} className="cp-inc-row">
@@ -181,7 +184,7 @@ const RecentIncidentsCard: React.FC<RecentIncidentsCardProps> = React.memo(
                       </span>
                     </div>
 
-                    <div className="cp-inc-meta cp-num" title={metaText}>
+                    <div className="cp-inc-meta cp-num" title={viewerTooltip || metaText}>
                       {metaText}
                     </div>
                   </div>
